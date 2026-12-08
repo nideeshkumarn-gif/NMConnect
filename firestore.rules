@@ -52,6 +52,24 @@ service cloud.firestore {
       allow write: if isStaff();
     }
 
+    // Files (report PDFs, patient documents) are stored in Firestore in chunks of < 1 MB,
+    // so no Cloud Storage / billing account is needed. A patient can read only their own files.
+    match /files/{fileId} {
+      allow read: if isStaff() || (signedIn() && resource.data.patientId == request.auth.uid);
+      allow create: if isStaff() ||
+        (ownsNew() && request.resource.data.size <= 5 * 1024 * 1024 && request.resource.data.chunkCount <= 8);
+      allow update, delete: if isStaff();
+
+      match /chunks/{chunkId} {
+        function fileOwner() {
+          return get(/databases/$(database)/documents/files/$(fileId)).data.patientId;
+        }
+        allow read: if isStaff() || (signedIn() && fileOwner() == request.auth.uid);
+        allow create: if isStaff() || (signedIn() && fileOwner() == request.auth.uid);
+        allow update, delete: if isStaff();
+      }
+    }
+
     // userId == "" means a notice for everyone.
     match /notifications/{id} {
       allow read: if signedIn() &&

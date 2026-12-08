@@ -462,7 +462,7 @@ private fun ReportsScreen(vm: AppViewModel, padding: PaddingValues) {
                 Text(r.title, style = MaterialTheme.typography.titleMedium)
                 Muted("Ready on ${Dates.date(r.readyAt)}")
                 if (r.summary.isNotBlank()) Text(r.summary, style = MaterialTheme.typography.bodyMedium)
-                if (r.fileUrl.isNotBlank()) Button(onClick = { openUrl(context, r.fileUrl) }) { Text("Download PDF") }
+                if (r.fileUrl.isNotBlank()) Button(onClick = { vm.openFile(context, r.fileUrl) }) { Text("Open report") }
                 else Muted("Collect the signed copy from the department, or wait for the PDF to be uploaded.")
             }
         }
@@ -534,10 +534,10 @@ private fun DocumentsScreen(vm: AppViewModel, padding: PaddingValues) {
     var kind by rememberSaveable { mutableStateOf(DocKind.FOLLOW_UP_REPORT) }
     var note by rememberSaveable { mutableStateOf("") }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) vm.upload(kind, uri, displayName(context, uri), note.trim()) { note = "" }
+        if (uri != null) vm.upload(context, kind, uri, note.trim()) { note = "" }
     }
     Screen(padding) {
-        item { Muted("Send us PDFs or photos of your documents. Only our care team can see them.") }
+        item { Muted("Send us PDFs or photos of your documents (up to 5 MB each; large photos are shrunk for you). Only our care team can see them.") }
         item { ChoiceChips(DocKind.entries, kind, { it.label }) { kind = it } }
         item { OutlinedTextField(note, { note = it }, label = { Text("Note (optional)") }, modifier = Modifier.fillMaxWidth()) }
         item {

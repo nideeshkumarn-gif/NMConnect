@@ -1,12 +1,20 @@
 package com.nmconnect.data
 
-import android.net.Uri
+import android.app.Activity
+import com.google.firebase.FirebaseException
+import com.google.firebase.auth.PhoneAuthCredential
+import com.google.firebase.auth.PhoneAuthOptions
+import com.google.firebase.auth.PhoneAuthProvider
+import kotlinx.coroutines.suspendCancellableCoroutine
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
-import com.google.firebase.storage.FirebaseStorage
+import com.google.firebase.firestore.Blob
+import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,18 +32,22 @@ import kotlinx.coroutines.tasks.await
 /**
  * Live backend on Firebase. Collections:
  *   users, appointments, changeRequests, reports, documents, doctors, holidays, notifications.
- * Access control is enforced server-side by firestore.rules and storage.rules in the repo root;
+ * Access control is enforced server-side by firestore.rules in the repo root;
  * the filters here only keep queries within what those rules allow.
  *
  * Staff accounts are not self-registered: create the user in Firebase Auth, then set
  * users/{uid}.role = "STAFF" from the Firebase console.
  */
 class FirebaseRepository : Repository {
+    companion object {
+        const val MAX_FILE_BYTES = 5 * 1024 * 1024
+        private const val CHUNK_BYTES = 700 * 1024
+    }
+
     override val isDemo = false
 
     private val auth = FirebaseAuth.getInstance()
     private val db = FirebaseFirestore.getInstance()
-    private val storage = FirebaseStorage.getInstance()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private val _currentUser = MutableStateFlow<UserProfile?>(null)
@@ -75,6 +87,62 @@ class FirebaseRepository : Repository {
     override suspend fun signOut() {
         auth.signOut()
         _currentUser.value = null
+        verificationId = null
+        instantCredential = null
+    }
+
+    override suspend fun sendPasswordReset(email: String): Result<Unit> = runCatching {
+        auth.sendPasswordResetEmail(email).await()
+        Unit
+    }
+
+    // ---------- Mobile number (SMS code) sign-in ----------
+    private var verificationId: String? = null
+    private var resendToken: PhoneAuthProvider.ForceResendingToken? = null
+    private var instantCredential: PhoneAuthCredential? = null
+    private var pendingPhone = ""
+
+    override suspend fun sendOtp(activity: Activity, phoneE164: String): Result<Boolean> =
+        suspendCancellableCoroutine { cont ->
+            pendingPhone = phoneE164
+            val callbacks = object : PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
+                override fun onVerificationCompleted(credential: PhoneAuthCredential) {
+                    instantCredential = credential
+                    if (cont.isActive) cont.resume(Result.success(true))
+                }
+                override fun onVerificationFailed(e: FirebaseException) {
+                    if (cont.isActive) cont.resume(Result.failure(e))
+                }
+                override fun onCodeSent(id: String, token: PhoneAuthProvider.ForceResendingToken) {
+                    verificationId = id
+                    resendToken = token
+                    if (cont.isActive) cont.resume(Result.success(false))
+                }
+            }
+            val builder = PhoneAuthOptions.newBuilder(auth)
+                .setPhoneNumber(phoneE164)
+                .setTimeout(60L, TimeUnit.SECONDS)
+                .setActivity(activity)
+                .setCallbacks(callbacks)
+            resendToken?.let { builder.setForceResendingToken(it) }
+            PhoneAuthProvider.verifyPhoneNumber(builder.build())
+        }
+
+    override suspend fun verifyOtp(code: String): Result<UserProfile?> = runCatching {
+        val credential = instantCredential
+            ?: PhoneAuthProvider.getCredential(verificationId ?: error("Please ask for a code first."), code.trim())
+        val res = auth.signInWithCredential(credential).await()
+        instantCredential = null
+        val doc = col("users").document(res.user!!.uid).get().await()
+        if (doc.exists()) doc.toUser().also { _currentUser.value = it } else null
+    }
+
+    override suspend fun completePatientProfile(name: String, hospitalId: String): Result<UserProfile> = runCatching {
+        val u = auth.currentUser ?: error("Please verify your mobile number again.")
+        val profile = UserProfile(u.uid, name, u.email.orEmpty(), u.phoneNumber ?: pendingPhone, Role.PATIENT, hospitalId)
+        col("users").document(profile.uid).set(profile.toMap()).await()
+        _currentUser.value = profile
+        profile
     }
 
     // ---------- Reads ----------
@@ -114,12 +182,45 @@ class FirebaseRepository : Repository {
         ref.set(ChangeRequest(ref.id, appointment.id, user.uid, user.name, appointment.type.label, kind, preferredDate, reason, RequestStatus.PENDING, "", now()).toMap()).await()
     }
 
-    override suspend fun uploadDocument(user: UserProfile, kind: DocKind, uri: Uri, fileName: String, note: String): Result<Unit> = runCatching {
+    // ---------- Files, stored inside Firestore ----------
+    // Files are split into chunks under files/{id}/chunks/{n} so they fit Firestore's 1 MB document
+    // limit. This keeps everything on the free Spark plan (no Cloud Storage / billing account needed).
+    // A document's or report's fileUrl is then "fs://{id}".
+
+    private suspend fun saveFile(patientId: String, file: LocalFile): String {
+        require(file.bytes.size <= MAX_FILE_BYTES) { "Files can be up to 5 MB." }
+        val meta = col("files").document()
+        val count = (file.bytes.size + CHUNK_BYTES - 1) / CHUNK_BYTES
+        meta.set(
+            mapOf(
+                "patientId" to patientId, "name" to file.name, "mime" to file.mime,
+                "size" to file.bytes.size, "chunkCount" to count, "createdAt" to now(),
+            )
+        ).await()
+        for (i in 0 until count) {
+            val part = file.bytes.copyOfRange(i * CHUNK_BYTES, minOf(file.bytes.size, (i + 1) * CHUNK_BYTES))
+            meta.collection("chunks").document(i.toString()).set(mapOf("data" to Blob.fromBytes(part))).await()
+        }
+        return "fs://" + meta.id
+    }
+
+    override suspend fun fetchFile(ref: String): Result<LocalFile> = runCatching {
+        require(ref.startsWith("fs://")) { "Unknown file" }
+        val meta = col("files").document(ref.removePrefix("fs://"))
+        val info = meta.get().await()
+        val count = (info.getLong("chunkCount") ?: 0L).toInt()
+        val out = ByteArrayOutputStream()
+        for (i in 0 until count) {
+            val chunk = meta.collection("chunks").document(i.toString()).get().await()
+            out.write(chunk.getBlob("data")!!.toBytes())
+        }
+        LocalFile(info.str("name"), info.str("mime"), out.toByteArray())
+    }
+
+    override suspend fun uploadDocument(user: UserProfile, kind: DocKind, file: LocalFile, note: String): Result<Unit> = runCatching {
+        val url = saveFile(user.uid, file)
         val ref = col("documents").document()
-        val file = storage.reference.child("patient-uploads/${user.uid}/${ref.id}_${fileName.replace("/", "_")}")
-        file.putFile(uri).await()
-        val url = file.downloadUrl.await().toString()
-        ref.set(PatientDocument(ref.id, user.uid, user.name, kind, fileName, url, note, now(), false).toMap()).await()
+        ref.set(PatientDocument(ref.id, user.uid, user.name, kind, file.name, url, note, now(), false).toMap()).await()
     }
 
     override suspend fun markNotificationRead(id: String) {
@@ -157,14 +258,9 @@ class FirebaseRepository : Repository {
         notify(request.patientId, t, b)
     }
 
-    override suspend fun publishReport(appointment: Appointment, summary: String, fileUri: Uri?): Result<Unit> = runCatching {
+    override suspend fun publishReport(appointment: Appointment, summary: String, file: LocalFile?): Result<Unit> = runCatching {
         val ref = col("reports").document()
-        var url = ""
-        if (fileUri != null) {
-            val file = storage.reference.child("reports/${appointment.patientId}/${ref.id}.pdf")
-            file.putFile(fileUri).await()
-            url = file.downloadUrl.await().toString()
-        }
+        val url = file?.let { saveFile(appointment.patientId, it) } ?: ""
         ref.set(Report(ref.id, appointment.patientId, appointment.id, appointment.type.label, summary, url, now()).toMap()).await()
         updateAppointmentStatus(appointment, AppointmentStatus.REPORT_READY).getOrThrow()
     }

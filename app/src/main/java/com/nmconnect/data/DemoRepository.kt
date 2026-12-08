@@ -1,6 +1,6 @@
 package com.nmconnect.data
 
-import android.net.Uri
+import android.app.Activity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,7 +21,7 @@ import java.util.UUID
 class DemoRepository : Repository {
     override val isDemo = true
 
-    private val demoPatient = UserProfile("p1", "Anita Sharma", "patient@demo", "+91 90000 00001", Role.PATIENT, "NM-2026-0142")
+    private val demoPatient = UserProfile("p1", "Anita Sharma", "patient@demo", "+919000000001", Role.PATIENT, "NM-2026-0142")
     private val demoPatient2 = UserProfile("p2", "Rahul Menon", "rahul@demo", "+91 90000 00002", Role.PATIENT, "NM-2026-0188")
     private val demoStaff = UserProfile("s1", "Dept. Front Desk", "staff@demo", "", Role.STAFF, "")
 
@@ -97,6 +97,35 @@ class DemoRepository : Repository {
 
     override suspend fun signOut() { _currentUser.value = null }
 
+    override suspend fun sendPasswordReset(email: String): Result<Unit> = Result.success(Unit)
+
+    private var pendingPhone = ""
+    private fun digits(p: String) = p.filter { it.isDigit() }.takeLast(10)
+
+    override suspend fun sendOtp(activity: Activity, phoneE164: String): Result<Boolean> {
+        pendingPhone = phoneE164
+        return Result.success(false)
+    }
+
+    override suspend fun verifyOtp(code: String): Result<UserProfile?> {
+        if (code.trim() != DEMO_OTP) return Result.failure(IllegalArgumentException("In Demo mode the code is $DEMO_OTP"))
+        val user = users.value.firstOrNull { it.phone.isNotBlank() && digits(it.phone) == digits(pendingPhone) }
+        _currentUser.value = user
+        return Result.success(user)
+    }
+
+    override suspend fun completePatientProfile(name: String, hospitalId: String): Result<UserProfile> {
+        val user = UserProfile(id(), name, "", pendingPhone, Role.PATIENT, hospitalId)
+        users.update { it + user }
+        _currentUser.value = user
+        return Result.success(user)
+    }
+
+    companion object {
+        const val DEMO_OTP = "123456"
+        const val DEMO_PATIENT_PHONE = "9000000001"
+    }
+
     // ---------- Reads ----------
     private fun <T> scoped(flow: Flow<List<T>>, user: UserProfile, owner: (T) -> String): Flow<List<T>> =
         flow.map { list -> if (user.role == Role.STAFF) list else list.filter { owner(it) == user.uid } }
@@ -123,11 +152,17 @@ class DemoRepository : Repository {
         return Result.success(Unit)
     }
 
-    override suspend fun uploadDocument(user: UserProfile, kind: DocKind, uri: Uri, fileName: String, note: String): Result<Unit> {
-        // Demo mode does not copy the file anywhere; it only records that it was sent.
-        documents.update { it + PatientDocument(id(), user.uid, user.name, kind, fileName, "", note, now(), false) }
+    // Demo mode keeps files in memory only; they disappear when the app closes.
+    private val files = mutableMapOf<String, LocalFile>()
+    private fun keep(file: LocalFile): String = "mem://" + id().also { files[it] = file }
+
+    override suspend fun uploadDocument(user: UserProfile, kind: DocKind, file: LocalFile, note: String): Result<Unit> {
+        documents.update { it + PatientDocument(id(), user.uid, user.name, kind, file.name, keep(file), note, now(), false) }
         return Result.success(Unit)
     }
+
+    override suspend fun fetchFile(ref: String): Result<LocalFile> =
+        files[ref.removePrefix("mem://")]?.let { Result.success(it) } ?: Result.failure(IllegalStateException("File not found"))
 
     override suspend fun markNotificationRead(id: String) {
         notifications.update { l -> l.map { if (it.id == id) it.copy(read = true) else it } }
@@ -166,8 +201,8 @@ class DemoRepository : Repository {
         return Result.success(Unit)
     }
 
-    override suspend fun publishReport(appointment: Appointment, summary: String, fileUri: Uri?): Result<Unit> {
-        reports.update { it + Report(id(), appointment.patientId, appointment.id, appointment.type.label, summary, "", now()) }
+    override suspend fun publishReport(appointment: Appointment, summary: String, file: LocalFile?): Result<Unit> {
+        reports.update { it + Report(id(), appointment.patientId, appointment.id, appointment.type.label, summary, file?.let { f -> keep(f) } ?: "", now()) }
         return updateAppointmentStatus(appointment, AppointmentStatus.REPORT_READY)
     }
 

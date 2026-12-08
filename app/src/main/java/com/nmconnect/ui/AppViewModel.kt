@@ -1,6 +1,12 @@
 package com.nmconnect.ui
 
+import android.app.Activity
+import android.content.Context
 import android.net.Uri
+import com.nmconnect.ui.common.Files
+import com.nmconnect.ui.common.openUrl
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nmconnect.NMConnectApp
@@ -65,14 +71,72 @@ class AppViewModel : ViewModel() {
     fun signIn(email: String, password: String) = act(null) { repo.signIn(email, password) }
     fun register(name: String, email: String, password: String, phone: String, hospitalId: String) =
         act("Welcome to NMConnect") { repo.registerPatient(name, email, password, phone, hospitalId) }
-    fun signOut() = viewModelScope.launch { repo.signOut() }
+    fun signOut() = viewModelScope.launch { repo.signOut(); _phoneStep.value = PhoneStep.PHONE }
+
+    // ----- Mobile number sign-in -----
+    enum class PhoneStep { PHONE, CODE, PROFILE }
+    private val _phoneStep = MutableStateFlow(PhoneStep.PHONE)
+    val phoneStep = _phoneStep.asStateFlow()
+    private val _phone = MutableStateFlow("")
+    val phone = _phone.asStateFlow()
+
+    fun sendOtp(activity: Activity, phoneE164: String) = viewModelScope.launch {
+        _busy.value = true
+        _phone.value = phoneE164
+        val r = repo.sendOtp(activity, phoneE164)
+        _busy.value = false
+        r.onSuccess { instant ->
+            if (instant) verifyOtp("")
+            else {
+                _phoneStep.value = PhoneStep.CODE
+                _message.value = "We've sent a 6-digit code to $phoneE164"
+            }
+        }.onFailure { _message.value = "We couldn't send the code. Please check the number and try again." }
+    }
+
+    fun verifyOtp(code: String) = viewModelScope.launch {
+        _busy.value = true
+        val r = repo.verifyOtp(code)
+        _busy.value = false
+        r.onSuccess { profile -> if (profile == null) _phoneStep.value = PhoneStep.PROFILE }
+            .onFailure { _message.value = if (repo.isDemo) it.message else "That code didn't work. Please check it and try again." }
+    }
+
+    private val _registering = MutableStateFlow(false)
+    val registering = _registering.asStateFlow()
+    fun setRegistering(value: Boolean) { _registering.value = value }
+
+    fun resetPassword(email: String) = act("If that email has an account, a reset link is on its way. Please check your inbox.") {
+        repo.sendPasswordReset(email.trim())
+    }
+
+    fun changeNumber() { _phoneStep.value = PhoneStep.PHONE }
+
+    fun completeProfile(name: String, hospitalId: String) =
+        act("Welcome to NMConnect, ${name.substringBefore(" ")}") { repo.completePatientProfile(name, hospitalId) }
 
     fun requestAppointment(type: ServiceType, dateTime: Long, notes: String, onDone: () -> Unit) =
         act("Request sent. You will be notified when it is confirmed.", onDone) { repo.requestAppointment(me(), type, dateTime, notes) }
     fun submitChange(a: Appointment, kind: RequestKind, preferredDate: Long, reason: String, onDone: () -> Unit) =
         act("${kind.label} request sent to the department.", onDone) { repo.submitChangeRequest(me(), a, kind, preferredDate, reason) }
-    fun upload(kind: DocKind, uri: Uri, fileName: String, note: String, onDone: () -> Unit) =
-        act("$fileName sent to the department.", onDone) { repo.uploadDocument(me(), kind, uri, fileName, note) }
+    fun upload(context: Context, kind: DocKind, uri: Uri, note: String, onDone: () -> Unit) =
+        act("Thank you, we've received it.", onDone) {
+            withContext(Dispatchers.IO) { Files.read(context.applicationContext, uri) }
+                .fold({ repo.uploadDocument(me(), kind, it, note) }, { Result.failure<Unit>(it) })
+        }
+
+    /** Opens a report or document. Old-style web links open in the browser. */
+    fun openFile(context: Context, ref: String) {
+        if (ref.startsWith("http")) { openUrl(context, ref); return }
+        viewModelScope.launch {
+            _busy.value = true
+            val r = repo.fetchFile(ref)
+            _busy.value = false
+            r.onSuccess { f ->
+                runCatching { Files.open(context, f) }.onFailure { _message.value = "This phone has no app that can open this file." }
+            }.onFailure { _message.value = "We couldn't load this file. Please check your internet and try again." }
+        }
+    }
     fun markRead(id: String) = viewModelScope.launch { repo.markNotificationRead(id) }
 
     fun schedule(patient: UserProfile, type: ServiceType, dateTime: Long, doctor: String, notes: String, onDone: () -> Unit) =
@@ -81,8 +145,12 @@ class AppViewModel : ViewModel() {
         act("${a.patientName}: ${status.label}") { repo.updateAppointmentStatus(a, status, queue) }
     fun resolve(r: ChangeRequest, approve: Boolean, note: String) =
         act(if (approve) "Request approved" else "Request declined") { repo.resolveChangeRequest(r, approve, note) }
-    fun publishReport(a: Appointment, summary: String, file: Uri?, onDone: () -> Unit) =
-        act("Report published and patient notified.", onDone) { repo.publishReport(a, summary, file) }
+    fun publishReport(context: Context, a: Appointment, summary: String, file: Uri?, onDone: () -> Unit) =
+        act("Report published and patient notified.", onDone) {
+            if (file == null) repo.publishReport(a, summary, null)
+            else withContext(Dispatchers.IO) { Files.read(context.applicationContext, file) }
+                .fold({ repo.publishReport(a, summary, it) }, { Result.failure<Unit>(it) })
+        }
     fun reviewed(d: PatientDocument) = act("Marked as reviewed") { repo.markDocumentReviewed(d) }
     fun saveDoctor(d: Doctor) = act("Saved") { repo.saveDoctor(d) }
     fun addHoliday(date: Long, name: String) = act("Holiday added and patients notified.") { repo.addHoliday(date, name) }

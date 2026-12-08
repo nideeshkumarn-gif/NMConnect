@@ -19,6 +19,9 @@ import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,7 +65,6 @@ import com.nmconnect.ui.common.Muted
 import com.nmconnect.ui.common.SectionTitle
 import com.nmconnect.ui.common.StatusChip
 import com.nmconnect.ui.common.emptyState
-import com.nmconnect.ui.common.openUrl
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -250,7 +252,7 @@ private fun PatientsScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
                 if (d.note.isNotBlank()) Muted(d.note)
                 Muted(Dates.dateTime(d.uploadedAt))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (d.fileUrl.isNotBlank()) OutlinedButton(onClick = { openUrl(context, d.fileUrl) }) { Text("Open") }
+                    if (d.fileUrl.isNotBlank()) OutlinedButton(onClick = { vm.openFile(context, d.fileUrl) }) { Text("Open") }
                     if (!d.reviewed) Button(onClick = { vm.reviewed(d) }) { Text("Mark reviewed") }
                 }
             }
@@ -307,6 +309,7 @@ private fun ScheduleScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
 
 @Composable
 private fun PublishReportScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues, id: String) {
+    val context = LocalContext.current
     val appts by vm.appointments.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val a = appts.firstOrNull { it.id == id }
@@ -328,13 +331,13 @@ private fun PublishReportScreen(vm: AppViewModel, nav: NavHostController, paddin
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 OutlinedButton(onClick = { picker.launch("application/pdf") }) { Text(if (file == null) "Attach signed report PDF" else "PDF attached ✓") }
-                if (vm.repo.isDemo) Muted("Demo mode: the PDF is not stored.")
+                Muted("PDF up to 5 MB.")
             }
         }
         item {
             Button(
                 enabled = !busy,
-                onClick = { vm.publishReport(a, summary.trim(), file) { nav.popBackStack() } },
+                onClick = { vm.publishReport(context, a, summary.trim(), file) { nav.popBackStack() } },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Publish and notify patient") }
         }
@@ -368,6 +371,7 @@ private fun ManageScreen(vm: AppViewModel, padding: PaddingValues) {
                 TextButton(onClick = { vm.saveDoctor(d.copy(note = note.trim())) }) { Text("Save note") }
             }
         }
+        item { AddDoctorCard(vm) }
         item { SectionTitle("Holidays") }
         items(holidays, key = { it.id }) { h ->
             InfoCard {
@@ -391,5 +395,38 @@ private fun ManageScreen(vm: AppViewModel, padding: PaddingValues) {
                 ) { Text("Add and notify patients") }
             }
         }
+    }
+}
+
+@Composable
+private fun AddDoctorCard(vm: AppViewModel) {
+    var name by rememberSaveable { mutableStateOf("") }
+    var designation by rememberSaveable { mutableStateOf("") }
+    var hours by rememberSaveable { mutableStateOf("9:00 AM – 1:00 PM") }
+    var days by rememberSaveable { mutableStateOf(listOf<Int>()) }
+    val dayNames = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    InfoCard {
+        Text("Add a doctor", fontWeight = FontWeight.SemiBold)
+        OutlinedTextField(name, { name = it }, label = { Text("Name (e.g. Dr. A. Kumar)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(designation, { designation = it }, label = { Text("Designation") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(hours, { hours = it }, label = { Text("OPD hours") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Muted("OPD days")
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            dayNames.forEachIndexed { i, label ->
+                val day = i + 1
+                FilterChip(
+                    selected = day in days,
+                    onClick = { days = if (day in days) days - day else days + day },
+                    label = { Text(label) },
+                )
+            }
+        }
+        Button(
+            enabled = name.isNotBlank() && days.isNotEmpty(),
+            onClick = {
+                vm.saveDoctor(com.nmconnect.data.Doctor("", name.trim(), designation.trim(), days.sorted(), hours.trim(), true, ""))
+                name = ""; designation = ""; days = emptyList()
+            },
+        ) { Text("Add doctor") }
     }
 }

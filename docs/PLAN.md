@@ -9,7 +9,7 @@ reuse the same Firebase backend without changes.
 
 ## Stack
 - Kotlin + Jetpack Compose (Material 3), minSdk 26 (Android 8.0)
-- Firebase Authentication (email/password), Cloud Firestore, Cloud Storage
+- Firebase Authentication (email/password), Cloud Firestore (files stored in Firestore in chunks, free Spark plan)
 - `DemoRepository` for running without a backend; `FirebaseRepository` for live use
 - GitHub Actions builds the APK on every push
 
