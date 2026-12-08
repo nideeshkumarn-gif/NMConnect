@@ -23,6 +23,9 @@ android {
         versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
         versionName = "0.2." + (System.getenv("VERSION_CODE") ?: "0")
         buildConfigField("boolean", "USE_FIREBASE", hasFirebaseConfig.toString())
+        // Patients sign in with email for now. Set to true to switch the patient app to
+        // mobile number + SMS code (needs the Phone provider and Blaze plan, see docs/FIREBASE_SETUP.md).
+        buildConfigField("boolean", "PATIENT_PHONE_LOGIN", "false")
     }
 
     // One codebase, two apps:

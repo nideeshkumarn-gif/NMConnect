@@ -87,6 +87,11 @@ class FirebaseRepository : Repository {
         instantCredential = null
     }
 
+    override suspend fun sendPasswordReset(email: String): Result<Unit> = runCatching {
+        auth.sendPasswordResetEmail(email).await()
+        Unit
+    }
+
     // ---------- Mobile number (SMS code) sign-in ----------
     private var verificationId: String? = null
     private var resendToken: PhoneAuthProvider.ForceResendingToken? = null

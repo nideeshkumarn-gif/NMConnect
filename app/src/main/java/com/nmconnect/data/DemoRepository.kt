@@ -98,6 +98,8 @@ class DemoRepository : Repository {
 
     override suspend fun signOut() { _currentUser.value = null }
 
+    override suspend fun sendPasswordReset(email: String): Result<Unit> = Result.success(Unit)
+
     private var pendingPhone = ""
     private fun digits(p: String) = p.filter { it.isDigit() }.takeLast(10)
 

@@ -97,6 +97,14 @@ class AppViewModel : ViewModel() {
             .onFailure { _message.value = if (repo.isDemo) it.message else "That code didn't work. Please check it and try again." }
     }
 
+    private val _registering = MutableStateFlow(false)
+    val registering = _registering.asStateFlow()
+    fun setRegistering(value: Boolean) { _registering.value = value }
+
+    fun resetPassword(email: String) = act("If that email has an account, a reset link is on its way. Please check your inbox.") {
+        repo.sendPasswordReset(email.trim())
+    }
+
     fun changeNumber() { _phoneStep.value = PhoneStep.PHONE }
 
     fun completeProfile(name: String, hospitalId: String) =

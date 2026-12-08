@@ -8,18 +8,17 @@ Until this is done the apps run in Demo mode.
 2. Google Analytics: you can turn it off.
 
 ## 2. Turn on sign-in
-**Build → Authentication → Get started → Sign-in method**, then enable both:
-- **Phone**: patients sign in with their mobile number and a one-time SMS code.
-- **Email/Password**: staff sign in with email and password.
+**Build → Authentication → Get started → Sign-in method → Email/Password → Enable → Save.**
 
-**SMS cost:** sending codes needs the **Blaze (pay as you go)** plan (also needed for Storage below).
-Each SMS is charged by Google at a small per-message rate that depends on the country; check the current
-India rate at <https://firebase.google.com/pricing> and set a budget alert. Patients only get a code when they
-sign in on a new phone or after signing out, so the count stays low.
-Under **Authentication → Settings → SMS region policy**, you can allow only India (+91) to avoid abuse.
+Patients and staff both sign in with email and password (free). Patients create their own account in the app
+and can reset a forgotten password from the sign-in screen.
 
-For testing without spending SMS: **Sign-in method → Phone → Phone numbers for testing** → add e.g.
-`+91 90000 00000` with code `123456`.
+<details><summary>Optional later: mobile number + SMS code for patients</summary>
+
+The code for this is already in the app, switched off. To turn it on: enable the **Phone** provider, move to the
+**Blaze** plan (each SMS has a small charge, see <https://firebase.google.com/pricing>), add the release-key
+fingerprints in step 5, and set `PATIENT_PHONE_LOGIN` to `true` in `app/build.gradle.kts`.
+</details>
 
 ## 3. Create the database (Firestore)
 1. **Build → Firestore Database → Create database.**
@@ -28,9 +27,11 @@ For testing without spending SMS: **Sign-in method → Phone → Phone numbers f
 4. Open the **Rules** tab, replace everything with the contents of [`firestore.rules`](../firestore.rules), and click **Publish**.
 
 ## 4. File storage (uploads and report PDFs)
-1. **Build → Storage → Get started.** Firebase asks you to upgrade to the **Blaze (pay as you go)** plan
-   for Storage. It has a free monthly allowance (several GB) that a single department is unlikely to exceed,
-   but it needs a billing account. Set a **budget alert** (e.g. ₹500) in Google Cloud Billing to be safe.
+1. **Build → Storage → Get started.** Since late 2024 Firebase requires the **Blaze (pay as you go)** plan,
+   with a card on file, to create Storage
+   ([Firebase FAQ](https://firebase.google.com/docs/storage/faqs-storage-changes-announced-sept-2024)).
+   The free allowance only covers US-region buckets; a Mumbai bucket is billed from the first GB, but at
+   department scale (a few GB of PDFs) that is very small. Set a **budget alert** (e.g. ₹200) in Google Cloud Billing.
 2. Location: **asia-south1** again.
 3. Open the **Rules** tab, paste the contents of [`storage.rules`](../storage.rules), and **Publish**.
 
@@ -40,13 +41,11 @@ If you skip Storage for now, everything works except sending documents and attac
 1. **Project settings (gear icon) → General → Your apps → Add app → Android.**
    - Package name: `com.nmconnect` → Register app. Skip the remaining steps.
 2. Add another Android app with package name `com.nmconnect.staff`.
-3. **Add the signing fingerprints** (needed for SMS sign-in). In **Project settings → Your apps**, open each of
+3. *(Only if you turn on SMS sign-in later)* **Add the signing fingerprints.** In **Project settings → Your apps**, open each of
    the two apps → **Add fingerprint**, and add both of these (they belong to the NMConnect release key):
    - SHA-1: `4F:D3:F8:04:1F:9A:FC:52:EE:19:17:C6:39:82:4F:63:EA:51:85:7C`
    - SHA-256: `C8:ED:4F:DB:42:9A:40:78:02:1C:B3:0E:98:A7:F9:74:4C:DD:8B:41:08:22:2D:3C:F2:3F:3C:27:D9:C0:08:F5`
 
-   Only the published app (from the QR link) is signed with this key. Test builds from pull requests use a
-   throwaway key, so SMS sign-in only works on the published app.
 4. Download **`google-services.json`** (download it *after* adding both apps so it contains both).
 
 ## 6. Give the config to GitHub

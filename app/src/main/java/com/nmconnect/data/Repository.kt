@@ -20,6 +20,7 @@ interface Repository {
     suspend fun signIn(email: String, password: String): Result<UserProfile>
     suspend fun registerPatient(name: String, email: String, password: String, phone: String, hospitalId: String): Result<UserProfile>
     suspend fun signOut()
+    suspend fun sendPasswordReset(email: String): Result<Unit>
 
     // Mobile number sign-in (patients). sendOtp returns true if the phone was verified
     // instantly without needing the code; verifyOtp returns null for a new patient who

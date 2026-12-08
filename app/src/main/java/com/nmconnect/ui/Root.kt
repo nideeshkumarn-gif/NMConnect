@@ -173,6 +173,7 @@ private fun AuthScreen(vm: AppViewModel) {
     val message by vm.message.collectAsStateWithLifecycle()
     val step by vm.phoneStep.collectAsStateWithLifecycle()
     val isPatientApp = appAudience == Role.PATIENT
+    val registering by vm.registering.collectAsStateWithLifecycle()
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(24.dp),
@@ -185,7 +186,7 @@ private fun AuthScreen(vm: AppViewModel) {
         )
         val (title, subtitle) = when {
             !isPatientApp -> "NMConnect Staff" to "Department of Nuclear Medicine"
-            step == AppViewModel.PhoneStep.PROFILE -> "Lovely to meet you" to "Just tell us your name, and you're all set. Your details stay with our care team."
+            registering || step == AppViewModel.PhoneStep.PROFILE -> "Lovely to meet you" to "Just tell us your name, and you're all set. Your details stay with our care team."
             else -> "Welcome, we're glad you're here" to
                 "Your Nuclear Medicine care team, right in your pocket. Appointments, reports and answers, all in one gentle place."
         }
@@ -197,13 +198,18 @@ private fun AuthScreen(vm: AppViewModel) {
             InfoCard(highlight = true) {
                 Text("Just trying it out?", fontWeight = FontWeight.SemiBold)
                 Muted(
-                    if (isPatientApp) "Sample data only, kept on this phone. Use mobile ${com.nmconnect.data.DemoRepository.DEMO_PATIENT_PHONE} (or any number to try signing up) and code ${com.nmconnect.data.DemoRepository.DEMO_OTP}. Do not enter real patient details."
+                    if (isPatientApp && com.nmconnect.BuildConfig.PATIENT_PHONE_LOGIN) "Sample data only, kept on this phone. Use mobile ${com.nmconnect.data.DemoRepository.DEMO_PATIENT_PHONE} (or any number to try signing up) and code ${com.nmconnect.data.DemoRepository.DEMO_OTP}. Do not enter real patient details."
+                    else if (isPatientApp) "Sample data only, kept on this phone. Sign in as patient@demo with any password, or create a new account. Do not enter real patient details."
                     else "Sample data only, kept on this phone. Sign in as staff@demo with any password."
                 )
             }
         }
 
-        if (isPatientApp) PatientPhoneSignIn(vm, step, busy) else StaffEmailSignIn(vm, busy)
+        when {
+            !isPatientApp -> StaffEmailSignIn(vm, busy)
+            com.nmconnect.BuildConfig.PATIENT_PHONE_LOGIN -> PatientPhoneSignIn(vm, step, busy)
+            else -> PatientEmailSignIn(vm, busy)
+        }
 
         message?.let { Text(it, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center) }
     }
@@ -273,6 +279,62 @@ private fun PatientPhoneSignIn(vm: AppViewModel, step: AppViewModel.PhoneStep, b
                 enabled = !busy && consent && name.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Get started") }
+        }
+    }
+}
+
+@Composable
+private fun PatientEmailSignIn(vm: AppViewModel, busy: Boolean) {
+    val registering by vm.registering.collectAsStateWithLifecycle()
+    var name by rememberSaveable { mutableStateOf("") }
+    var email by rememberSaveable { mutableStateOf(if (vm.repo.isDemo) "patient@demo" else "") }
+    var password by rememberSaveable { mutableStateOf("") }
+    var phone by rememberSaveable { mutableStateOf("") }
+    var hospitalId by rememberSaveable { mutableStateOf("") }
+    var consent by rememberSaveable { mutableStateOf(false) }
+    var showReset by rememberSaveable { mutableStateOf(false) }
+
+    if (registering) {
+        OutlinedTextField(name, { name = it }, label = { Text("Your name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(phone, { phone = it }, label = { Text("Mobile number (so we can call you)") }, modifier = Modifier.fillMaxWidth(),
+            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
+        OutlinedTextField(hospitalId, { hospitalId = it }, label = { Text("Hospital ID / UHID (if you have one)") },
+            modifier = Modifier.fillMaxWidth(), singleLine = true)
+    }
+    OutlinedTextField(email, { email = it }, label = { Text("Email") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
+    OutlinedTextField(password, { password = it }, label = { Text(if (registering) "Choose a password (6+ characters)" else "Password") },
+        modifier = Modifier.fillMaxWidth(), singleLine = true,
+        visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+
+    if (registering) {
+        androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.Checkbox(consent, { consent = it })
+            Text("I'm happy for the care team to keep my appointments, reports and documents here, only to look after me.",
+                style = MaterialTheme.typography.bodySmall)
+        }
+        Button(
+            onClick = { vm.register(name.trim(), email, password, phone.trim(), hospitalId.trim()) },
+            enabled = !busy && consent && name.isNotBlank() && email.isNotBlank() && password.length >= 6,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Create my account") }
+        TextButton(onClick = { vm.setRegistering(false) }) { Text("I already have an account") }
+    } else {
+        Button(onClick = { vm.signIn(email, password) }, enabled = !busy && email.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+            Text("Sign in")
+        }
+        androidx.compose.foundation.layout.Row {
+            TextButton(onClick = { vm.setRegistering(true) }) { Text("New here? Create your account") }
+            TextButton(onClick = { showReset = true }, enabled = email.isNotBlank()) { Text("Forgot password?") }
+        }
+        if (showReset) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showReset = false },
+                title = { Text("Reset your password") },
+                text = { Text("We'll email a link to $email so you can choose a new password.") },
+                confirmButton = { TextButton(onClick = { vm.resetPassword(email); showReset = false }) { Text("Send link") } },
+                dismissButton = { TextButton(onClick = { showReset = false }) { Text("Cancel") } },
+            )
         }
     }
 }
