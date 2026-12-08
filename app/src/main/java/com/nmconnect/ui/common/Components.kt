@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
@@ -197,9 +198,9 @@ fun CareIllustration(modifier: Modifier = Modifier) {
         }
     }
     androidx.compose.foundation.Canvas(modifier) {
-        val scale = size.minDimension / 108f
-        drawCircle(scheme.primaryContainer, radius = 50f * scale, center = androidx.compose.ui.geometry.Offset(54f * scale, 54f * scale))
-        androidx.compose.ui.graphics.drawscope.scale(scale, pivot = androidx.compose.ui.geometry.Offset.Zero) {
+        val k = size.minDimension / 108f
+        drawCircle(scheme.primaryContainer, radius = 50f * k, center = androidx.compose.ui.geometry.Offset(54f * k, 54f * k))
+        scale(k, pivot = androidx.compose.ui.geometry.Offset.Zero) {
             drawPath(paths[1], scheme.primary.copy(alpha = 0.45f))
             drawPath(paths[2], scheme.primary.copy(alpha = 0.45f))
             drawPath(paths[0], scheme.primary)
