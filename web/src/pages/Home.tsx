@@ -1,4 +1,6 @@
-import { useApp, useCollection } from "../data";
+import { useApp, useCollection, useMyConsults } from "../data";
+import { Icon } from "../theme";
+import { awaitingReply } from "./Teleconsult";
 import {
   Appointment, Dates, SERVICE_TYPES, byPriority, isScan, isUnplanned, isUrgent, serviceLabel,
 } from "../model";
@@ -50,15 +52,41 @@ export function Home() {
   const maxLoad = Math.max(1, ...week.flatMap((d) => [load(d, "PET"), load(d, "GAMMA")]));
   const personOf = (a: Appointment) => people.find((p) => p.id && p.id === a.personId);
   const hour = new Date().getHours();
+  const { rows: consults } = useMyConsults();
+  const { rows: plans } = useCollection("therapyPlans");
+  const waitingConsults = consults.filter((c) => awaitingReply(c, user.uid)).length;
+  const active = plans.filter((p) => p.active);
+  const therapySoon = active.flatMap((p) => p.cycles).filter((c) => c.status === "PLANNED" && c.date >= today && c.date < Dates.addDays(today, 7)).length;
+  const therapyUnset = active.filter((p) => { const nx = p.cycles.find((c) => c.status === "PLANNED" || c.status === "POSTPONED"); return nx && !nx.date; }).length;
 
   return (
     <>
       <h1>{hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening"}{user.name ? `, ${user.name}` : ""}</h1>
       <p className="muted" style={{ marginTop: -12, marginBottom: 20 }}>{Dates.date(today)}</p>
 
+      <nav className="quick" aria-label="Go to">
+        {([
+          ["today", "Appointments", "Day list, check-in"],
+          ["planning", "Scan planning", "PET and gamma requests"],
+          ["teleconsult", "Teleconsult", "Patients asking for advice"],
+          ["requests", "OPD bookings", "OPD and change requests"],
+          ["therapy", "Therapy planning", "Lu-177 and I-131 cycles"],
+          ["reports", "Reports", "Hard copy collection"],
+          ["followups", "Follow-ups", "Histopathology, condition"],
+          ["patients", "Patients", "Profiles and history"],
+        ] as const).map(([k, label, sub]) => (
+          <a key={k} href={`#${k}`} className="quick-btn">
+            <span className="quick-ic"><Icon name={k} /></span>
+            <span><b>{label}</b><small>{sub}</small></span>
+          </a>
+        ))}
+      </nav>
+
       <div className="tiles">
         <Tile n={todays.length} label="Booked today" sub={`${waitingIn} waiting · ${doneToday} done`} href="#today" />
         <Tile n={scanReqs.length} label="Scan requests to plan" sub={urgent.length ? `${urgent.length} ward / ICU / priority` : undefined} href="#planning" tone={urgent.length ? "bad" : undefined} />
+        <Tile n={waitingConsults} label="Teleconsults waiting for you" href="#teleconsult" tone={waitingConsults ? "warn" : undefined} />
+        <Tile n={therapySoon} label="Therapy cycles in 7 days" sub={therapyUnset ? `${therapyUnset} next cycle without a date` : undefined} href="#therapy" />
         <Tile n={claimed} label="Freed slots asked for" href="#planning" tone={claimed ? "warn" : undefined} />
         <Tile n={opd + changes} label="Requests" sub={`${opd} OPD · ${changes} changes`} href="#requests" tone={opd + changes ? "warn" : undefined} />
         <Tile n={toPublish} label="Reports to publish" href="#today" tone={toPublish ? "warn" : undefined} />

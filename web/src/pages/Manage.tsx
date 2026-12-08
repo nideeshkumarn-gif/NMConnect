@@ -18,7 +18,7 @@ export function Manage() {
       <div className="two-col">
         <Section title="Doctor availability">
           {doctors.length === 0 && <Empty>No doctors yet. Add them below so patients can see who is in.</Empty>}
-          {[...doctors].sort((a, b) => a.name.localeCompare(b.name)).map((d) => <DoctorCard key={d.id} d={d} />)}
+          {[...doctors].sort((a, b) => a.name.localeCompare(b.name)).map((d, _i, all) => <DoctorCard key={d.id} d={d} all={all} />)}
           <DoctorForm title="Add a doctor" onSave={(d) => run(() => staff.saveDoctor(d), "Doctor added.")} />
         </Section>
 
@@ -65,8 +65,8 @@ export function Manage() {
   );
 }
 
-function DoctorCard({ d }: { d: Doctor }) {
-  const { staff, run, busy } = useApp();
+function DoctorCard({ d, all }: { d: Doctor; all: Doctor[] }) {
+  const { staff, run, busy, user } = useApp();
   const [note, setNote] = useState(d.note);
   const [editing, setEditing] = useState(false);
   if (editing) {
@@ -89,6 +89,11 @@ function DoctorCard({ d }: { d: Doctor }) {
         <button className="btn-outline" disabled={busy || note === d.note} onClick={() => run(() => staff.saveDoctor({ ...d, note: note.trim() }), "Note saved.")}>Save note</button>
       </div>
       <div className="row">
+        {d.uid === user.uid
+          ? <span className="chip chip-completed" title="Teleconsultations with this doctor come to your login">Linked to your login</span>
+          : d.uid ? <span className="chip" title="Teleconsultations with this doctor go to another staff login">Linked to a login</span> : null}
+        {d.uid !== user.uid && <button className="btn-text" disabled={busy} onClick={() => confirm(`Link ${d.name} to your login (${user.email})? Their teleconsultations will come to you.`) && run(() => staff.linkDoctor(d, user.uid, all), "Linked. Teleconsultations with this doctor now come to you.")}>This is me</button>}
+        {d.uid === user.uid && <button className="btn-text" disabled={busy} onClick={() => run(() => staff.linkDoctor(d, "", all), "Unlinked.")}>Unlink</button>}
         <button className="btn-text" onClick={() => setEditing(true)}>Edit details</button>
         <button className="btn-text" disabled={busy} onClick={() => confirm(`Remove ${d.name} from the list patients see?`) && run(() => staff.removeDoctor(d.id), "Doctor removed.")}>Remove</button>
       </div>
@@ -127,7 +132,7 @@ function DoctorForm({ title, initial, onSave, onCancel }: {
           onClick={async () => {
             const ok = await onSave({
               id: initial?.id ?? "", name: name.trim(), designation: designation.trim(), opdDays: [...days].sort(),
-              hours: hours.trim(), availableToday: initial?.availableToday ?? true, note: initial?.note ?? "",
+              hours: hours.trim(), availableToday: initial?.availableToday ?? true, note: initial?.note ?? "", uid: initial?.uid ?? "",
             });
             if (ok && !initial) { setName(""); setDesignation(""); setDays([]); }
           }}

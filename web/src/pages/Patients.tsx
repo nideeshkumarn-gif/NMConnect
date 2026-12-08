@@ -13,7 +13,7 @@ export function usePeople() {
   const withProfile = new Set(people.map((p) => p.accountId));
   const legacy: Person[] = users.filter((u) => !withProfile.has(u.uid)).map((u) => ({
     id: "", accountId: u.uid, name: u.name, sex: "OTHER", age: 0, mobility: "WALKING", category: "CIVIL",
-    servingName: "", servingRank: "", relation: "SELF", mobile: u.phone, hospitalId: u.hospitalId, createdAt: 0,
+    servingName: "", servingRank: "", relation: "SELF", mobile: u.phone, hospitalId: u.hospitalId, createdAt: 0, serviceNumber: "", unit: "",
   }));
   return { people: [...people, ...legacy], loading };
 }
@@ -37,7 +37,7 @@ export function Patients() {
   const q = query.trim().toLowerCase();
   const shown = [...people]
     .sort((a, b) => a.name.localeCompare(b.name))
-    .filter((p) => !q || [p.name, p.hospitalId, p.mobile, p.servingName, p.servingRank].some((x) => x.toLowerCase().includes(q)));
+    .filter((p) => !q || [p.name, p.hospitalId, p.mobile, p.servingName, p.servingRank, p.serviceNumber, p.unit].some((x) => x.toLowerCase().includes(q)));
 
   return (
     <>
@@ -56,7 +56,10 @@ export function Patients() {
                     <td><b>{p.name}</b>{p.relation !== "SELF" && <Muted>{RELATION_LABEL[p.relation]} of {p.servingName || "account holder"}</Muted>}</td>
                     <td className="nowrap">{p.sex !== "OTHER" ? SEX_LABEL[p.sex] : ""}{p.age ? ` · ${p.age}` : ""}</td>
                     <td><MobilityChip m={p.mobility} /></td>
-                    <td>{PERSON_CATEGORY_LABEL[p.category]}{p.servingRank && <Muted>{p.servingRank} {p.servingName}</Muted>}</td>
+                    <td>
+                      {PERSON_CATEGORY_LABEL[p.category]}{p.servingRank && <Muted>{p.servingRank} {p.servingName}</Muted>}
+                      {(p.serviceNumber || p.unit) && <Muted>{[p.serviceNumber && `No. ${p.serviceNumber}`, p.unit].filter(Boolean).join(" · ")}</Muted>}
+                    </td>
                     <td className="nowrap">{p.mobile}</td>
                     <td>{p.hospitalId}</td>
                     <td>

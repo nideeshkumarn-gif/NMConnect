@@ -4,7 +4,7 @@ import {
   signInWithEmailAndPassword, signOut,
 } from "firebase/auth";
 import {
-  Bytes, addDoc, collection, deleteDoc, doc, getDoc, getFirestore, onSnapshot, query, setDoc, updateDoc, where,
+  Bytes, addDoc, collection, deleteDoc, doc, getDoc, getFirestore, onSnapshot, orderBy, query, setDoc, updateDoc, where,
 } from "firebase/firestore";
 import type { Collection, Driver, Row } from "./backend";
 import { LocalFile, MAX_FILE_BYTES, UserProfile } from "./model";
@@ -72,14 +72,26 @@ export class FirebaseDriver implements Driver {
     return sendPasswordResetEmail(this.auth, email.trim());
   }
 
-  listen(col: Collection, cb: (rows: Row[]) => void, onError: (e: Error) => void) {
+  listen(col: Collection, cb: (rows: Row[]) => void, onError: (e: Error) => void, filter?: [string, string]) {
     const ref = collection(this.db, col);
-    const q = col === "users" ? query(ref, where("role", "==", "PATIENT")) : ref;
+    const q = col === "users" ? query(ref, where("role", "==", "PATIENT")) : filter ? query(ref, where(filter[0], "==", filter[1])) : ref;
     return onSnapshot(
       q,
       (snap) => cb(snap.docs.map((d) => ({ ...d.data(), id: d.id, ...(col === "users" ? { uid: d.id } : {}) }))),
       onError,
     );
+  }
+
+  listenMessages(consultId: string, cb: (rows: Row[]) => void, onError: (e: Error) => void) {
+    return onSnapshot(
+      query(collection(this.db, "consults", consultId, "messages"), orderBy("createdAt")),
+      (snap) => cb(snap.docs.map((d) => ({ ...d.data(), id: d.id }))),
+      onError,
+    );
+  }
+
+  async addMessage(consultId: string, data: Record<string, unknown>) {
+    return (await addDoc(collection(this.db, "consults", consultId, "messages"), data)).id;
   }
 
   async get(col: Collection, id: string) {

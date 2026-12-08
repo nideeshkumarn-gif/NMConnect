@@ -15,6 +15,17 @@ export class DemoDriver implements Driver {
   private seq = 0;
 
   constructor() {
+    const t0 = Date.now();
+    this.messages.set("c1", [
+      { id: "m1", fromUid: "p2", fromName: "Rahul Menon", fromDoctor: false, kind: "TEXT", text: "Namaste doctor. My PSA was 4.2 before cycle 2 and now it is 6.8. Attaching the report.", fileUrl: "", fileName: "", mime: "", durationSec: 0, advice: null, createdAt: t0 - 7_000_000 },
+      { id: "m2", fromUid: "p2", fromName: "Rahul Menon", fromDoctor: false, kind: "FILE", text: "PSA report", fileUrl: "fs://demo-psa", fileName: "PSA_Dec2026.pdf", mime: "application/pdf", durationSec: 0, advice: null, createdAt: t0 - 6_900_000 },
+      { id: "m3", fromUid: "s1", fromName: "Dr. K. Rao", fromDoctor: true, kind: "TEXT", text: "Thank you. A small rise after cycle 2 can be a flare. Do you have bone pain or difficulty passing urine?", fileUrl: "", fileName: "", mime: "", durationSec: 0, advice: null, createdAt: t0 - 5_000_000 },
+      { id: "m4", fromUid: "p2", fromName: "Rahul Menon", fromDoctor: false, kind: "VOICE", text: "", fileUrl: "fs://demo-voice", fileName: "voice.m4a", mime: "audio/mp4", durationSec: 24, advice: null, createdAt: t0 - 1_800_000 },
+    ]);
+    this.messages.set("c2", [
+      { id: "m5", fromUid: "s1", fromName: "Dr. K. Rao", fromDoctor: true, kind: "ADVICE", text: "", fileUrl: "", fileName: "", mime: "", durationSec: 0, createdAt: t0 - 2 * 86_400_000,
+        advice: { investigations: "S. Calcium\nALP", medicines: [{ name: "Paracetamol 650 mg", dose: "1 tab", frequency: "SOS", duration: "5 days" }], advice: "The scan dose does not cause pain. Keep active and drink water.", followUp: "Review in OPD with reports" } },
+    ]);
     const today = Dates.today();
     const at = (days: number, h: number, m = 0) => Dates.at(Dates.addDays(today, days), h, m);
     const now = Date.now();
@@ -50,10 +61,11 @@ export class DemoDriver implements Driver {
         { id: "rep2", patientId: "p2", personId: "pp2", patientName: p2, type: "PET_CT_FDG", appointmentId: "a14", title: "FDG PET-CT", summary: "", fileUrl: "", readyAt: at(-20, 15), collectedAt: at(-18, 11), collectedBy: "Priya Menon (wife)", collectedByMobile: "+91 90000 00009" },
       ],
       documents: [
+        { id: "d2", patientId: "p2", patientName: p2, kind: "CONDITION_UPDATE", fileName: "Condition update", fileUrl: "", note: "Feeling tired, appetite okay. Mild dry mouth.", uploadedAt: now - 3_600_000, reviewed: false },
         { id: "d1", patientId: "p2", patientName: p2, kind: "FOLLOW_UP_REPORT", fileName: "PSA_Nov2026.pdf", fileUrl: "", note: "PSA after cycle 2", uploadedAt: now - 86_400_000, reviewed: false },
       ],
       doctors: [
-        { id: "doc1", name: "Dr. K. Rao", designation: "Professor & Head", opdDays: [1, 3, 5], hours: "9:00 AM – 1:00 PM", availableToday: true, note: "" },
+        { id: "doc1", name: "Dr. K. Rao", designation: "Professor & Head", opdDays: [1, 3, 5], hours: "9:00 AM – 1:00 PM", availableToday: true, note: "", uid: "s1" },
         { id: "doc2", name: "Dr. S. Iyer", designation: "Associate Professor", opdDays: [2, 4, 6], hours: "9:00 AM – 1:00 PM", availableToday: true, note: "" },
         { id: "doc3", name: "Dr. P. Das", designation: "Assistant Professor", opdDays: [1, 2, 3, 4, 5], hours: "2:00 PM – 4:00 PM", availableToday: false, note: "On leave till Monday" },
       ],
@@ -69,6 +81,20 @@ export class DemoDriver implements Driver {
         { id: "pp3", accountId: "p3", name: "Lakshmi Nair", sex: "FEMALE", age: 71, mobility: "BEDRIDDEN", category: "CIVIL", servingName: "", servingRank: "", relation: "SELF", mobile: "+91 90000 00003", hospitalId: "NM-2026-0203", createdAt: now },
       ],
       scanDays: [],
+      consults: [
+        { id: "c1", patientId: "p2", personId: "pp2", patientName: p2, patientSummary: "Male, 67 y · Veteran · Self · No. JC-45821 · 7 Madras", doctorId: "doc1", doctorUid: "s1", doctorName: "Dr. K. Rao", preferredDate: today, question: "PSA has gone up after cycle 2 of Lu-177. Should I continue with cycle 3? Reports attached.", status: "OPEN", createdAt: now - 7_200_000, closedAt: 0, closedBy: "", movedToDoctorName: "", lastMessageAt: now - 1_800_000, lastMessageBy: "p2", lastMessagePreview: "Voice note" },
+        { id: "c2", patientId: "p1", personId: "pp1", patientName: p1, patientSummary: "Female, 52 y · Service · Spouse of Lt Col Suresh Sharma · No. IC-55210 · 12 Sikh LI", doctorId: "doc1", doctorUid: "s1", doctorName: "Dr. K. Rao", preferredDate: Dates.addDays(today, -2), question: "Mild bone pain after the bone scan, is it related?", status: "CLOSED", createdAt: now - 3 * 86_400_000, closedAt: now - 2 * 86_400_000, closedBy: "s1", movedToDoctorName: "", lastMessageAt: now - 2 * 86_400_000, lastMessageBy: "s1", lastMessagePreview: "Advice" },
+        { id: "c3", patientId: "p3", personId: "pp3", patientName: "Lakshmi Nair", patientSummary: "Female, 71 y · Civil · Self", doctorId: "doc2", doctorUid: "s2", doctorName: "Dr. S. Iyer", preferredDate: today, question: "Not visible to Dr. K. Rao", status: "OPEN", createdAt: now, closedAt: 0, closedBy: "", movedToDoctorName: "", lastMessageAt: now, lastMessageBy: "p3", lastMessagePreview: "hello" },
+      ],
+      therapyPlans: [
+        { id: "t1", patientId: "p2", personId: "pp2", patientName: p2, type: "LU177_PSMA", totalCycles: 4, investigationsNeeded: "CBC, KFT, LFT, PSA", notes: "Hb borderline before cycle 2", active: true, updatedAt: now - 86_400_000, updatedBy: "Dept. Front Desk",
+          cycles: [
+            { number: 1, date: at(-84, 8, 30), status: "DONE", appointmentId: "", note: "" },
+            { number: 2, date: at(-42, 8, 30), status: "DONE", appointmentId: "", note: "" },
+            { number: 3, date: 0, status: "PLANNED", appointmentId: "", note: "" },
+            { number: 4, date: 0, status: "PLANNED", appointmentId: "", note: "" },
+          ] },
+      ],
       followUps: [
         { id: "f1", appointmentId: "a14", patientId: "p2", personId: "pp2", patientName: p2, type: "PET_CT_FDG", histopathStatus: "Biopsy done, report awaited", investigations: "CECT chest done", presentCondition: "Stable, mild cough", notes: "", nextDate: at(5, 0), status: "OPEN", updatedAt: at(-6, 12), updatedBy: "Dept. Front Desk" },
       ],
@@ -106,11 +132,29 @@ export class DemoDriver implements Driver {
     throw new Error("Password reset isn't available in Demo mode.");
   }
 
-  listen(col: Collection, cb: (rows: Row[]) => void) {
+  listen(col: Collection, cb: (rows: Row[]) => void, _onError?: (e: Error) => void, filter?: [string, string]) {
+    const wrapped = (rows: Row[]) => cb(filter ? rows.filter((r) => r[filter[0]] === filter[1]) : rows);
     if (!this.listeners.has(col)) this.listeners.set(col, new Set());
-    this.listeners.get(col)!.add(cb);
-    queueMicrotask(() => cb(this.data[col].map((r) => ({ ...r }))));
-    return () => void this.listeners.get(col)!.delete(cb);
+    this.listeners.get(col)!.add(wrapped);
+    queueMicrotask(() => wrapped(this.data[col].map((r) => ({ ...r }))));
+    return () => void this.listeners.get(col)!.delete(wrapped);
+  }
+
+  private messages = new Map<string, Row[]>();
+  private msgListeners = new Map<string, Set<(rows: Row[]) => void>>();
+
+  listenMessages(consultId: string, cb: (rows: Row[]) => void) {
+    if (!this.msgListeners.has(consultId)) this.msgListeners.set(consultId, new Set());
+    this.msgListeners.get(consultId)!.add(cb);
+    queueMicrotask(() => cb([...(this.messages.get(consultId) ?? [])]));
+    return () => void this.msgListeners.get(consultId)!.delete(cb);
+  }
+
+  async addMessage(consultId: string, data: Record<string, unknown>) {
+    const id = `msg${++this.seq}`;
+    this.messages.set(consultId, [...(this.messages.get(consultId) ?? []), { ...data, id }]);
+    this.msgListeners.get(consultId)?.forEach((cb) => cb([...(this.messages.get(consultId) ?? [])]));
+    return id;
   }
 
   async get(col: Collection, id: string) {

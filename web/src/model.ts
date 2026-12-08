@@ -121,6 +121,74 @@ export interface Person {
   mobile: string;
   hospitalId: string;
   createdAt: number;
+  serviceNumber: string;
+  unit: string;
+}
+
+// ---------- Teleconsultation ----------
+
+export interface Consult {
+  id: string;
+  patientId: string;
+  personId: string;
+  patientName: string;
+  patientSummary: string;
+  doctorId: string;
+  doctorUid: string;
+  doctorName: string;
+  preferredDate: number;
+  question: string;
+  status: "OPEN" | "CLOSED";
+  createdAt: number;
+  closedAt: number;
+  closedBy: string;
+  movedToDoctorName: string;
+  lastMessageAt: number;
+  lastMessageBy: string;
+  lastMessagePreview: string;
+}
+
+export interface Medicine { name: string; dose: string; frequency: string; duration: string }
+export interface Advice { investigations: string; medicines: Medicine[]; advice: string; followUp: string }
+export type MessageKind = "TEXT" | "VOICE" | "FILE" | "ADVICE";
+
+export interface ConsultMessage {
+  id: string;
+  fromUid: string;
+  fromName: string;
+  fromDoctor: boolean;
+  kind: MessageKind;
+  text: string;
+  fileUrl: string;
+  fileName: string;
+  mime: string;
+  durationSec: number;
+  advice: Advice | null;
+  createdAt: number;
+}
+
+export const INVESTIGATION_CHIPS = ["CBC", "KFT", "LFT", "PSA", "S. Calcium", "TSH", "Thyroglobulin", "CgA", "CT/MRI"];
+
+// ---------- Therapy cycles (Lu-177 PSMA / DOTATATE, I-131) ----------
+
+export type CycleStatus = "PLANNED" | "DONE" | "POSTPONED" | "CANCELLED";
+export const CYCLE_STATUS_LABEL: Record<CycleStatus, string> = { PLANNED: "Planned", DONE: "Done", POSTPONED: "Postponed", CANCELLED: "Cancelled" };
+export interface Cycle { number: number; date: number; status: CycleStatus; appointmentId: string; note: string }
+export const THERAPY_TYPES: ServiceType[] = ["LU177_PSMA", "LU177_DOTATATE", "I131_THERAPY"];
+
+export interface TherapyPlan {
+  id: string;
+  patientId: string;
+  personId: string;
+  patientName: string;
+  type: ServiceType;
+  totalCycles: number;
+  cycles: Cycle[];
+  investigationsNeeded: string;
+  notes: string;
+  active: boolean;
+  updatedAt: number;
+  updatedBy: string;
 }
 
 // ---------- Scan days (planning calendar) ----------
@@ -196,11 +264,12 @@ export interface OpenSlot {
   createdAt: number;
 }
 
-export type RequestKind = "RESCHEDULE" | "UNABLE_TO_COME" | "CANCEL";
+export type RequestKind = "RESCHEDULE" | "UNABLE_TO_COME" | "CANCEL" | "CHANGE_DOCTOR";
 export const REQUEST_KIND_LABEL: Record<RequestKind, string> = {
   RESCHEDULE: "Reschedule",
   UNABLE_TO_COME: "Unable to come",
   CANCEL: "Cancel",
+  CHANGE_DOCTOR: "Change doctor",
 };
 export type RequestStatus = "PENDING" | "APPROVED" | "DECLINED";
 export const REQUEST_STATUS_LABEL: Record<RequestStatus, string> = {
@@ -222,6 +291,9 @@ export interface ChangeRequest {
   status: RequestStatus;
   staffNote: string;
   createdAt: number;
+  /** For CHANGE_DOCTOR. */
+  newDoctorId: string;
+  newDoctorName: string;
 }
 
 export interface Report {
@@ -243,12 +315,13 @@ export interface Report {
   collectedByMobile: string;
 }
 
-export type DocKind = "THERAPY_DOCUMENT" | "FOLLOW_UP_REPORT" | "PREVIOUS_SCAN" | "PRESCRIPTION" | "OTHER";
+export type DocKind = "THERAPY_DOCUMENT" | "FOLLOW_UP_REPORT" | "PREVIOUS_SCAN" | "PRESCRIPTION" | "CONDITION_UPDATE" | "OTHER";
 export const DOC_KIND_LABEL: Record<DocKind, string> = {
   THERAPY_DOCUMENT: "Therapy document",
   FOLLOW_UP_REPORT: "Follow-up report",
   PREVIOUS_SCAN: "Previous scan / report",
   PRESCRIPTION: "Referral / prescription",
+  CONDITION_UPDATE: "How I'm feeling",
   OTHER: "Other",
 };
 
@@ -273,6 +346,8 @@ export interface Doctor {
   hours: string;
   availableToday: boolean;
   note: string;
+  /** Staff login (users/{uid}) of this doctor, "" if not linked. Needed for teleconsults. */
+  uid: string;
 }
 
 export interface Holiday {
@@ -425,6 +500,32 @@ export const Messages = {
   },
   followUpRequest(type: ServiceType): [string, string] {
     return ["A quick follow-up from us", `How are you doing after your ${serviceLabel(type)}? Please send us your histopathology report or any new test results in Send documents, and tell us how you're feeling.`];
+  },
+  doctorReplied(doctorName: string): [string, string] {
+    return [`${doctorName} replied`, "You have a new message in your teleconsultation. Tap Teleconsult to read it."];
+  },
+  doctorAdvice(doctorName: string): [string, string] {
+    return [`${doctorName} sent you advice`, "Your doctor has written investigations, medicines or advice for you. Please open your teleconsultation to read it."];
+  },
+  consultClosed(doctorName: string): [string, string] {
+    return ["Your teleconsultation is complete", `${doctorName} has closed this teleconsultation. If you need advice again, you can book a new one anytime. Take care.`];
+  },
+  therapyPlanned(p: TherapyPlan, c: Cycle): [string, string] {
+    const inv = p.investigationsNeeded.trim() ? ` (${p.investigationsNeeded.trim()})` : "";
+    return ["Your therapy date is set", `${serviceLabel(p.type)}, cycle ${c.number} of ${p.totalCycles}, on ${Dates.dateTime(c.date)}. Before it, please send your recent investigations${inv} in Send documents, and tell us how you're feeling in My therapy.`];
+  },
+  therapyMoved(p: TherapyPlan, c: Cycle, oldDate: number): [string, string] {
+    return ["Your therapy date has changed", `${serviceLabel(p.type)}, cycle ${c.number}, is now on ${Dates.dateTime(c.date)} (it was ${Dates.date(oldDate)}). We're sorry for any inconvenience. Please let us know if the new date is difficult for you.`];
+  },
+  therapyPostponed(p: TherapyPlan, c: Cycle): [string, string] {
+    return [`About your therapy cycle ${c.number}`, `Cycle ${c.number} of your ${serviceLabel(p.type)} has been postponed. We'll let you know the new date soon. Your care continues, and you can reach us anytime.`];
+  },
+  therapyCancelled(p: TherapyPlan, c: Cycle): [string, string] {
+    return [`About your therapy cycle ${c.number}`, `Cycle ${c.number} of your ${serviceLabel(p.type)} won't go ahead as planned. Your doctor will talk with you about the next steps.`];
+  },
+  therapyAskUpdate(p: TherapyPlan): [string, string] {
+    const inv = p.investigationsNeeded.trim() ? ` (${p.investigationsNeeded.trim()})` : "";
+    return ["Before your next therapy cycle", `Please send your recent investigations${inv} in Send documents, and tell us how you're feeling in My therapy.`];
   },
   holiday(date: number, name: string): [string, string] {
     return ["A small heads-up", `We're closed on ${Dates.date(date)} (${name}).`];

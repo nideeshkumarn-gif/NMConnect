@@ -22,6 +22,13 @@ What staff can do:
   name and mobile). The date is recorded automatically.
 - **Follow-ups**: histopathology, other investigations and present condition of scanned patients, with a next
   date. "Ask patient" sends them a gentle request in the app.
+- **Teleconsult**: a doctor's own teleconsultations only (link your login to your doctor card with "This is me"
+  under Doctors & holidays). Reply with text, voice notes recorded on the computer's microphone, or files, and send
+  a structured prescription: investigations, medicines (dose, frequency, duration), advice and follow-up. Close the
+  session when done; the patient books a new one for fresh advice. Change-doctor requests appear under Requests.
+- **Therapy planning**: Lu-177 PSMA / DOTATATE and I-131 cycles per patient. Any staff member can set, move,
+  postpone or cancel a cycle date; the patient is told each time and asked for recent investigations. Shows what
+  the patient sent back (documents and "how I'm feeling").
 - **Requests**: new OPD requests (with the doctor the patient chose), and reschedule / unable to come / cancel requests with a note to the patient.
 - **Patients**: every patient profile (an account can hold several, e.g. self and spouse) with sex, age, mobility,
   service / veteran / civil with rank and serving person, mobile; past visits; schedule a scan or therapy.

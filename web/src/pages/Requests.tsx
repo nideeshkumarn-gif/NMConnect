@@ -35,7 +35,7 @@ export function Requests() {
         )}
       </Section>
 
-      <Section title="Reschedule / cancel requests" count={pending.length}>
+      <Section title="Change requests" count={pending.length}>
         {pending.length === 0 ? <Empty>Nothing waiting.</Empty> : (
           <div className="grid">{pending.map((r) => <ChangeRequestCard key={r.id} r={r} />)}</div>
         )}
@@ -72,6 +72,7 @@ function ChangeRequestCard({ r }: { r: ChangeRequest }) {
       <b>{r.patientName}: {REQUEST_KIND_LABEL[r.kind]}</b>
       <div>{r.appointmentLabel}</div>
       {r.kind === "RESCHEDULE" && r.preferredDate > 0 && <div>Preferred new date: <b>{Dates.date(r.preferredDate)}</b></div>}
+      {r.kind === "CHANGE_DOCTOR" && <div>Would like to see: <b>{r.newDoctorName}</b> (same date and time)</div>}
       {r.reason && <Muted>Reason: {r.reason}</Muted>}
       <Muted>Sent {Dates.dateTime(r.createdAt)}</Muted>
       <label className="field">

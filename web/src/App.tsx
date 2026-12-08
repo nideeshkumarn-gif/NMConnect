@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Driver } from "./backend";
 import { Staff } from "./backend";
-import { AppCtx, useCollection } from "./data";
+import { AppCtx, useApp, useCollection, useMyConsults } from "./data";
 import type { UserProfile } from "./model";
 import { isScan, isUnplanned } from "./model";
 import { DayList } from "./pages/DayList";
@@ -12,6 +12,8 @@ import { FollowUps, useFollowUpsDue } from "./pages/FollowUps";
 import { Home } from "./pages/Home";
 import { Planning } from "./pages/Planning";
 import { Reports } from "./pages/Reports";
+import { Teleconsult, awaitingReply } from "./pages/Teleconsult";
+import { Therapy } from "./pages/Therapy";
 import { Requests } from "./pages/Requests";
 import { Icon, ThemePicker } from "./theme";
 
@@ -19,7 +21,9 @@ const PAGES = {
   home: { label: "Home", Page: Home },
   today: { label: "Day list", Page: DayList },
   planning: { label: "Scan planning", Page: Planning },
-  requests: { label: "Requests", Page: Requests },
+  teleconsult: { label: "Teleconsult", Page: Teleconsult },
+  therapy: { label: "Therapy planning", Page: Therapy },
+  requests: { label: "OPD & requests", Page: Requests },
   reports: { label: "Reports", Page: Reports },
   followups: { label: "Follow-ups", Page: FollowUps },
   patients: { label: "Patients", Page: Patients },
@@ -185,11 +189,14 @@ function Nav({ page }: { page: PageKey }) {
   const { rows: docs } = useCollection("documents");
   const { rows: slots } = useCollection("openSlots");
   const { due } = useFollowUpsDue();
+  const { rows: consults } = useMyConsults();
+  const { user } = useApp();
   const badges: Partial<Record<PageKey, number>> = {
     planning: appts.filter((a) => isUnplanned(a) && isScan(a.type)).length + slots.filter((x) => x.status === "CLAIMED").length,
     requests: appts.filter((a) => a.status === "REQUESTED" && a.dateTime > 0).length + reqs.filter((r) => r.status === "PENDING").length,
     documents: docs.filter((d) => !d.reviewed).length,
     followups: due.length,
+    teleconsult: consults.filter((c) => awaitingReply(c, user.uid)).length,
   };
   return (
     <nav>
