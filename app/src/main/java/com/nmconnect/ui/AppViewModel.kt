@@ -20,6 +20,12 @@ import com.nmconnect.data.Repository
 import com.nmconnect.data.RequestKind
 import com.nmconnect.data.ServiceType
 import com.nmconnect.data.UserProfile
+import com.nmconnect.data.FollowUp
+import com.nmconnect.data.PatientSource
+import com.nmconnect.data.Person
+import com.nmconnect.data.Report
+import com.nmconnect.data.ScanDays
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,6 +55,27 @@ class AppViewModel : ViewModel() {
     val holidays = perUser { repo.holidays() }
     val openSlots = perUser { repo.openSlots() }
     val patients = perUser { if (it.role == com.nmconnect.data.Role.STAFF) repo.patients() else flowOf(emptyList()) }
+    val followUps = perUser { if (it.role == com.nmconnect.data.Role.STAFF) repo.followUps() else flowOf(emptyList()) }
+    val scanDaysSaved = perUser { repo.scanDays() }
+
+    /** Saved scan-day settings, with the department's usual pattern for any scan not yet set. */
+    val scanDays: StateFlow<List<ScanDays>> = scanDaysSaved.combine(user) { saved, _ ->
+        ServiceType.entries.filter { it.category == com.nmconnect.data.ServiceCategory.PET || it.category == com.nmconnect.data.ServiceCategory.GAMMA }
+            .map { t -> saved.firstOrNull { it.type == t } ?: ScanDays.default(t) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /**
+     * Patient profiles under this login. Accounts made before profiles existed have none yet,
+     * so they get a stand-in "self" profile from the login until they fill in their details.
+     */
+    val people: StateFlow<List<Person>> = user.flatMapLatest { u ->
+        if (u == null) flowOf(emptyList())
+        else repo.people(u).combine(flowOf(u)) { list, me ->
+            if (list.isEmpty() && me.role != com.nmconnect.data.Role.STAFF)
+                listOf(Person(id = "", accountId = me.uid, name = me.name, mobile = me.phone, hospitalId = me.hospitalId, age = 0))
+            else list
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _busy = MutableStateFlow(false)
     val busy = _busy.asStateFlow()
@@ -70,8 +97,8 @@ class AppViewModel : ViewModel() {
     private fun me(): UserProfile = user.value ?: error("Not signed in")
 
     fun signIn(email: String, password: String) = act(null) { repo.signIn(email, password) }
-    fun register(name: String, email: String, password: String, phone: String, hospitalId: String) =
-        act("Welcome to NMConnect") { repo.registerPatient(name, email, password, phone, hospitalId) }
+    fun register(email: String, password: String, person: Person) =
+        act("Welcome to NMConnect, ${person.name.substringBefore(" ")}") { repo.registerPatient(email, password, person) }
     fun signOut() = viewModelScope.launch { repo.signOut(); _phoneStep.value = PhoneStep.PHONE }
 
     // ----- Mobile number sign-in -----
@@ -116,16 +143,31 @@ class AppViewModel : ViewModel() {
     fun completeProfile(name: String, hospitalId: String) =
         act("Welcome to NMConnect, ${name.substringBefore(" ")}") { repo.completePatientProfile(name, hospitalId) }
 
-    fun requestOpd(dateTime: Long, doctor: Doctor, notes: String, onDone: () -> Unit) =
-        act("Request sent. We'll confirm your visit shortly.", onDone) {
-            repo.requestAppointment(me(), ServiceType.OPD_CONSULT, dateTime, notes, doctor)
+    fun requestOpd(person: Person, dateTime: Long, doctor: Doctor, notes: String, onDone: () -> Unit) =
+        act("Request sent. We'll confirm the visit shortly.", onDone) {
+            repo.requestAppointment(me(), person, ServiceType.OPD_CONSULT, dateTime, notes, doctor)
         }
 
-    fun requestScan(context: Context, type: ServiceType, requisition: Uri, notes: String, onDone: () -> Unit) =
-        act("Thank you, we have your request. We'll plan a date and let you know.", onDone) {
-            withContext(Dispatchers.IO) { Files.read(context.applicationContext, requisition) }
-                .fold({ repo.requestScan(me(), type, it, notes) }, { Result.failure<Unit>(it) })
-        }
+    fun requestScan(
+        context: Context, person: Person, type: ServiceType, requisition: Uri, notes: String,
+        source: PatientSource, priorityReason: String, onDone: () -> Unit,
+    ) = act("Thank you, we have your request. We'll plan a date and let you know.", onDone) {
+        withContext(Dispatchers.IO) { Files.read(context.applicationContext, requisition) }
+            .fold({ repo.requestScan(me(), person, type, it, notes, source, priorityReason) }, { Result.failure<Unit>(it) })
+    }
+
+    fun savePerson(person: Person, onDone: () -> Unit) =
+        act(if (person.id.isBlank()) "Added ${person.name.substringBefore(" ")}" else "Saved", onDone) { repo.savePerson(me(), person) }
+
+    fun confirmAttendance(a: Appointment) =
+        act("Thank you for confirming. We'll be ready for you.") { repo.confirmAttendance(a) }
+
+    // ----- Staff: planning, collection, follow-up -----
+    fun saveScanDays(days: ScanDays) = act("Scan days updated") { repo.saveScanDays(days) }
+    fun markCollected(report: Report, by: String, mobile: String, onDone: () -> Unit) =
+        act("Marked as collected", onDone) { repo.markReportCollected(report, by, mobile) }
+    fun saveFollowUp(f: FollowUp, onDone: () -> Unit) = act("Follow-up saved", onDone) { repo.saveFollowUp(f) }
+    fun askForFollowUp(a: Appointment) = act("Message sent to the patient") { repo.askForFollowUp(a) }
 
     fun claimSlot(slot: com.nmconnect.data.OpenSlot, waiting: Appointment) =
         act("Lovely, we've noted that you'd like this time. We'll confirm it shortly.") { repo.claimSlot(me(), slot, waiting) }
@@ -160,6 +202,9 @@ class AppViewModel : ViewModel() {
                 runCatching { Files.open(context, f) }.onFailure { _message.value = "This phone has no app that can open this file." }
             }.onFailure { _message.value = "We couldn't load this file. Please check your internet and try again." }
         }
+    }
+    fun checkReminders(context: Context) = viewModelScope.launch {
+        runCatching { com.nmconnect.reminders.Reminders.check(context.applicationContext) }
     }
     fun markRead(id: String) = viewModelScope.launch { repo.markNotificationRead(id) }
 

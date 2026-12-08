@@ -22,7 +22,30 @@ service cloud.firestore {
     match /appointments/{id} {
       allow read: if isStaff() || ownsExisting();
       allow create: if isStaff() || (ownsNew() && request.resource.data.status == 'REQUESTED');
-      allow update, delete: if isStaff();
+      allow delete: if isStaff();
+      // A patient may only confirm they will come ("Yes, I'll come").
+      allow update: if isStaff() ||
+        (ownsExisting() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['patientConfirmedAt']));
+    }
+
+    // Patient profiles. One login (accountId) can hold several: self, spouse, parents, children.
+    match /people/{id} {
+      allow read: if isStaff() || (signedIn() && resource.data.accountId == request.auth.uid);
+      allow create: if isStaff() || (signedIn() && request.resource.data.accountId == request.auth.uid);
+      allow update: if isStaff() ||
+        (signedIn() && resource.data.accountId == request.auth.uid && request.resource.data.accountId == request.auth.uid);
+      allow delete: if isStaff();
+    }
+
+    // Which days each scan is done (e.g. FDG PET on Mon / Wed / Fri, plus extra days).
+    match /scanDays/{type} {
+      allow read: if signedIn();
+      allow write: if isStaff();
+    }
+
+    // Staff notes when following up scanned patients (histopathology, investigations, condition).
+    match /followUps/{id} {
+      allow read, write: if isStaff();
     }
 
     match /changeRequests/{id} {

@@ -10,6 +10,8 @@ class NMConnectApp : Application() {
         super.onCreate()
         com.nmconnect.ui.common.ThemeSettings.init(this)
         repository = if (BuildConfig.USE_FIREBASE) FirebaseRepository() else DemoRepository()
+        // Visit reminders run on the patient's phone (no server functions on the free plan).
+        if (BuildConfig.AUDIENCE == "PATIENT") com.nmconnect.reminders.Reminders.schedule(this)
     }
 
     companion object {

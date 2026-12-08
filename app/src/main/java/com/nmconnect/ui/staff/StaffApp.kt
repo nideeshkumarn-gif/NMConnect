@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Today
@@ -70,6 +71,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 private val tabs = listOf(
+    Tab("home", "Home", Icons.Filled.Dashboard),
     Tab("today", "Day list", Icons.Filled.Today),
     Tab("requests", "Requests", Icons.Filled.Inbox),
     Tab("patients", "Patients", Icons.Filled.Groups),
@@ -77,6 +79,8 @@ private val tabs = listOf(
 )
 
 private val titles = mapOf(
+    "home" to "Dashboard", "calendar" to "Planning calendar", "collect" to "Report collection",
+    "followups" to "Follow-ups", "followup" to "Follow-up", "unconfirmed" to "Next 2 days",
     "today" to "Day list", "requests" to "Requests", "patients" to "Patients & documents", "manage" to "Doctors & holidays",
     "report" to "Publish report", "schedule" to "Schedule for patient", "notifications" to "Notifications", "appearance" to "Appearance",
 )
@@ -86,7 +90,13 @@ fun StaffApp(vm: AppViewModel) {
     val nav = rememberNavController()
     val notifications by vm.notifications.collectAsStateWithLifecycle()
     AppFrame(vm, nav, tabs, titles, notifications.count { !it.read }, onNotifications = { nav.navigate("notifications") }) { padding ->
-        NavHost(nav, startDestination = "today") {
+        NavHost(nav, startDestination = "home") {
+            composable("home") { DashboardScreen(vm, nav, padding) }
+            composable("calendar") { PlanningCalendarScreen(vm, padding) }
+            composable("collect") { CollectionScreen(vm, padding) }
+            composable("followups") { FollowUpsScreen(vm, nav, padding) }
+            composable("followup/{id}") { e -> FollowUpScreen(vm, nav, padding, e.arguments?.getString("id").orEmpty()) }
+            composable("unconfirmed") { UnconfirmedScreen(vm, padding) }
             composable("today") { DayListScreen(vm, nav, padding) }
             composable("requests") { RequestsScreen(vm, padding) }
             composable("patients") { PatientsScreen(vm, nav, padding) }
@@ -114,6 +124,7 @@ private fun Screen(padding: PaddingValues, content: LazyListScope.() -> Unit) {
 @Composable
 private fun DayListScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues) {
     val appts by vm.appointments.collectAsStateWithLifecycle()
+    val people by vm.people.collectAsStateWithLifecycle()
     var day by rememberSaveable { mutableStateOf(Dates.today().toEpochDay()) }
     val date = LocalDate.ofEpochDay(day)
     val list = appts.filter { Dates.toLocalDate(it.dateTime) == date && it.status != AppointmentStatus.CANCELLED }
@@ -138,6 +149,8 @@ private fun DayListScreen(vm: AppViewModel, nav: NavHostController, padding: Pad
             InfoCard(highlight = a.status == AppointmentStatus.CHECKED_IN) {
                 Text("${Dates.time(a.dateTime)} · ${a.patientName}", fontWeight = FontWeight.SemiBold)
                 Text(a.type.label)
+                PriorityTag(a, people.firstOrNull { it.id == a.personId })
+                if (a.status == AppointmentStatus.CONFIRMED) Muted(if (a.patientConfirmedAt > 0) "Patient confirmed ✓" else "Patient has not confirmed yet")
                 if (a.notes.isNotBlank()) Muted(a.notes)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     StatusChip(a.status)
@@ -186,16 +199,17 @@ private fun RequestsScreen(vm: AppViewModel, padding: PaddingValues) {
     val requests by vm.requests.collectAsStateWithLifecycle()
     val slots by vm.openSlots.collectAsStateWithLifecycle()
     val toPlan = appts.filter { it.isScan && !it.isPlanned && it.status == AppointmentStatus.REQUESTED }
-    val groups = toPlan.groupBy { it.type }.toList().sortedByDescending { it.second.size }
+    val groups = toPlan.groupBy { it.type }.toList()
+        .sortedWith(compareBy({ g -> g.second.minOf { it.priorityRank } }, { g -> -g.second.size }))
     val newBookings = appts.filter { it.isPlanned && it.status == AppointmentStatus.REQUESTED }
     val (pending, resolved) = requests.partition { it.status == RequestStatus.PENDING }
     val now = System.currentTimeMillis()
     val liveSlots = slots.filter { it.dateTime > now && (it.status == SlotStatus.OPEN || it.status == SlotStatus.CLAIMED) }
     Screen(padding) {
         item { SectionTitle("Scan requests to plan (${toPlan.size})") }
-        item { Muted("Grouped by scan, so you can plan similar requests together. Tick the patients, then plan a date.") }
+        item { Muted("Grouped by scan, most urgent first (ICU, ward, then OPD). Tick the patients, then plan a date on a scan day, or use the planning calendar.") }
         emptyState(toPlan.isEmpty(), "No scan requests waiting.")
-        items(groups, key = { "g" + it.first.name }) { (type, list) -> PlanGroupCard(vm, type, list.sortedBy { it.createdAt }) }
+        items(groups, key = { "g" + it.first.name }) { (type, list) -> PlanGroupCard(vm, type, planningOrder(list)) }
 
         if (liveSlots.isNotEmpty()) {
             item { SectionTitle("Freed slots (${liveSlots.size})") }
@@ -251,6 +265,11 @@ private fun RequestsScreen(vm: AppViewModel, padding: PaddingValues) {
 private fun PlanGroupCard(vm: AppViewModel, type: ServiceType, list: List<Appointment>) {
     val context = LocalContext.current
     val doctors by vm.doctors.collectAsStateWithLifecycle()
+    val people by vm.people.collectAsStateWithLifecycle()
+    val scanDays by vm.scanDays.collectAsStateWithLifecycle()
+    val holidays by vm.holidays.collectAsStateWithLifecycle()
+    val config = scanDays.firstOrNull { it.type == type } ?: com.nmconnect.data.ScanDays.default(type)
+    val holidayDates = holidays.map { Dates.toLocalDate(it.date) }.toSet()
     val busy by vm.busy.collectAsStateWithLifecycle()
     var selected by rememberSaveable(type.name) { mutableStateOf(listOf<String>()) }
     var planning by rememberSaveable(type.name) { mutableStateOf(false) }
@@ -266,7 +285,10 @@ private fun PlanGroupCard(vm: AppViewModel, type: ServiceType, list: List<Appoin
             Row(verticalAlignment = Alignment.CenterVertically) {
                 androidx.compose.material3.Checkbox(a.id in selected, { on -> selected = if (on) selected + a.id else selected - a.id })
                 Column(Modifier.weight(1f)) {
+                    val p = people.firstOrNull { it.id == a.personId }
                     Text(a.patientName)
+                    PriorityTag(a, p)
+                    personLine(p)?.let { Muted(it) }
                     Muted("Requested ${Dates.date(a.createdAt)}" + if (a.notes.isNotBlank()) " · ${a.notes}" else "")
                 }
                 if (a.requisitionUrl.isNotBlank()) TextButton(onClick = { vm.openFile(context, a.requisitionUrl) }) { Text("Form") }
@@ -279,7 +301,9 @@ private fun PlanGroupCard(vm: AppViewModel, type: ServiceType, list: List<Appoin
             Button(onClick = { planning = !planning }, enabled = selected.isNotEmpty()) { Text("Plan ${selected.size} on a date") }
         }
         if (planning && selected.isNotEmpty()) {
-            DateField("Date", date, { date = it }, selectable = { !it.isBefore(Dates.today()) })
+            DateField("Date", date, { date = it }, selectable = { !it.isBefore(Dates.today()) && config.isScanDay(it) && it !in holidayDates })
+            Muted("Only ${type.label} days can be picked (" + config.weekdays.sorted().joinToString { listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[it - 1] } +
+                " and any extra days). Open an extra day in the planning calendar.")
             ChoiceChips(Dates.slots, slot, { Dates.slotLabel(it) }) { slot = it }
             ChoiceChips(doctors.map { it.name }, doctor, { it }) { doctor = it }
             val d = date; val t = slot
@@ -317,12 +341,14 @@ private fun ChangeRequestCard(vm: AppViewModel, r: ChangeRequest) {
 @Composable
 private fun PatientsScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues) {
     val patients by vm.patients.collectAsStateWithLifecycle()
+    val people by vm.people.collectAsStateWithLifecycle()
     val docs by vm.documents.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
     val unreviewed = docs.filter { !it.reviewed }
     val shown = patients.filter {
-        query.isBlank() || it.name.contains(query, true) || it.hospitalId.contains(query, true) || it.phone.contains(query)
+        query.isBlank() || it.name.contains(query, true) || it.hospitalId.contains(query, true) || it.phone.contains(query) ||
+            people.any { p -> p.accountId == it.uid && (p.name.contains(query, true) || p.servingName.contains(query, true) || p.mobile.contains(query)) }
     }
     Screen(padding) {
         item { SectionTitle("Documents from patients (${unreviewed.size} new)") }
@@ -347,6 +373,9 @@ private fun PatientsScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
             InfoCard {
                 Text(p.name, fontWeight = FontWeight.SemiBold)
                 Muted(listOf(p.hospitalId, p.phone).filter { it.isNotBlank() }.joinToString(" · "))
+                people.filter { it.accountId == p.uid }.forEach { person ->
+                    Text("• ${person.name}: ${person.summary}", style = MaterialTheme.typography.bodySmall)
+                }
                 TextButton(onClick = { nav.navigate("schedule/${p.uid}") }) { Text("Schedule scan / therapy") }
             }
         }

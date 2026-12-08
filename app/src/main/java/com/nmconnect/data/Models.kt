@@ -66,7 +66,17 @@ data class Appointment(
     val requisitionName: String = "",
     /** Doctor chosen by the patient for an OPD visit. */
     val doctorId: String = "",
+    /** Which family member (people/{id}) this visit is for. */
+    val personId: String = "",
+    /** Where the patient is now, for planning priority. */
+    val source: PatientSource = PatientSource.OPD,
+    val priorityReason: String = "",
+    /** When the patient confirmed they will come (0 = not yet). */
+    val patientConfirmedAt: Long = 0L,
 ) {
+    /** Lower sorts first: ICU, then ward, then OPD; a stated priority reason comes before none. */
+    val priorityRank: Int get() = source.rank * 2 + if (priorityReason.isNotBlank()) 0 else 1
+
     /** Scan requests wait (dateTime = 0) until the department plans a date. */
     val isPlanned: Boolean get() = dateTime > 0L
     val isScan: Boolean get() = type.category == ServiceCategory.PET || type.category == ServiceCategory.GAMMA
@@ -109,6 +119,92 @@ data class Report(
     /** Download URL of the PDF, empty if only a summary is available. */
     val fileUrl: String = "",
     val readyAt: Long = 0L,
+    val patientName: String = "",
+    val personId: String = "",
+    /** ServiceType name, or "" for older reports. */
+    val type: String = "",
+    /** When the ink-signed hard copy was collected (0 = not yet), and by whom. */
+    val collectedAt: Long = 0L,
+    val collectedBy: String = "",
+    val collectedByMobile: String = "",
+) {
+    val isGamma: Boolean get() = ServiceType.entries.firstOrNull { it.name == type }?.category == ServiceCategory.GAMMA
+}
+
+enum class PatientSource(val label: String, val rank: Int) { ICU("ICU", 0), WARD("Ward", 1), OPD("OPD", 2) }
+enum class Sex(val label: String) { MALE("Male"), FEMALE("Female"), OTHER("Other") }
+enum class Mobility(val label: String) { WALKING("Walking"), WHEELCHAIR("Wheelchair bound"), BEDRIDDEN("Bed ridden") }
+enum class PersonCategory(val label: String) { SERVICE("Serving"), VETERAN("Veteran"), CIVIL("Civil") }
+enum class Relation(val label: String) {
+    SELF("Self"), SPOUSE("Spouse"), SON("Son"), DAUGHTER("Daughter"), FATHER("Father"), MOTHER("Mother"), OTHER("Other")
+}
+
+/** A patient profile. One login (account) can hold several, e.g. self, spouse and parents. */
+data class Person(
+    val id: String = "",
+    val accountId: String = "",
+    val name: String = "",
+    val sex: Sex = Sex.MALE,
+    val age: Int = 0,
+    val mobility: Mobility = Mobility.WALKING,
+    val category: PersonCategory = PersonCategory.SERVICE,
+    /** Name and rank of the serving person / veteran this patient is linked to. */
+    val servingName: String = "",
+    val servingRank: String = "",
+    val relation: Relation = Relation.SELF,
+    val mobile: String = "",
+    val hospitalId: String = "",
+    val createdAt: Long = 0L,
+) {
+    val summary: String
+        get() = listOfNotNull(
+            "${sex.label}, $age y",
+            mobility.label.takeIf { mobility != Mobility.WALKING },
+            category.label,
+            if (category == PersonCategory.CIVIL) null
+            else (relation.label + " of " + listOf(servingRank, servingName).filter { it.isNotBlank() }.joinToString(" ")).takeIf { servingName.isNotBlank() },
+        ).joinToString(" · ")
+}
+
+/** Which days a scan is done. extraDates / closedDates override the weekly pattern. */
+data class ScanDays(
+    val type: ServiceType = ServiceType.PET_CT_FDG,
+    val weekdays: List<Int> = emptyList(),
+    val extraDates: List<Long> = emptyList(),
+    val closedDates: List<Long> = emptyList(),
+    val capacity: Int = 0,
+) {
+    fun isScanDay(date: java.time.LocalDate): Boolean {
+        if (closedDates.any { Dates.toLocalDate(it) == date }) return false
+        return date.dayOfWeek.value in weekdays || extraDates.any { Dates.toLocalDate(it) == date }
+    }
+
+    companion object {
+        fun default(type: ServiceType) = ScanDays(
+            type,
+            if (type.category == ServiceCategory.PET) listOf(1, 3, 5) else listOf(1, 2, 3, 4, 5, 6),
+        )
+    }
+}
+
+enum class FollowUpStatus { OPEN, CLOSED }
+
+/** Staff notes when following up a scanned patient. */
+data class FollowUp(
+    val id: String = "",
+    val appointmentId: String = "",
+    val patientId: String = "",
+    val personId: String = "",
+    val patientName: String = "",
+    val type: ServiceType = ServiceType.PET_CT_FDG,
+    val histopathStatus: String = "",
+    val investigations: String = "",
+    val presentCondition: String = "",
+    val notes: String = "",
+    val nextDate: Long = 0L,
+    val status: FollowUpStatus = FollowUpStatus.OPEN,
+    val updatedAt: Long = 0L,
+    val updatedBy: String = "",
 )
 
 enum class DocKind(val label: String) {

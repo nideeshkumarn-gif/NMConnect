@@ -76,10 +76,12 @@ class FirebaseRepository : Repository {
         profile
     }
 
-    override suspend fun registerPatient(name: String, email: String, password: String, phone: String, hospitalId: String): Result<UserProfile> = runCatching {
+    override suspend fun registerPatient(email: String, password: String, person: Person): Result<UserProfile> = runCatching {
         val res = auth.createUserWithEmailAndPassword(email.trim(), password).await()
-        val profile = UserProfile(res.user!!.uid, name, email.trim(), phone, Role.PATIENT, hospitalId)
+        val profile = UserProfile(res.user!!.uid, person.name, email.trim(), person.mobile, Role.PATIENT, person.hospitalId)
         col("users").document(profile.uid).set(profile.toMap()).await()
+        val pRef = col("people").document()
+        pRef.set(person.copy(id = pRef.id, accountId = profile.uid, createdAt = now()).toMap()).await()
         _currentUser.value = profile
         profile
     }
@@ -161,6 +163,8 @@ class FirebaseRepository : Repository {
         if (user.role == Role.STAFF) col(collection) else col(collection).whereEqualTo("patientId", user.uid)
 
     override fun appointments(user: UserProfile) = listen(scoped("appointments", user)) { it.toAppointment() }.map { l -> l.sortedBy { it.dateTime } }
+    override suspend fun appointmentsOnce(user: UserProfile): List<Appointment> =
+        scoped("appointments", user).get().await().documents.mapNotNull { runCatching { it.toAppointment() }.getOrNull() }
     override fun changeRequests(user: UserProfile) = listen(scoped("changeRequests", user)) { it.toRequest() }.map { l -> l.sortedByDescending { it.createdAt } }
     override fun reports(user: UserProfile) = listen(scoped("reports", user)) { it.toReport() }.map { l -> l.sortedByDescending { it.readyAt } }
     override fun documents(user: UserProfile) = listen(scoped("documents", user)) { it.toDocument() }.map { l -> l.sortedByDescending { it.uploadedAt } }
@@ -169,24 +173,47 @@ class FirebaseRepository : Repository {
     override fun doctors() = listen(col("doctors")) { it.toDoctor() }.map { l -> l.sortedBy { it.name } }
     override fun holidays() = listen(col("holidays")) { it.toHoliday() }.map { l -> l.sortedBy { it.date } }
     override fun patients() = listen(col("users").whereEqualTo("role", Role.PATIENT.name)) { it.toUser() }.map { l -> l.sortedBy { it.name } }
+    override fun people(user: UserProfile) =
+        listen(if (user.role == Role.STAFF) col("people") else col("people").whereEqualTo("accountId", user.uid)) { it.toPerson() }
+            .map { l -> l.sortedBy { it.createdAt } }
+    override fun scanDays() = listen(col("scanDays")) { it.toScanDays() }
+    override fun followUps() = listen(col("followUps")) { it.toFollowUp() }.map { l -> l.sortedByDescending { it.updatedAt } }
 
     // ---------- Patient actions ----------
-    override suspend fun requestAppointment(user: UserProfile, type: ServiceType, dateTime: Long, notes: String, doctor: Doctor?): Result<Unit> = runCatching {
+    override suspend fun requestAppointment(user: UserProfile, person: Person, type: ServiceType, dateTime: Long, notes: String, doctor: Doctor?): Result<Unit> = runCatching {
         Rules.validateDate(dateTime, holidays().first())?.let { error(it) }
         val ref = col("appointments").document()
         ref.set(
-            Appointment(ref.id, user.uid, user.name, type, dateTime, doctor?.name.orEmpty(), AppointmentStatus.REQUESTED, notes, 0, now(),
-                doctorId = doctor?.id.orEmpty()).toMap()
+            Appointment(ref.id, user.uid, person.name, type, dateTime, doctor?.name.orEmpty(), AppointmentStatus.REQUESTED, notes, 0, now(),
+                doctorId = doctor?.id.orEmpty(), personId = person.id).toMap()
         ).await()
     }
 
-    override suspend fun requestScan(user: UserProfile, type: ServiceType, requisition: LocalFile, notes: String): Result<Unit> = runCatching {
+    override suspend fun requestScan(
+        user: UserProfile, person: Person, type: ServiceType, requisition: LocalFile, notes: String,
+        source: PatientSource, priorityReason: String,
+    ): Result<Unit> = runCatching {
         val url = saveFile(user.uid, requisition)
         val ref = col("appointments").document()
         ref.set(
-            Appointment(ref.id, user.uid, user.name, type, 0L, "", AppointmentStatus.REQUESTED, notes, 0, now(),
-                requisitionUrl = url, requisitionName = requisition.name).toMap()
+            Appointment(ref.id, user.uid, person.name, type, 0L, "", AppointmentStatus.REQUESTED, notes, 0, now(),
+                requisitionUrl = url, requisitionName = requisition.name,
+                personId = person.id, source = source, priorityReason = priorityReason.trim()).toMap()
         ).await()
+    }
+
+    override suspend fun savePerson(user: UserProfile, person: Person): Result<Unit> = runCatching {
+        val ref = if (person.id.isBlank()) col("people").document() else col("people").document(person.id)
+        val p = person.copy(
+            id = ref.id,
+            accountId = person.accountId.ifBlank { user.uid },
+            createdAt = if (person.createdAt == 0L) now() else person.createdAt,
+        )
+        ref.set(p.toMap()).await()
+    }
+
+    override suspend fun confirmAttendance(appointment: Appointment): Result<Unit> = runCatching {
+        col("appointments").document(appointment.id).update("patientConfirmedAt", now()).await()
     }
 
     override fun openSlots() = listen(col("openSlots").whereIn("status", listOf(SlotStatus.OPEN.name, SlotStatus.CLAIMED.name))) { it.toSlot() }
@@ -327,7 +354,10 @@ class FirebaseRepository : Repository {
     override suspend fun publishReport(appointment: Appointment, summary: String, file: LocalFile?): Result<Unit> = runCatching {
         val ref = col("reports").document()
         val url = file?.let { saveFile(appointment.patientId, it) } ?: ""
-        ref.set(Report(ref.id, appointment.patientId, appointment.id, appointment.type.label, summary, url, now()).toMap()).await()
+        ref.set(
+            Report(ref.id, appointment.patientId, appointment.id, appointment.type.label, summary, url, now(),
+                appointment.patientName, appointment.personId, appointment.type.name).toMap()
+        ).await()
         updateAppointmentStatus(appointment, AppointmentStatus.REPORT_READY).getOrThrow()
     }
 
@@ -339,6 +369,26 @@ class FirebaseRepository : Repository {
     override suspend fun saveDoctor(doctor: Doctor): Result<Unit> = runCatching {
         val ref = if (doctor.id.isBlank()) col("doctors").document() else col("doctors").document(doctor.id)
         ref.set(doctor.copy(id = ref.id).toMap()).await()
+    }
+
+    override suspend fun saveScanDays(days: ScanDays): Result<Unit> = runCatching {
+        col("scanDays").document(days.type.name).set(days.toMap()).await()
+    }
+
+    override suspend fun markReportCollected(report: Report, collectedBy: String, mobile: String): Result<Unit> = runCatching {
+        col("reports").document(report.id).update(
+            mapOf("collectedAt" to now(), "collectedBy" to collectedBy.ifBlank { "Self" }, "collectedByMobile" to mobile)
+        ).await()
+    }
+
+    override suspend fun saveFollowUp(followUp: FollowUp): Result<Unit> = runCatching {
+        val ref = if (followUp.id.isBlank()) col("followUps").document() else col("followUps").document(followUp.id)
+        ref.set(followUp.copy(id = ref.id, updatedAt = now(), updatedBy = _currentUser.value?.name.orEmpty()).toMap()).await()
+    }
+
+    override suspend fun askForFollowUp(appointment: Appointment): Result<Unit> = runCatching {
+        val (t, b) = Messages.followUpAsk(appointment)
+        notify(appointment.patientId, t, b)
     }
 
     override suspend fun addHoliday(date: Long, name: String): Result<Unit> = runCatching {
@@ -371,11 +421,13 @@ private fun Appointment.toMap() = mapOf(
     "patientId" to patientId, "patientName" to patientName, "type" to type.name, "dateTime" to dateTime,
     "doctorName" to doctorName, "status" to status.name, "notes" to notes, "queueNumber" to queueNumber, "createdAt" to createdAt,
     "requisitionUrl" to requisitionUrl, "requisitionName" to requisitionName, "doctorId" to doctorId,
+    "personId" to personId, "source" to source.name, "priorityReason" to priorityReason, "patientConfirmedAt" to patientConfirmedAt,
 )
 private fun DocumentSnapshot.toAppointment() = Appointment(
     id, str("patientId"), str("patientName"), enumOr(getString("type"), ServiceType.OPD_CONSULT), long("dateTime"),
     str("doctorName"), enumOr(getString("status"), AppointmentStatus.REQUESTED), str("notes"), long("queueNumber").toInt(), long("createdAt"),
     str("requisitionUrl"), str("requisitionName"), str("doctorId"),
+    str("personId"), enumOr(getString("source"), PatientSource.OPD), str("priorityReason"), long("patientConfirmedAt"),
 )
 
 private fun OpenSlot.toMap() = mapOf(
@@ -399,9 +451,47 @@ private fun DocumentSnapshot.toRequest() = ChangeRequest(
 
 private fun Report.toMap() = mapOf(
     "patientId" to patientId, "appointmentId" to appointmentId, "title" to title, "summary" to summary, "fileUrl" to fileUrl, "readyAt" to readyAt,
+    "patientName" to patientName, "personId" to personId, "type" to type,
+    "collectedAt" to collectedAt, "collectedBy" to collectedBy, "collectedByMobile" to collectedByMobile,
 )
 private fun DocumentSnapshot.toReport() = Report(
     id, str("patientId"), str("appointmentId"), str("title"), str("summary"), str("fileUrl"), long("readyAt"),
+    str("patientName"), str("personId"), str("type"), long("collectedAt"), str("collectedBy"), str("collectedByMobile"),
+)
+
+private fun Person.toMap() = mapOf(
+    "accountId" to accountId, "name" to name, "sex" to sex.name, "age" to age, "mobility" to mobility.name,
+    "category" to category.name, "servingName" to servingName, "servingRank" to servingRank, "relation" to relation.name,
+    "mobile" to mobile, "hospitalId" to hospitalId, "createdAt" to createdAt,
+)
+private fun DocumentSnapshot.toPerson() = Person(
+    id, str("accountId"), str("name"), enumOr(getString("sex"), Sex.MALE), long("age").toInt(), enumOr(getString("mobility"), Mobility.WALKING),
+    enumOr(getString("category"), PersonCategory.SERVICE), str("servingName"), str("servingRank"), enumOr(getString("relation"), Relation.SELF),
+    str("mobile"), str("hospitalId"), long("createdAt"),
+)
+
+private fun ScanDays.toMap() = mapOf(
+    "type" to type.name, "weekdays" to weekdays, "extraDates" to extraDates, "closedDates" to closedDates, "capacity" to capacity,
+)
+private fun DocumentSnapshot.toScanDays(): ScanDays {
+    @Suppress("UNCHECKED_CAST")
+    fun nums(key: String) = (get(key) as? List<Number>) ?: emptyList()
+    return ScanDays(
+        enumOr(getString("type") ?: id, ServiceType.PET_CT_FDG), nums("weekdays").map { it.toInt() },
+        nums("extraDates").map { it.toLong() }, nums("closedDates").map { it.toLong() }, long("capacity").toInt(),
+    )
+}
+
+private fun FollowUp.toMap() = mapOf(
+    "appointmentId" to appointmentId, "patientId" to patientId, "personId" to personId, "patientName" to patientName,
+    "type" to type.name, "histopathStatus" to histopathStatus, "investigations" to investigations,
+    "presentCondition" to presentCondition, "notes" to notes, "nextDate" to nextDate, "status" to status.name,
+    "updatedAt" to updatedAt, "updatedBy" to updatedBy,
+)
+private fun DocumentSnapshot.toFollowUp() = FollowUp(
+    id, str("appointmentId"), str("patientId"), str("personId"), str("patientName"), enumOr(getString("type"), ServiceType.PET_CT_FDG),
+    str("histopathStatus"), str("investigations"), str("presentCondition"), str("notes"), long("nextDate"),
+    enumOr(getString("status"), FollowUpStatus.OPEN), long("updatedAt"), str("updatedBy"),
 )
 
 private fun PatientDocument.toMap() = mapOf(

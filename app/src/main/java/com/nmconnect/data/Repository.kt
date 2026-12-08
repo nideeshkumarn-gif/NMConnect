@@ -3,6 +3,7 @@ package com.nmconnect.data
 import android.app.Activity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 
 /**
  * Everything the app reads and writes goes through this interface.
@@ -17,7 +18,8 @@ interface Repository {
     val currentUser: StateFlow<UserProfile?>
 
     suspend fun signIn(email: String, password: String): Result<UserProfile>
-    suspend fun registerPatient(name: String, email: String, password: String, phone: String, hospitalId: String): Result<UserProfile>
+    /** Creates the login and the first patient profile. */
+    suspend fun registerPatient(email: String, password: String, person: Person): Result<UserProfile>
     suspend fun signOut()
     suspend fun sendPasswordReset(email: String): Result<Unit>
 
@@ -29,6 +31,8 @@ interface Repository {
     suspend fun completePatientProfile(name: String, hospitalId: String): Result<UserProfile>
 
     fun appointments(user: UserProfile): Flow<List<Appointment>>
+    /** One fresh read of the user's appointments, for background reminders. */
+    suspend fun appointmentsOnce(user: UserProfile): List<Appointment> = appointments(user).first()
     fun changeRequests(user: UserProfile): Flow<List<ChangeRequest>>
     fun reports(user: UserProfile): Flow<List<Report>>
     fun documents(user: UserProfile): Flow<List<PatientDocument>>
@@ -40,9 +44,18 @@ interface Repository {
 
     // Patient actions
     /** OPD visit with a chosen doctor, date and time. */
-    suspend fun requestAppointment(user: UserProfile, type: ServiceType, dateTime: Long, notes: String, doctor: Doctor? = null): Result<Unit>
+    suspend fun requestAppointment(user: UserProfile, person: Person, type: ServiceType, dateTime: Long, notes: String, doctor: Doctor? = null): Result<Unit>
     /** Scan request with the requisition form; the department plans the date later. */
-    suspend fun requestScan(user: UserProfile, type: ServiceType, requisition: LocalFile, notes: String): Result<Unit>
+    suspend fun requestScan(
+        user: UserProfile, person: Person, type: ServiceType, requisition: LocalFile, notes: String,
+        source: PatientSource, priorityReason: String,
+    ): Result<Unit>
+    /** Patient profiles under this login (staff: everyone). */
+    fun people(user: UserProfile): Flow<List<Person>>
+    suspend fun savePerson(user: UserProfile, person: Person): Result<Unit>
+    /** Patient says "yes, I'll come". */
+    suspend fun confirmAttendance(appointment: Appointment): Result<Unit>
+    fun scanDays(): Flow<List<ScanDays>>
     fun openSlots(): Flow<List<OpenSlot>>
     /** Patient asks for a freed slot for their waiting request. */
     suspend fun claimSlot(user: UserProfile, slot: OpenSlot, waiting: Appointment): Result<Unit>
@@ -65,6 +78,12 @@ interface Repository {
     /** Confirm a claimed slot for the patient who asked for it, or release it back to OPEN. */
     suspend fun resolveSlot(slot: OpenSlot, confirm: Boolean): Result<Unit>
     suspend fun withdrawSlot(slot: OpenSlot): Result<Unit>
+    suspend fun saveScanDays(days: ScanDays): Result<Unit>
+    suspend fun markReportCollected(report: Report, collectedBy: String, mobile: String): Result<Unit>
+    fun followUps(): Flow<List<FollowUp>>
+    suspend fun saveFollowUp(followUp: FollowUp): Result<Unit>
+    /** Sends the patient a gentle request for histopathology / test results and how they are. */
+    suspend fun askForFollowUp(appointment: Appointment): Result<Unit>
     suspend fun addHoliday(date: Long, name: String): Result<Unit>
     suspend fun removeHoliday(id: String): Result<Unit>
 }
