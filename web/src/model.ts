@@ -87,7 +87,7 @@ const SOURCE_RANK: Record<Source, number> = { ICU: 0, WARD: 1, OPD: 2 };
 /** ICU, then ward, then OPD; then those with a priority reason; then oldest first. */
 export function byPriority(a: Appointment, b: Appointment) {
   return SOURCE_RANK[a.source] - SOURCE_RANK[b.source]
-    || Number(!a.priorityReason) - Number(!b.priorityReason)
+    || Number(!a.priorityReason.trim()) - Number(!b.priorityReason.trim())
     || a.createdAt - b.createdAt;
 }
 export const isUrgent = (a: Appointment) => a.source !== "OPD" || !!a.priorityReason;
@@ -392,19 +392,21 @@ export const Messages = {
   },
   statusMessage(a: Appointment, status: AppointmentStatus): [string, string] | null {
     const label = serviceLabel(a.type);
+    const planned = a.dateTime > 0;
+    const whose = a.patientName.trim() ? `${a.patientName}'s ` : "Your ";
     switch (status) {
       case "CONFIRMED":
-        return ["You're all set", `Your ${label} on ${Dates.dateTime(a.dateTime)} is confirmed. If anything changes, just let us know in the app.`];
+        return planned ? ["You're all set", `Your ${label} on ${Dates.dateTime(a.dateTime)} is confirmed. If anything changes, just let us know in the app.`] : null;
       case "CHECKED_IN":
         return ["Welcome, you're checked in", `Your token number is ${a.queueNumber}. Please relax, we'll call you shortly.`];
       case "COMPLETED":
-        return ["Your scan is done", `Thank you for coming in. Your ${label} was completed successfully. Your report will be uploaded here as soon as it's ready.`];
+        return ["Your scan is done", `Thank you for coming in. ${whose}${label} was completed successfully. Your report will be uploaded here as soon as it's ready.`];
       case "REPORT_READY": {
         const images = SERVICE_TYPES[a.type]?.category === "GAMMA" ? ", with images," : "";
-        return ["Your report is ready", `Your ${label} report is ready to view in the app. Please collect the ink-signed hard copy of the report${images} from the department.`];
+        return ["Your report is ready", `${whose}${label} report is ready to view in the app. Please collect the ink-signed hard copy of the report${images} from the department.`];
       }
       case "CANCELLED":
-        return ["We're sorry, your appointment was cancelled", `Your ${label} on ${Dates.date(a.dateTime)} couldn't go ahead. Your care still matters to us. Whenever you're ready, tap Find a new time and we'll make room for you.`];
+        return ["We're sorry, your appointment was cancelled", `Your ${label}${planned ? " on " + Dates.date(a.dateTime) : " request"} couldn't go ahead. Your care still matters to us. Whenever you're ready, tap Find a new time and we'll make room for you.`];
       case "NO_SHOW":
         return ["We missed you today", "We hope you're okay. Whenever you're ready, you can pick a new time in the app."];
       default:

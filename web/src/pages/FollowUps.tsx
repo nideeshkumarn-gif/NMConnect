@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useApp, useCollection } from "../data";
 import { Appointment, Dates, FollowUp, isScan, serviceLabel } from "../model";
-import { Card, Empty, Modal, Muted } from "../ui";
+import { Card, Chips, Empty, Modal, Muted } from "../ui";
 
 /** Scans done this long ago without any follow-up record are suggested for a first follow-up. */
 const FIRST_AFTER_DAYS = 7;
@@ -96,7 +96,8 @@ function Editor({ row, onClose }: { row: Row; onClose: () => void }) {
   return (
     <Modal title={`Follow-up: ${f.patientName}`} onClose={onClose}>
       <div className="card card-soft">{serviceLabel(f.type)}{a?.dateTime ? ` · ${Dates.date(a.dateTime)}` : ""}</div>
-      <label className="field"><span>Histopathology</span><input value={f.histopathStatus} onChange={set("histopathStatus")} placeholder="e.g. Biopsy done, report awaited / Adenocarcinoma, Gleason 7" /></label>
+      <label className="field"><span>Histopathology</span><input value={f.histopathStatus} onChange={set("histopathStatus")} placeholder="e.g. Adenocarcinoma, Gleason 7" /></label>
+      <Chips options={["Awaited", "Received", "Not done", "Not applicable"]} value={f.histopathStatus} label={(x) => x} onChange={(x) => setF({ ...f, histopathStatus: x })} />
       <label className="field"><span>Other investigations</span><input value={f.investigations} onChange={set("investigations")} placeholder="e.g. CECT done, PSA 2.1" /></label>
       <label className="field"><span>Present condition</span><input value={f.presentCondition} onChange={set("presentCondition")} placeholder="e.g. Stable, on chemotherapy" /></label>
       <label className="field"><span>Notes</span><textarea rows={3} value={f.notes} onChange={set("notes")} /></label>
