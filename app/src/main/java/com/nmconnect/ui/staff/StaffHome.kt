@@ -138,8 +138,12 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
     val slots by vm.openSlots.collectAsStateWithLifecycle()
     val followUps by vm.followUps.collectAsStateWithLifecycle()
     val scanDays by vm.scanDays.collectAsStateWithLifecycle()
+    val consults by vm.consults.collectAsStateWithLifecycle()
+    val plans by vm.therapyPlans.collectAsStateWithLifecycle()
     val today = Dates.today()
     val now = System.currentTimeMillis()
+    val consultWaiting = consults.count { it.isOpen && it.lastMessageBy == it.patientId }
+    val therapySoon = plans.count { p -> p.active && p.nextCycle?.let { !Dates.toLocalDate(it.date).isAfter(today.plusDays(14)) } == true }
 
     val todayList = appts.filter { it.isPlanned && Dates.toLocalDate(it.dateTime) == today && it.status != AppointmentStatus.CANCELLED }
     val waiting = appts.filter { it.isScan && !it.isPlanned && it.status == AppointmentStatus.REQUESTED }
@@ -167,6 +171,25 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
             }
         }
         item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    listOf(Nav("Day list", "today"), Nav("Scan requests", "requests"), Nav("Planning calendar", "calendar")),
+                    listOf(Nav("Teleconsult" + if (consultWaiting > 0) " ($consultWaiting)" else "", "consults"), Nav("OPD bookings", "requests"), Nav("Therapy planning", "therapy")),
+                    listOf(Nav("Reports", "collect"), Nav("Follow-ups", "followups"), Nav("Patients & docs", "patients")),
+                ).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { n ->
+                            Card(onClick = { nav.navigate(n.route) { launchSingleTop = true } }, modifier = Modifier.weight(1f),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                                Text(n.label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp, horizontal = 6.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item {
             val done = todayList.count { it.status == AppointmentStatus.COMPLETED || it.status == AppointmentStatus.REPORT_READY }
             val inDept = todayList.count { it.status == AppointmentStatus.CHECKED_IN }
             InfoCard(highlight = true, onClick = { nav.navigate("today") }) {
@@ -190,6 +213,10 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StatTile("Reports to publish", "$toReport", Modifier.weight(1f), "Scans done, report pending") { nav.navigate("today") }
                     StatTile("Hard copies to collect", "$toCollect", Modifier.weight(1f), "Signed report not yet collected") { nav.navigate("collect") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StatTile("Teleconsults waiting", "$consultWaiting", Modifier.weight(1f), "Your patients' messages", consultWaiting > 0) { nav.navigate("consults") }
+                    StatTile("Therapy in 2 weeks", "$therapySoon", Modifier.weight(1f), "Cycles coming up") { nav.navigate("therapy") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StatTile("Follow-ups due", "$followDue", Modifier.weight(1f), "$needFollowUp scanned, not followed up") { nav.navigate("followups") }
@@ -616,3 +643,5 @@ fun FollowUpScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVal
         item { Muted("Sends a gentle message asking for the histopathology report or new test results (via Send documents) and how they are feeling.") }
     }
 }
+
+private data class Nav(val label: String, val route: String)

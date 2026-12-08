@@ -105,6 +105,34 @@ service cloud.firestore {
       }
     }
 
+    // Teleconsultations: only the patient (patientId) and the chosen doctor (doctorUid) can read them.
+    // Other staff can't. A doctor's staff login is linked via doctors/{id}.uid.
+    function isPatientOf(d) { return signedIn() && d.patientId == request.auth.uid; }
+    function isDoctorOf(d) { return signedIn() && d.doctorUid == request.auth.uid; }
+    match /consults/{consultId} {
+      allow read: if isPatientOf(resource.data) || isDoctorOf(resource.data);
+      allow create: if isPatientOf(request.resource.data) && request.resource.data.status == 'OPEN';
+      allow update: if (isPatientOf(resource.data) || isDoctorOf(resource.data)) &&
+        resource.data.status == 'OPEN' &&
+        request.resource.data.patientId == resource.data.patientId &&
+        request.resource.data.doctorUid == resource.data.doctorUid;
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        function parent() { return get(/databases/$(database)/documents/consults/$(consultId)).data; }
+        allow read: if isPatientOf(parent()) || isDoctorOf(parent());
+        allow create: if (isPatientOf(parent()) || isDoctorOf(parent())) && parent().status == 'OPEN' &&
+          request.resource.data.fromUid == request.auth.uid;
+        allow update, delete: if false;
+      }
+    }
+
+    // Therapy cycles (Lu-177 PSMA / DOTATATE etc.), managed by any staff member.
+    match /therapyPlans/{id} {
+      allow read: if isStaff() || ownsExisting();
+      allow write: if isStaff();
+    }
+
     // userId == "" means a notice for everyone.
     match /notifications/{id} {
       allow read: if signedIn() &&

@@ -81,6 +81,8 @@ private val tabs = listOf(
 private val titles = mapOf(
     "home" to "Dashboard", "calendar" to "Planning calendar", "collect" to "Report collection",
     "followups" to "Follow-ups", "followup" to "Follow-up", "unconfirmed" to "Next 2 days",
+    "consults" to "Teleconsultations", "consult" to "Teleconsultation", "advice" to "Advice & prescription",
+    "therapy" to "Therapy planning", "therapyplan" to "Therapy plan",
     "today" to "Day list", "requests" to "Requests", "patients" to "Patients & documents", "manage" to "Doctors & holidays",
     "report" to "Publish report", "schedule" to "Schedule for patient", "notifications" to "Notifications", "appearance" to "Appearance",
 )
@@ -89,6 +91,15 @@ private val titles = mapOf(
 fun StaffApp(vm: AppViewModel) {
     val nav = rememberNavController()
     val notifications by vm.notifications.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.checkReminders(context) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) askPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        else vm.checkReminders(context)
+    }
     AppFrame(vm, nav, tabs, titles, notifications.count { !it.read }, onNotifications = { nav.navigate("notifications") }) { padding ->
         NavHost(nav, startDestination = "home") {
             composable("home") { DashboardScreen(vm, nav, padding) }
@@ -97,6 +108,11 @@ fun StaffApp(vm: AppViewModel) {
             composable("followups") { FollowUpsScreen(vm, nav, padding) }
             composable("followup/{id}") { e -> FollowUpScreen(vm, nav, padding, e.arguments?.getString("id").orEmpty()) }
             composable("unconfirmed") { UnconfirmedScreen(vm, padding) }
+            composable("consults") { StaffConsultsScreen(vm, nav, padding) }
+            composable("consult/{id}") { e -> com.nmconnect.ui.common.ConsultChat(vm, nav, padding, e.arguments?.getString("id").orEmpty(), asDoctor = true) }
+            composable("advice/{id}") { e -> com.nmconnect.ui.common.AdviceScreen(vm, nav, padding, e.arguments?.getString("id").orEmpty()) }
+            composable("therapy") { TherapyPlansScreen(vm, nav, padding) }
+            composable("therapyplan/{id}") { e -> TherapyPlanEditor(vm, nav, padding, e.arguments?.getString("id").orEmpty()) }
             composable("today") { DayListScreen(vm, nav, padding) }
             composable("requests") { RequestsScreen(vm, padding) }
             composable("patients") { PatientsScreen(vm, nav, padding) }
@@ -326,6 +342,7 @@ private fun ChangeRequestCard(vm: AppViewModel, r: ChangeRequest) {
         Text("${r.patientName}: ${r.kind.label}", fontWeight = FontWeight.SemiBold)
         Text(r.appointmentLabel)
         if (r.kind == RequestKind.RESCHEDULE && r.preferredDate > 0) Text("Preferred new date: ${Dates.date(r.preferredDate)}")
+        if (r.kind == RequestKind.CHANGE_DOCTOR) Text("Would like to see: ${r.newDoctorName}", fontWeight = FontWeight.SemiBold)
         if (r.reason.isNotBlank()) Muted("Reason: ${r.reason}")
         Muted("Sent ${Dates.dateTime(r.createdAt)}")
         OutlinedTextField(note, { note = it }, label = { Text("Note to patient (optional)") }, modifier = Modifier.fillMaxWidth())
@@ -461,6 +478,7 @@ private fun PublishReportScreen(vm: AppViewModel, nav: NavHostController, paddin
 private fun ManageScreen(vm: AppViewModel, padding: PaddingValues) {
     val doctors by vm.doctors.collectAsStateWithLifecycle()
     val holidays by vm.holidays.collectAsStateWithLifecycle()
+    val user by vm.user.collectAsStateWithLifecycle()
     var holidayDate by remember { mutableStateOf<LocalDate?>(null) }
     var holidayName by rememberSaveable { mutableStateOf("") }
     val dayNames = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -478,6 +496,13 @@ private fun ManageScreen(vm: AppViewModel, padding: PaddingValues) {
                     Switch(checked = d.availableToday, onCheckedChange = { vm.saveDoctor(d.copy(availableToday = it, note = note)) })
                 }
                 Muted(if (d.availableToday) "Available" else "Not available")
+                Muted(
+                    when {
+                        d.uid.isNotBlank() && d.uid == user?.uid -> "Teleconsultation: linked to this login"
+                        d.uid.isNotBlank() -> "Teleconsultation: linked to the doctor's login"
+                        else -> "Teleconsultation: off (the doctor signs in and taps \"This is me\")"
+                    }
+                )
                 OutlinedTextField(note, { note = it }, label = { Text("Note shown to patients (e.g. on leave till Monday)") }, modifier = Modifier.fillMaxWidth())
                 var editing by rememberSaveable(d.id) { mutableStateOf(false) }
                 var confirmRemove by remember { mutableStateOf(false) }
@@ -485,6 +510,7 @@ private fun ManageScreen(vm: AppViewModel, padding: PaddingValues) {
                     TextButton(onClick = { vm.saveDoctor(d.copy(note = note.trim())) }) { Text("Save note") }
                     TextButton(onClick = { editing = !editing }) { Text(if (editing) "Close" else "Edit details") }
                     TextButton(onClick = { confirmRemove = true }) { Text("Remove") }
+                    if (d.uid != user?.uid) TextButton(onClick = { vm.linkDoctor(d) }) { Text("This is me") }
                 }
                 if (editing) DoctorForm(vm, d) { editing = false }
                 if (confirmRemove) {

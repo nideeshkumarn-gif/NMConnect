@@ -59,7 +59,7 @@ interface Repository {
     fun openSlots(): Flow<List<OpenSlot>>
     /** Patient asks for a freed slot for their waiting request. */
     suspend fun claimSlot(user: UserProfile, slot: OpenSlot, waiting: Appointment): Result<Unit>
-    suspend fun submitChangeRequest(user: UserProfile, appointment: Appointment, kind: RequestKind, preferredDate: Long, reason: String): Result<Unit>
+    suspend fun submitChangeRequest(user: UserProfile, appointment: Appointment, kind: RequestKind, preferredDate: Long, reason: String, newDoctor: Doctor? = null): Result<Unit>
     suspend fun uploadDocument(user: UserProfile, kind: DocKind, file: LocalFile, note: String): Result<Unit>
     suspend fun markNotificationRead(id: String)
 
@@ -84,6 +84,27 @@ interface Repository {
     suspend fun saveFollowUp(followUp: FollowUp): Result<Unit>
     /** Sends the patient a gentle request for histopathology / test results and how they are. */
     suspend fun askForFollowUp(appointment: Appointment): Result<Unit>
+    // Teleconsultation (patient and their doctor only)
+    fun consults(user: UserProfile): Flow<List<Consult>>
+    suspend fun consultsOnce(user: UserProfile): List<Consult> = consults(user).first()
+    fun consultMessages(consultId: String): Flow<List<ConsultMessage>>
+    /** Patient starts a teleconsultation; returns the new consult id. */
+    suspend fun startConsult(user: UserProfile, person: Person, doctor: Doctor, preferredDate: Long, question: String, attachments: List<LocalFile>): Result<String>
+    suspend fun sendConsultMessage(user: UserProfile, consult: Consult, kind: MessageKind, text: String, file: LocalFile?, durationSec: Int = 0, advice: Advice? = null): Result<Unit>
+    suspend fun closeConsult(user: UserProfile, consult: Consult): Result<Unit>
+    /** Patient moves an open consultation to another doctor; returns the new consult id. */
+    suspend fun switchConsultDoctor(user: UserProfile, consult: Consult, doctor: Doctor): Result<String>
+    /** Staff: mark this doctor profile as "me", so teleconsults for it come to this login. */
+    suspend fun linkDoctor(user: UserProfile, doctor: Doctor): Result<Unit>
+
+    // Therapy cycles
+    fun therapyPlans(user: UserProfile): Flow<List<TherapyPlan>>
+    /** Staff: saves the plan; creates / moves / cancels the cycle appointments and tells the patient. */
+    suspend fun saveTherapyPlan(plan: TherapyPlan): Result<Unit>
+    suspend fun askTherapyUpdate(plan: TherapyPlan): Result<Unit>
+    /** Patient: a short written update (e.g. how they are feeling) without a file. */
+    suspend fun sendUpdate(user: UserProfile, kind: DocKind, note: String): Result<Unit>
+
     suspend fun addHoliday(date: Long, name: String): Result<Unit>
     suspend fun removeHoliday(id: String): Result<Unit>
 }

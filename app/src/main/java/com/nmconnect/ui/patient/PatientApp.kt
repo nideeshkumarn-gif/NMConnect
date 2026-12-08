@@ -99,7 +99,8 @@ private val titles = mapOf(
     "book" to "Book a visit", "change" to "Change your visit", "therapy" to "Your therapy",
     "documents" to "Send us documents", "doctors" to "Our doctors", "prep" to "Getting ready",
     "safety" to "Staying safe after", "contact" to "Reach us", "notifications" to "Messages for you", "appearance" to "Appearance",
-    "family" to "Patients on this account", "person" to "Patient details",
+    "family" to "Patients on this account", "person" to "Patient details", "otherdoctor" to "See another doctor",
+    "consults" to "Teleconsultation", "newconsult" to "Ask a doctor", "consult" to "Teleconsultation",
 )
 
 @Composable
@@ -123,7 +124,11 @@ fun PatientApp(vm: AppViewModel) {
             composable("more") { MoreScreen(nav, padding) }
             composable("book/{type}") { e -> BookScreen(vm, nav, padding, e.arguments?.getString("type")) }
             composable("change/{id}") { e -> ChangeScreen(vm, nav, padding, e.arguments?.getString("id").orEmpty()) }
-            composable("therapy") { TherapyScreen(vm, nav, padding) }
+            composable("otherdoctor/{id}") { e -> ChangeScreen(vm, nav, padding, e.arguments?.getString("id").orEmpty(), RequestKind.CHANGE_DOCTOR) }
+            composable("consults") { ConsultsScreen(vm, nav, padding) }
+            composable("newconsult") { NewConsultScreen(vm, nav, padding) }
+            composable("consult/{id}") { e -> com.nmconnect.ui.common.ConsultChat(vm, nav, padding, e.arguments?.getString("id").orEmpty(), asDoctor = false) }
+            composable("therapy") { TherapyPlanScreen(vm, nav, padding) }
             composable("documents") { DocumentsScreen(vm, padding) }
             composable("doctors") { DoctorsScreen(vm, padding) }
             composable("prep/{type}") { e -> PrepScreen(padding, e.arguments?.getString("type")) }
@@ -198,6 +203,7 @@ private fun HomeScreen(vm: AppViewModel, nav: NavHostController, padding: Paddin
         }
 
         item { ConfirmCards(vm, nav) }
+        item { ConsultReplies(vm, nav) }
         item { CompleteDetailsCard(vm, nav) }
         item { SlotOffers(vm) }
         val waitingScans = appts.filter { it.isScan && !it.isPlanned && it.status == AppointmentStatus.REQUESTED }
@@ -293,11 +299,19 @@ private fun HomeScreen(vm: AppViewModel, nav: NavHostController, padding: Paddin
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    HelpTile("Book a visit", Icons.Filled.CalendarMonth, Modifier.weight(1f)) { nav.navigate("book/NONE") }
+                    HelpTile("Scan request", Icons.Filled.CalendarMonth, Modifier.weight(1f)) { nav.navigate("book/NONE") }
+                    HelpTile("OPD visit", Icons.Filled.Groups, Modifier.weight(1f)) { nav.navigate("book/OPD_CONSULT") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HelpTile("Teleconsult", Icons.Filled.Call, Modifier.weight(1f)) { nav.navigate("consults") }
+                    HelpTile("My therapy", Icons.Filled.Spa, Modifier.weight(1f)) { nav.navigate("therapy") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HelpTile("My reports", Icons.AutoMirrored.Filled.Article, Modifier.weight(1f)) { nav.navigate("reports") { launchSingleTop = true } }
                     HelpTile("Send a document", Icons.Filled.UploadFile, Modifier.weight(1f)) { nav.navigate("documents") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    HelpTile("Our doctors", Icons.Filled.Groups, Modifier.weight(1f)) { nav.navigate("doctors") }
+                    HelpTile("Doctors & holidays", Icons.Filled.Groups, Modifier.weight(1f)) { nav.navigate("doctors") }
                     HelpTile("Call or visit us", Icons.Filled.Call, Modifier.weight(1f)) { nav.navigate("contact") }
                 }
             }
@@ -334,6 +348,17 @@ private fun AppointmentCard(a: Appointment, nav: NavHostController, pendingReque
         if (a.patientName.isNotBlank()) Muted("For ${a.patientName}")
         Text(whenText(a))
         if (a.doctorName.isNotBlank()) Muted("With ${a.doctorName}")
+        if (vm != null && a.isActive && a.type == ServiceType.OPD_CONSULT) {
+            val doctors by vm.doctors.collectAsStateWithLifecycle()
+            val doc = doctors.firstOrNull { it.id == a.doctorId || it.name == a.doctorName }
+            if (doc != null && !doc.availableToday) {
+                Text("${doc.name} is not available${if (doc.note.isNotBlank()) " (${doc.note})" else ""}.", color = MaterialTheme.colorScheme.error)
+            }
+            Row {
+                TextButton(onClick = { nav.navigate("otherdoctor/${a.id}") }) { Text("See another doctor") }
+                TextButton(onClick = { nav.navigate("newconsult") }) { Text("Teleconsult instead") }
+            }
+        }
         if (a.isScan && a.source != com.nmconnect.data.PatientSource.OPD) Muted("Patient in ${a.source.label}" + if (a.priorityReason.isNotBlank()) " · ${a.priorityReason}" else "")
         if (a.isActive && a.isPlanned && a.patientConfirmedAt > 0) Text("You've confirmed you'll come ✓", color = MaterialTheme.colorScheme.primary)
         if (a.notes.isNotBlank()) Muted(a.notes)
@@ -553,10 +578,12 @@ private fun OpdBooking(vm: AppViewModel, nav: NavHostController, person: com.nmc
 }
 
 @Composable
-private fun ChangeScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues, id: String) {
+private fun ChangeScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues, id: String, initial: RequestKind = RequestKind.RESCHEDULE) {
     val appts by vm.appointments.collectAsStateWithLifecycle()
+    val doctors by vm.doctors.collectAsStateWithLifecycle()
     val a = appts.firstOrNull { it.id == id }
-    var kind by rememberSaveable { mutableStateOf(RequestKind.RESCHEDULE) }
+    var kind by rememberSaveable { mutableStateOf(initial) }
+    var newDoctorId by rememberSaveable { mutableStateOf<String?>(null) }
     var date by remember { mutableStateOf<LocalDate?>(null) }
     var reason by rememberSaveable { mutableStateOf("") }
     val busy by vm.busy.collectAsStateWithLifecycle()
@@ -571,21 +598,34 @@ private fun ChangeScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
         }
         item { Muted("Life happens, and that's okay. Let us know what works for you.") }
         item { SectionTitle("What would you like to do?") }
-        val kinds = if (a.isPlanned) RequestKind.entries else listOf(RequestKind.CANCEL)
+        val isOpd = a.type == ServiceType.OPD_CONSULT
+        val kinds = if (a.isPlanned) RequestKind.entries.filter { it != RequestKind.CHANGE_DOCTOR || isOpd } else listOf(RequestKind.CANCEL)
         val k = if (kind in kinds) kind else kinds.first()
         item { ChoiceChips(kinds, k, { it.label }) { kind = it } }
         if (k == RequestKind.RESCHEDULE && !a.isScan) item { DateField("Preferred new date", date, { date = it }) }
         if (k == RequestKind.RESCHEDULE && a.isScan) item { Muted("No problem. We'll plan a new date for you and let you know here.") }
+        val others = doctors.filter { it.id != a.doctorId && it.name != a.doctorName }
+        if (k == RequestKind.CHANGE_DOCTOR) {
+            item { Muted("Same day and time, with another doctor. If you'd rather not travel, you can also ask for a teleconsultation.") }
+            items(others, key = { "d" + it.id }) { d ->
+                InfoCard(highlight = d.id == newDoctorId, onClick = { newDoctorId = d.id }) {
+                    Text(d.name, style = MaterialTheme.typography.titleMedium)
+                    Muted(listOf(d.designation, if (d.availableToday) "" else d.note).filter { it.isNotBlank() }.joinToString(" · "))
+                }
+            }
+        }
         if (k == RequestKind.UNABLE_TO_COME) item { Muted("Thank you for telling us. It lets us offer the slot (and the medicine prepared for it) to someone else, and we'll happily find you another time.") }
         item {
             OutlinedTextField(reason, { reason = it }, label = { Text("Would you like to tell us why? (optional)") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
         }
         item {
             Button(
-                enabled = !busy && (k != RequestKind.RESCHEDULE || a.isScan || date != null),
-                onClick = { vm.submitChange(a, k, date?.let { Dates.millis(it) } ?: 0L, reason.trim()) { nav.popBackStack() } },
+                enabled = !busy && (k != RequestKind.RESCHEDULE || a.isScan || date != null) && (k != RequestKind.CHANGE_DOCTOR || newDoctorId != null),
+                onClick = {
+                    vm.submitChange(a, k, date?.let { Dates.millis(it) } ?: 0L, reason.trim(), others.firstOrNull { it.id == newDoctorId }) { nav.popBackStack() }
+                },
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Send ${k.label.lowercase()} request") }
+            ) { Text(if (k == RequestKind.CHANGE_DOCTOR) "Ask to see this doctor" else "Send ${k.label.lowercase()} request") }
         }
         item { Muted("No need to worry. We'll look at your request soon and let you know here in the app.") }
     }
@@ -639,7 +679,8 @@ private fun ReportsScreen(vm: AppViewModel, padding: PaddingValues) {
 private fun MoreScreen(nav: NavHostController, padding: PaddingValues) {
     val entries = listOf(
         "family" to ("Patients on this account" to "Yourself, spouse, parents or children"),
-        "therapy" to ("My therapy" to "Schedule, preparation and documents"),
+        "consults" to ("Teleconsultation" to "Ask a doctor from home with your latest reports"),
+        "therapy" to ("My therapy" to "Cycle dates, what to send, how you're feeling"),
         "documents" to ("Send documents" to "Therapy documents, follow-up reports, old scans"),
         "doctors" to ("Doctors & holidays" to "OPD days, availability, department holidays"),
         "prep/ALL" to ("Scan preparation" to "Fasting, hydration and medicines before your scan"),
@@ -886,5 +927,20 @@ private fun PersonScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
             ) { Text(if (id == "new") "Add patient" else "Save") }
         }
         if (!form.isValid) item { Muted("Please fill in the name, age, a 10-digit mobile number" + if (form.isMilitary) ", and the serving person's name." else ".") }
+    }
+}
+
+@Composable
+private fun ConsultReplies(vm: AppViewModel, nav: NavHostController) {
+    val consults by vm.consults.collectAsStateWithLifecycle()
+    val user by vm.user.collectAsStateWithLifecycle()
+    val replies = consults.filter { it.isOpen && it.lastMessageBy.isNotBlank() && it.lastMessageBy != user?.uid }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        replies.forEach { c ->
+            InfoCard(highlight = true, onClick = { nav.navigate("consult/${c.id}") }) {
+                Text("${c.doctorName} replied", fontWeight = FontWeight.SemiBold)
+                Muted(c.lastMessagePreview + " · tap to read")
+            }
+        }
     }
 }

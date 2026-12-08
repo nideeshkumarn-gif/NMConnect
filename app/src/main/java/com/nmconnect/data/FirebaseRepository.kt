@@ -268,9 +268,12 @@ class FirebaseRepository : Repository {
         col("doctors").document(id).delete().await()
     }
 
-    override suspend fun submitChangeRequest(user: UserProfile, appointment: Appointment, kind: RequestKind, preferredDate: Long, reason: String): Result<Unit> = runCatching {
+    override suspend fun submitChangeRequest(user: UserProfile, appointment: Appointment, kind: RequestKind, preferredDate: Long, reason: String, newDoctor: Doctor?): Result<Unit> = runCatching {
         val ref = col("changeRequests").document()
-        ref.set(ChangeRequest(ref.id, appointment.id, user.uid, user.name, appointment.type.label, kind, preferredDate, reason, RequestStatus.PENDING, "", now()).toMap()).await()
+        ref.set(
+            ChangeRequest(ref.id, appointment.id, user.uid, appointment.patientName.ifBlank { user.name }, appointment.type.label, kind, preferredDate, reason,
+                RequestStatus.PENDING, "", now(), newDoctor?.id.orEmpty(), newDoctor?.name.orEmpty()).toMap()
+        ).await()
     }
 
     // ---------- Files, stored inside Firestore ----------
@@ -391,6 +394,108 @@ class FirebaseRepository : Repository {
         notify(appointment.patientId, t, b)
     }
 
+    // ---------- Teleconsultation ----------
+    private fun consultQuery(user: UserProfile): Query =
+        if (user.role == Role.STAFF) col("consults").whereEqualTo("doctorUid", user.uid) else col("consults").whereEqualTo("patientId", user.uid)
+
+    override fun consults(user: UserProfile) = listen(consultQuery(user)) { it.toConsult() }.map { l -> l.sortedByDescending { it.lastMessageAt } }
+
+    override suspend fun consultsOnce(user: UserProfile): List<Consult> =
+        consultQuery(user).get().await().documents.mapNotNull { runCatching { it.toConsult() }.getOrNull() }
+
+    override fun consultMessages(consultId: String) =
+        listen(col("consults").document(consultId).collection("messages")) { it.toMessage() }.map { l -> l.sortedBy { it.createdAt } }
+
+    private suspend fun addMessage(c: Consult, m: ConsultMessage) {
+        val ref = col("consults").document(c.id).collection("messages").document()
+        ref.set(m.copy(id = ref.id).toMap()).await()
+        col("consults").document(c.id).update(
+            mapOf("lastMessageAt" to m.createdAt, "lastMessageBy" to m.fromUid, "lastMessagePreview" to Messages.preview(m.kind, m.text, m.fileName))
+        ).await()
+    }
+
+    override suspend fun startConsult(user: UserProfile, person: Person, doctor: Doctor, preferredDate: Long, question: String, attachments: List<LocalFile>): Result<String> = runCatching {
+        if (!doctor.canTeleconsult) error("${doctor.name} is not taking teleconsultations yet.")
+        val ref = col("consults").document()
+        val c = Consult(ref.id, user.uid, person.id, person.name, person.summary, doctor.id, doctor.uid, doctor.name, preferredDate, question,
+            ConsultStatus.OPEN, now(), lastMessageAt = now(), lastMessageBy = user.uid)
+        ref.set(c.toMap()).await()
+        addMessage(c, ConsultMessage("", user.uid, person.name, false, MessageKind.TEXT, question, createdAt = now()))
+        for (f in attachments) {
+            val url = saveFile(user.uid, f)
+            addMessage(c, ConsultMessage("", user.uid, person.name, false, MessageKind.FILE, "", url, f.name, f.mime, createdAt = now()))
+        }
+        ref.id
+    }
+
+    override suspend fun sendConsultMessage(user: UserProfile, consult: Consult, kind: MessageKind, text: String, file: LocalFile?, durationSec: Int, advice: Advice?): Result<Unit> = runCatching {
+        val doctor = user.uid == consult.doctorUid
+        val url = file?.let { saveFile(consult.patientId, it) } ?: ""
+        addMessage(consult, ConsultMessage("", user.uid, if (doctor) consult.doctorName else consult.patientName, doctor, kind, text,
+            url, file?.name.orEmpty(), file?.mime.orEmpty(), durationSec, advice, now()))
+        if (doctor) Messages.doctorReplied(consult, kind).let { (t, b) -> notify(consult.patientId, t, b) }
+    }
+
+    override suspend fun closeConsult(user: UserProfile, consult: Consult): Result<Unit> = runCatching {
+        col("consults").document(consult.id).update(mapOf("status" to ConsultStatus.CLOSED.name, "closedAt" to now(), "closedBy" to user.uid)).await()
+        if (user.uid == consult.doctorUid) Messages.consultClosed(consult).let { (t, b) -> notify(consult.patientId, t, b) }
+    }
+
+    override suspend fun switchConsultDoctor(user: UserProfile, consult: Consult, doctor: Doctor): Result<String> = runCatching {
+        if (!doctor.canTeleconsult) error("${doctor.name} is not taking teleconsultations yet.")
+        val mine = col("consults").document(consult.id).collection("messages").get().await().documents
+            .mapNotNull { runCatching { it.toMessage() }.getOrNull() }.filter { it.fromUid == consult.patientId }.sortedBy { it.createdAt }
+        val ref = col("consults").document()
+        val fresh = consult.copy(id = ref.id, doctorId = doctor.id, doctorUid = doctor.uid, doctorName = doctor.name, createdAt = now(),
+            status = ConsultStatus.OPEN, closedAt = 0, closedBy = "", movedToDoctorName = "", preferredDate = Dates.millis(Dates.today()))
+        ref.set(fresh.toMap()).await()
+        for (m in mine) addMessage(fresh, m)
+        col("consults").document(consult.id).update(
+            mapOf("status" to ConsultStatus.CLOSED.name, "closedAt" to now(), "closedBy" to user.uid, "movedToDoctorName" to doctor.name)
+        ).await()
+        ref.id
+    }
+
+    override suspend fun linkDoctor(user: UserProfile, doctor: Doctor): Result<Unit> = runCatching {
+        col("doctors").whereEqualTo("uid", user.uid).get().await().documents.filter { it.id != doctor.id }
+            .forEach { it.reference.update("uid", "").await() }
+        col("doctors").document(doctor.id).update("uid", user.uid).await()
+    }
+
+    // ---------- Therapy cycles ----------
+    override fun therapyPlans(user: UserProfile) = listen(scoped("therapyPlans", user)) { it.toTherapyPlan() }.map { l -> l.sortedBy { it.patientName } }
+
+    override suspend fun saveTherapyPlan(plan: TherapyPlan): Result<Unit> = runCatching {
+        val ref = if (plan.id.isBlank()) col("therapyPlans").document() else col("therapyPlans").document(plan.id)
+        val old = if (plan.id.isBlank()) null else ref.get().await().takeIf { it.exists() }?.toTherapyPlan()
+        val p0 = plan.copy(id = ref.id, updatedAt = now(), updatedBy = _currentUser.value?.name.orEmpty())
+        val cycles = p0.cycles.map { c ->
+            TherapySync.sync(p0, c, old?.cycles?.firstOrNull { it.number == c.number },
+                create = { a ->
+                    val aRef = col("appointments").document()
+                    aRef.set(a.copy(id = aRef.id, createdAt = now()).toMap()).await()
+                    aRef.id
+                },
+                update = { aid, change ->
+                    val aRef = col("appointments").document(aid)
+                    val snap = aRef.get().await()
+                    if (snap.exists()) aRef.set(change(snap.toAppointment()).toMap(), SetOptions.merge()).await()
+                },
+                notify = { t, b -> notify(p0.patientId, t, b) },
+            )
+        }
+        ref.set(p0.copy(cycles = cycles).toMap()).await()
+    }
+
+    override suspend fun askTherapyUpdate(plan: TherapyPlan): Result<Unit> = runCatching {
+        Messages.therapyAsk(plan).let { (t, b) -> notify(plan.patientId, t, b) }
+    }
+
+    override suspend fun sendUpdate(user: UserProfile, kind: DocKind, note: String): Result<Unit> = runCatching {
+        val ref = col("documents").document()
+        ref.set(PatientDocument(ref.id, user.uid, user.name, kind, kind.label, "", note, now(), false).toMap()).await()
+    }
+
     override suspend fun addHoliday(date: Long, name: String): Result<Unit> = runCatching {
         val ref = col("holidays").document()
         ref.set(Holiday(ref.id, Dates.startOfDay(date), name).toMap()).await()
@@ -443,10 +548,12 @@ private fun DocumentSnapshot.toSlot() = OpenSlot(
 private fun ChangeRequest.toMap() = mapOf(
     "appointmentId" to appointmentId, "patientId" to patientId, "patientName" to patientName, "appointmentLabel" to appointmentLabel,
     "kind" to kind.name, "preferredDate" to preferredDate, "reason" to reason, "status" to status.name, "staffNote" to staffNote, "createdAt" to createdAt,
+    "newDoctorId" to newDoctorId, "newDoctorName" to newDoctorName,
 )
 private fun DocumentSnapshot.toRequest() = ChangeRequest(
     id, str("appointmentId"), str("patientId"), str("patientName"), str("appointmentLabel"), enumOr(getString("kind"), RequestKind.RESCHEDULE),
     long("preferredDate"), str("reason"), enumOr(getString("status"), RequestStatus.PENDING), str("staffNote"), long("createdAt"),
+    str("newDoctorId"), str("newDoctorName"),
 )
 
 private fun Report.toMap() = mapOf(
@@ -462,12 +569,12 @@ private fun DocumentSnapshot.toReport() = Report(
 private fun Person.toMap() = mapOf(
     "accountId" to accountId, "name" to name, "sex" to sex.name, "age" to age, "mobility" to mobility.name,
     "category" to category.name, "servingName" to servingName, "servingRank" to servingRank, "relation" to relation.name,
-    "mobile" to mobile, "hospitalId" to hospitalId, "createdAt" to createdAt,
+    "mobile" to mobile, "hospitalId" to hospitalId, "createdAt" to createdAt, "serviceNumber" to serviceNumber, "unit" to unit,
 )
 private fun DocumentSnapshot.toPerson() = Person(
     id, str("accountId"), str("name"), enumOr(getString("sex"), Sex.MALE), long("age").toInt(), enumOr(getString("mobility"), Mobility.WALKING),
     enumOr(getString("category"), PersonCategory.SERVICE), str("servingName"), str("servingRank"), enumOr(getString("relation"), Relation.SELF),
-    str("mobile"), str("hospitalId"), long("createdAt"),
+    str("mobile"), str("hospitalId"), long("createdAt"), str("serviceNumber"), str("unit"),
 )
 
 private fun ScanDays.toMap() = mapOf(
@@ -505,11 +612,12 @@ private fun DocumentSnapshot.toDocument() = PatientDocument(
 
 private fun Doctor.toMap() = mapOf(
     "name" to name, "designation" to designation, "opdDays" to opdDays, "hours" to hours, "availableToday" to availableToday, "note" to note,
+    "uid" to uid,
 )
 private fun DocumentSnapshot.toDoctor(): Doctor {
     @Suppress("UNCHECKED_CAST")
     val days = (get("opdDays") as? List<Number>)?.map { it.toInt() } ?: emptyList()
-    return Doctor(id, str("name"), str("designation"), days, str("hours"), getBoolean("availableToday") ?: true, str("note"))
+    return Doctor(id, str("name"), str("designation"), days, str("hours"), getBoolean("availableToday") ?: true, str("note"), str("uid"))
 }
 
 private fun Holiday.toMap() = mapOf("date" to date, "name" to name)
@@ -520,4 +628,61 @@ private fun AppNotification.toMap() = mapOf(
 )
 private fun DocumentSnapshot.toNotification() = AppNotification(
     id, str("userId"), str("title"), str("body"), long("createdAt"), getBoolean("read") ?: false,
+)
+
+private fun Consult.toMap() = mapOf(
+    "patientId" to patientId, "personId" to personId, "patientName" to patientName, "patientSummary" to patientSummary,
+    "doctorId" to doctorId, "doctorUid" to doctorUid, "doctorName" to doctorName, "preferredDate" to preferredDate,
+    "question" to question, "status" to status.name, "createdAt" to createdAt, "closedAt" to closedAt, "closedBy" to closedBy,
+    "movedToDoctorName" to movedToDoctorName, "lastMessageAt" to lastMessageAt, "lastMessageBy" to lastMessageBy,
+    "lastMessagePreview" to lastMessagePreview,
+)
+private fun DocumentSnapshot.toConsult() = Consult(
+    id, str("patientId"), str("personId"), str("patientName"), str("patientSummary"), str("doctorId"), str("doctorUid"), str("doctorName"),
+    long("preferredDate"), str("question"), enumOr(getString("status"), ConsultStatus.OPEN), long("createdAt"), long("closedAt"),
+    str("closedBy"), str("movedToDoctorName"), long("lastMessageAt"), str("lastMessageBy"), str("lastMessagePreview"),
+)
+
+private fun Advice.toMap() = mapOf(
+    "investigations" to investigations, "advice" to advice, "followUp" to followUp,
+    "medicines" to medicines.map { mapOf("name" to it.name, "dose" to it.dose, "frequency" to it.frequency, "duration" to it.duration) },
+)
+@Suppress("UNCHECKED_CAST")
+private fun adviceFrom(m: Map<String, Any?>?): Advice? = m?.let {
+    Advice(
+        it["investigations"] as? String ?: "",
+        (it["medicines"] as? List<Map<String, Any?>>)?.map { x ->
+            Medicine(x["name"] as? String ?: "", x["dose"] as? String ?: "", x["frequency"] as? String ?: "", x["duration"] as? String ?: "")
+        } ?: emptyList(),
+        it["advice"] as? String ?: "",
+        it["followUp"] as? String ?: "",
+    )
+}
+
+private fun ConsultMessage.toMap() = mapOf(
+    "fromUid" to fromUid, "fromName" to fromName, "fromDoctor" to fromDoctor, "kind" to kind.name, "text" to text,
+    "fileUrl" to fileUrl, "fileName" to fileName, "mime" to mime, "durationSec" to durationSec,
+    "advice" to advice?.toMap(), "createdAt" to createdAt,
+)
+@Suppress("UNCHECKED_CAST")
+private fun DocumentSnapshot.toMessage() = ConsultMessage(
+    id, str("fromUid"), str("fromName"), getBoolean("fromDoctor") ?: false, enumOr(getString("kind"), MessageKind.TEXT), str("text"),
+    str("fileUrl"), str("fileName"), str("mime"), long("durationSec").toInt(), adviceFrom(get("advice") as? Map<String, Any?>), long("createdAt"),
+)
+
+private fun TherapyPlan.toMap() = mapOf(
+    "patientId" to patientId, "personId" to personId, "patientName" to patientName, "type" to type.name, "totalCycles" to totalCycles,
+    "cycles" to cycles.map { mapOf("number" to it.number, "date" to it.date, "status" to it.status.name, "appointmentId" to it.appointmentId, "note" to it.note) },
+    "investigationsNeeded" to investigationsNeeded, "notes" to notes, "active" to active, "updatedAt" to updatedAt, "updatedBy" to updatedBy,
+)
+@Suppress("UNCHECKED_CAST")
+private fun DocumentSnapshot.toTherapyPlan() = TherapyPlan(
+    id, str("patientId"), str("personId"), str("patientName"), enumOr(getString("type"), ServiceType.LU177_PSMA), long("totalCycles").toInt(),
+    ((get("cycles") as? List<Map<String, Any?>>) ?: emptyList()).map { m ->
+        TherapyCycle(
+            (m["number"] as? Number)?.toInt() ?: 1, (m["date"] as? Number)?.toLong() ?: 0L,
+            enumOr(m["status"] as? String, CycleStatus.PLANNED), m["appointmentId"] as? String ?: "", m["note"] as? String ?: "",
+        )
+    },
+    str("investigationsNeeded"), str("notes"), getBoolean("active") ?: true, long("updatedAt"), str("updatedBy"),
 )

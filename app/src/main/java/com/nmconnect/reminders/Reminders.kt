@@ -54,12 +54,28 @@ object Reminders {
     suspend fun check(context: Context) {
         val repo = NMConnectApp.repository
         val user = withTimeoutOrNull(15_000) { repo.currentUser.filterNotNull().first() } ?: return
-        if (user.role != Role.PATIENT) return
-        val appts = runCatching { repo.appointmentsOnce(user) }.getOrNull() ?: return
         val prefs = context.getSharedPreferences("reminders_${user.uid}", Context.MODE_PRIVATE)
         val sent = prefs.getStringSet("sent", emptySet())!!.toMutableSet()
         val firstRun = !prefs.getBoolean("started", false)
         val editor = prefs.edit()
+
+        // New teleconsultation messages from the other side (patients and doctors).
+        runCatching { repo.consultsOnce(user) }.getOrNull()?.forEach { c ->
+            val key = "consult_${c.id}"
+            val seen = prefs.getLong(key, 0L)
+            if (c.lastMessageAt > seen) {
+                editor.putLong(key, c.lastMessageAt)
+                if (!firstRun && c.isOpen && c.lastMessageBy.isNotBlank() && c.lastMessageBy != user.uid) {
+                    val title = if (user.role == Role.STAFF) "${c.patientName} sent a message" else "${c.doctorName} replied"
+                    post(context, key.hashCode(), title, c.lastMessagePreview.ifBlank { "Tap to read your teleconsultation." })
+                }
+            }
+        }
+        if (user.role != Role.PATIENT) {
+            editor.putBoolean("started", true).apply()
+            return
+        }
+        val appts = runCatching { repo.appointmentsOnce(user) }.getOrNull() ?: run { editor.apply(); return }
         val today = Dates.today()
         for (a in appts) {
             // Status changes since we last looked (not on the very first run, to avoid old news).
@@ -68,7 +84,7 @@ object Reminders {
             val before = prefs.getString(key, null)
             if (before != stamp) {
                 editor.putString(key, stamp)
-                if (!firstRun && before != null) statusNews(a)?.let { (t, b) -> post(context, a.id.hashCode() * 31 + a.status.ordinal, t, b) }
+                if (!firstRun && (before != null || a.status == AppointmentStatus.CONFIRMED)) statusNews(a)?.let { (t, b) -> post(context, a.id.hashCode() * 31 + a.status.ordinal, t, b) }
             }
             if (!a.isActive || !a.isPlanned || a.dateTime < System.currentTimeMillis()) continue
             val days = ChronoUnit.DAYS.between(today, Dates.toLocalDate(a.dateTime))

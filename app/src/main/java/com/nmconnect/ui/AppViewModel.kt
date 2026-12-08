@@ -57,6 +57,8 @@ class AppViewModel : ViewModel() {
     val patients = perUser { if (it.role == com.nmconnect.data.Role.STAFF) repo.patients() else flowOf(emptyList()) }
     val followUps = perUser { if (it.role == com.nmconnect.data.Role.STAFF) repo.followUps() else flowOf(emptyList()) }
     val scanDaysSaved = perUser { repo.scanDays() }
+    val consults = perUser { repo.consults(it) }
+    val therapyPlans = perUser { repo.therapyPlans(it) }
 
     /** Saved scan-day settings, with the department's usual pattern for any scan not yet set. */
     val scanDays: StateFlow<List<ScanDays>> = scanDaysSaved.combine(user) { saved, _ ->
@@ -183,8 +185,8 @@ class AppViewModel : ViewModel() {
     fun withdrawSlot(slot: com.nmconnect.data.OpenSlot) = act("Slot removed.") { repo.withdrawSlot(slot) }
 
     fun deleteDoctor(id: String) = act("Doctor removed") { repo.deleteDoctor(id) }
-    fun submitChange(a: Appointment, kind: RequestKind, preferredDate: Long, reason: String, onDone: () -> Unit) =
-        act("${kind.label} request sent to the department.", onDone) { repo.submitChangeRequest(me(), a, kind, preferredDate, reason) }
+    fun submitChange(a: Appointment, kind: RequestKind, preferredDate: Long, reason: String, newDoctor: Doctor? = null, onDone: () -> Unit) =
+        act("${kind.label} request sent to the department.", onDone) { repo.submitChangeRequest(me(), a, kind, preferredDate, reason, newDoctor) }
     fun upload(context: Context, kind: DocKind, uri: Uri, note: String, onDone: () -> Unit) =
         act("Thank you, we've received it.", onDone) {
             withContext(Dispatchers.IO) { Files.read(context.applicationContext, uri) }
@@ -203,6 +205,72 @@ class AppViewModel : ViewModel() {
             }.onFailure { _message.value = "We couldn't load this file. Please check your internet and try again." }
         }
     }
+    // ----- Teleconsultation -----
+    fun messages(consultId: String) = repo.consultMessages(consultId)
+
+    fun startConsult(context: Context, person: Person, doctor: Doctor, date: Long, question: String, files: List<Uri>, onDone: (String) -> Unit) =
+        viewModelScope.launch {
+            _busy.value = true
+            val r = runCatching {
+                val read = withContext(Dispatchers.IO) { files.map { Files.read(context.applicationContext, it).getOrThrow() } }
+                repo.startConsult(me(), person, doctor, date, question, read).getOrThrow()
+            }
+            _busy.value = false
+            r.onSuccess { _message.value = "Sent to ${doctor.name}. You'll get a message here when they reply."; onDone(it) }
+                .onFailure { _message.value = it.message ?: "Something went wrong" }
+        }
+
+    fun sendText(c: com.nmconnect.data.Consult, text: String, onDone: () -> Unit) =
+        act(null, onDone) { repo.sendConsultMessage(me(), c, com.nmconnect.data.MessageKind.TEXT, text, null) }
+
+    fun sendFile(context: Context, c: com.nmconnect.data.Consult, uri: Uri) = act(null) {
+        withContext(Dispatchers.IO) { Files.read(context.applicationContext, uri) }
+            .fold({ repo.sendConsultMessage(me(), c, com.nmconnect.data.MessageKind.FILE, "", it) }, { Result.failure<Unit>(it) })
+    }
+
+    fun sendVoice(c: com.nmconnect.data.Consult, file: com.nmconnect.data.LocalFile, seconds: Int) =
+        act(null) { repo.sendConsultMessage(me(), c, com.nmconnect.data.MessageKind.VOICE, "", file, seconds) }
+
+    fun sendAdvice(c: com.nmconnect.data.Consult, advice: com.nmconnect.data.Advice, onDone: () -> Unit) =
+        act("Advice sent", onDone) { repo.sendConsultMessage(me(), c, com.nmconnect.data.MessageKind.ADVICE, "", null, 0, advice) }
+
+    fun closeConsult(c: com.nmconnect.data.Consult) = act("Teleconsultation closed") { repo.closeConsult(me(), c) }
+
+    fun switchDoctor(c: com.nmconnect.data.Consult, d: Doctor, onDone: (String) -> Unit) = viewModelScope.launch {
+        _busy.value = true
+        val r = repo.switchConsultDoctor(me(), c, d)
+        _busy.value = false
+        r.onSuccess { _message.value = "Moved to ${d.name}. Your question and reports went with it."; onDone(it) }
+            .onFailure { _message.value = it.message ?: "Something went wrong" }
+    }
+
+    fun linkDoctor(d: Doctor) = act("Linked. Teleconsultations for ${d.name} now come to this login.") { repo.linkDoctor(me(), d) }
+
+    private val _playing = MutableStateFlow<String?>(null)
+    val playing = _playing.asStateFlow()
+
+    fun playVoice(context: Context, ref: String) {
+        if (_playing.value == ref) { com.nmconnect.ui.common.VoicePlayer.stop(); _playing.value = null; return }
+        viewModelScope.launch {
+            _busy.value = true
+            val r = repo.fetchFile(ref)
+            _busy.value = false
+            r.onSuccess { f ->
+                runCatching {
+                    com.nmconnect.ui.common.VoicePlayer.play(context.applicationContext, f) { _playing.value = null }
+                    _playing.value = ref
+                }.onFailure { _message.value = "This voice note couldn't be played." }
+            }.onFailure { _message.value = "We couldn't load this voice note. Please check your internet." }
+        }
+    }
+
+    // ----- Therapy cycles -----
+    fun saveTherapyPlan(p: com.nmconnect.data.TherapyPlan, onDone: () -> Unit) =
+        act("Therapy plan saved. The patient has been told of any new or changed dates.", onDone) { repo.saveTherapyPlan(p) }
+    fun askTherapyUpdate(p: com.nmconnect.data.TherapyPlan) = act("Message sent to the patient") { repo.askTherapyUpdate(p) }
+    fun sendUpdate(kind: DocKind, note: String, onDone: () -> Unit) =
+        act("Thank you for letting us know. Your care team will see it.", onDone) { repo.sendUpdate(me(), kind, note) }
+
     fun checkReminders(context: Context) = viewModelScope.launch {
         runCatching { com.nmconnect.reminders.Reminders.check(context.applicationContext) }
     }

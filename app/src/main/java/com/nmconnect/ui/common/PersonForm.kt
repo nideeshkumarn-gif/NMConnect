@@ -34,6 +34,8 @@ class PersonFormState(initial: Person) {
     var relation by mutableStateOf(initial.relation)
     var mobile by mutableStateOf(initial.mobile)
     var hospitalId by mutableStateOf(initial.hospitalId)
+    var serviceNumber by mutableStateOf(initial.serviceNumber)
+    var unit by mutableStateOf(initial.unit)
 
     val isMilitary get() = category != PersonCategory.CIVIL
 
@@ -46,6 +48,8 @@ class PersonFormState(initial: Person) {
         servingName = if (isMilitary) servingName.trim() else "",
         servingRank = if (isMilitary) servingRank.trim() else "",
         relation = relation, mobile = mobile.trim(), hospitalId = hospitalId.trim(),
+        serviceNumber = if (isMilitary) serviceNumber.trim() else "",
+        unit = if (isMilitary) unit.trim() else "",
     )
 }
 
@@ -77,7 +81,11 @@ fun PersonFields(f: PersonFormState, askRelation: Boolean = true) {
         if (f.isMilitary) {
             OutlinedTextField(f.servingName, { f.servingName = it }, label = { Text("Name of serving person / veteran") },
                 modifier = Modifier.fillMaxWidth(), singleLine = true)
-            OutlinedTextField(f.servingRank, { f.servingRank = it }, label = { Text("Rank") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(f.servingRank, { f.servingRank = it }, label = { Text("Rank") }, modifier = Modifier.weight(1f), singleLine = true)
+                OutlinedTextField(f.serviceNumber, { f.serviceNumber = it.uppercase() }, label = { Text("Service number") }, modifier = Modifier.weight(1f), singleLine = true)
+            }
+            OutlinedTextField(f.unit, { f.unit = it }, label = { Text("Unit") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             if (askRelation) {
                 Label("Patient's relation to them")
                 ChoiceChips(Relation.entries, f.relation, { it.label }) { f.relation = it }
