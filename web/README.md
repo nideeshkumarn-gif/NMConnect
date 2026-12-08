@@ -5,14 +5,26 @@ as the Android apps, so a booking confirmed here shows up in the patient's app s
 gets the same gentle notification.
 
 What staff can do:
+- **Home**: today at a glance (booked, waiting, done), scan requests to plan with ward / ICU / priority counts,
+  requests, reports to publish, hard copies to collect, follow-ups due, patients who haven't confirmed yet,
+  and the PET / gamma load for the next 7 days.
 - **Day list**: today's (or any day's) appointments; Confirm / Decline, Check in (gives the next token), No-show, Mark done.
 - **Publish report**: impression text and/or the signed PDF (up to 5 MB). The patient opens it in their app.
 - **Scan planning**: PET and gamma scan requests arrive without a date, with the patient's requisition form.
   They're grouped by scan type (gamma groups show "Ready to plan" from 2 requests). Tick the patients, pick a date
   and time, and each one is booked and told. Slots freed by a cancelled or rescheduled scan are listed so a waiting
   patient can take them: confirm a patient's claim, or give the slot to someone in the queue.
+- **Planning calendar**: per scan, the usual days (FDG Mon/Wed/Fri by default, gamma Mon to Sat), extra days opened
+  for load, closed days, holidays, and bookings per day against an optional daily limit. Click a day to open it
+  as an extra day, close it, or plan the waiting requests on it.
+- **Priority**: every request shows Ward / ICU and a priority reason, and the queue is sorted ICU, Ward, OPD.
+- **Reports**: hard copies waiting to be collected, and who collected them (the patient, or someone else with
+  name and mobile). The date is recorded automatically.
+- **Follow-ups**: histopathology, other investigations and present condition of scanned patients, with a next
+  date. "Ask patient" sends them a gentle request in the app.
 - **Requests**: new OPD requests (with the doctor the patient chose), and reschedule / unable to come / cancel requests with a note to the patient.
-- **Patients**: search by name, hospital ID, phone or email; see past visits; schedule a scan or therapy.
+- **Patients**: every patient profile (an account can hold several, e.g. self and spouse) with sex, age, mobility,
+  service / veteran / civil with rank and serving person, mobile; past visits; schedule a scan or therapy.
 - **Documents**: open what patients uploaded and mark it reviewed.
 - **Doctors & holidays**: availability switch, note to patients, add/edit/remove doctors, add/remove holidays.
 

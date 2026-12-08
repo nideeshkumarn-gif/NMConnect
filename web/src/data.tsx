@@ -2,11 +2,12 @@ import { createContext, useContext, useEffect, useState } from "react";
 import type { Collection, Driver, Row } from "./backend";
 import { Staff } from "./backend";
 import type {
-  Appointment, ChangeRequest, Doctor, Holiday, OpenSlot, PatientDocument, Report, UserProfile,
+  Appointment, ChangeRequest, Doctor, FollowUp, Holiday, OpenSlot, PatientDocument, Person, Report, ScanDay, UserProfile,
 } from "./model";
 
 const s = (v: unknown) => (typeof v === "string" ? v : "");
 const n = (v: unknown) => (typeof v === "number" ? v : 0);
+const nums = (v: unknown) => (Array.isArray(v) ? v.map(Number).filter((x) => !Number.isNaN(x)) : []);
 
 // Same defaults as the Kotlin mappers, so a half-filled document never breaks the page.
 const mappers = {
@@ -16,6 +17,8 @@ const mappers = {
     dateTime: n(r.dateTime), doctorName: s(r.doctorName), status: (s(r.status) || "REQUESTED") as Appointment["status"],
     notes: s(r.notes), queueNumber: n(r.queueNumber), createdAt: n(r.createdAt),
     requisitionUrl: s(r.requisitionUrl), requisitionName: s(r.requisitionName), doctorId: s(r.doctorId),
+    personId: s(r.personId), source: (["WARD", "ICU"].includes(s(r.source)) ? s(r.source) : "OPD") as Appointment["source"],
+    priorityReason: s(r.priorityReason), patientConfirmedAt: n(r.patientConfirmedAt),
   }),
   changeRequests: (r: Row): ChangeRequest => ({
     id: r.id, appointmentId: s(r.appointmentId), patientId: s(r.patientId), patientName: s(r.patientName),
@@ -25,7 +28,8 @@ const mappers = {
   }),
   reports: (r: Row): Report => ({
     id: r.id, patientId: s(r.patientId), appointmentId: s(r.appointmentId), title: s(r.title), summary: s(r.summary),
-    fileUrl: s(r.fileUrl), readyAt: n(r.readyAt),
+    fileUrl: s(r.fileUrl), readyAt: n(r.readyAt), patientName: s(r.patientName), personId: s(r.personId),
+    type: s(r.type) as Report["type"], collectedAt: n(r.collectedAt), collectedBy: s(r.collectedBy), collectedByMobile: s(r.collectedByMobile),
   }),
   documents: (r: Row): PatientDocument => ({
     id: r.id, patientId: s(r.patientId), patientName: s(r.patientName), kind: (s(r.kind) || "OTHER") as PatientDocument["kind"],
@@ -37,6 +41,22 @@ const mappers = {
     hours: s(r.hours), availableToday: r.availableToday !== false, note: s(r.note),
   }),
   holidays: (r: Row): Holiday => ({ id: r.id, date: n(r.date), name: s(r.name) }),
+  people: (r: Row): Person => ({
+    id: r.id, accountId: s(r.accountId), name: s(r.name), sex: (s(r.sex) || "OTHER") as Person["sex"], age: n(r.age),
+    mobility: (s(r.mobility) || "WALKING") as Person["mobility"], category: (s(r.category) || "CIVIL") as Person["category"],
+    servingName: s(r.servingName), servingRank: s(r.servingRank), relation: (s(r.relation) || "SELF") as Person["relation"],
+    mobile: s(r.mobile), hospitalId: s(r.hospitalId), createdAt: n(r.createdAt),
+  }),
+  scanDays: (r: Row): ScanDay => ({
+    type: (s(r.type) || r.id) as ScanDay["type"], weekdays: nums(r.weekdays), extraDates: nums(r.extraDates),
+    closedDates: nums(r.closedDates), capacity: n(r.capacity),
+  }),
+  followUps: (r: Row): FollowUp => ({
+    id: r.id, appointmentId: s(r.appointmentId), patientId: s(r.patientId), personId: s(r.personId), patientName: s(r.patientName),
+    type: (s(r.type) || "OPD_CONSULT") as FollowUp["type"], histopathStatus: s(r.histopathStatus), investigations: s(r.investigations),
+    presentCondition: s(r.presentCondition), notes: s(r.notes), nextDate: n(r.nextDate),
+    status: s(r.status) === "CLOSED" ? "CLOSED" : "OPEN", updatedAt: n(r.updatedAt), updatedBy: s(r.updatedBy),
+  }),
   openSlots: (r: Row): OpenSlot => ({
     id: r.id, type: (s(r.type) || "BONE_SCAN") as OpenSlot["type"], dateTime: n(r.dateTime), doctorName: s(r.doctorName),
     sourceAppointmentId: s(r.sourceAppointmentId), status: (s(r.status) || "OPEN") as OpenSlot["status"],

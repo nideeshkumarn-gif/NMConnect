@@ -1,9 +1,12 @@
 import { useState } from "react";
 import { useApp, useCollection } from "../data";
 import {
-  Appointment, CATEGORY_LABEL, Dates, OpenSlot, Rules, SERVICE_TYPES, ServiceType, isScan, isUnplanned, serviceLabel,
+  Appointment, CATEGORY_LABEL, Dates, OpenSlot, Rules, SERVICE_TYPES, ServiceType, Source, byPriority, dayKind, isScan, isUnplanned,
+  isUrgent, scanDayFor, serviceLabel,
 } from "../model";
-import { Card, Empty, Muted, OpenFileButton, Section } from "../ui";
+import { Card, Empty, Modal, Muted, OpenFileButton, PriorityFields, PriorityTag, Section } from "../ui";
+import { PlanningCalendar } from "./Calendar";
+import { MobilityChip, usePeople } from "./Patients";
 
 /** Gamma scans are planned once a few similar requests have come in. */
 const GAMMA_BATCH = 2;
@@ -11,11 +14,14 @@ const GAMMA_BATCH = 2;
 export function Planning() {
   const { rows: appts, loading } = useCollection("appointments");
   const { rows: slots } = useCollection("openSlots");
+  const [calType, setCalType] = useState<ServiceType>("PET_CT_FDG");
+  const [dates, setDates] = useState<Partial<Record<ServiceType, string>>>({});
 
   const waiting = appts.filter((a) => isUnplanned(a) && isScan(a.type));
   const groups = new Map<ServiceType, Appointment[]>();
-  for (const a of waiting.sort((x, y) => x.createdAt - y.createdAt)) groups.set(a.type, [...(groups.get(a.type) ?? []), a]);
-  const ordered = [...groups.entries()].sort((a, b) => b[1].length - a[1].length);
+  for (const a of waiting.sort(byPriority)) groups.set(a.type, [...(groups.get(a.type) ?? []), a]);
+  // Groups with ICU / ward / priority patients first, then the biggest groups.
+  const ordered = [...groups.entries()].sort((a, b) => Number(!a[1].some(isUrgent)) - Number(!b[1].some(isUrgent)) || b[1].length - a[1].length);
   const liveSlots = slots
     .filter((s) => (s.status === "OPEN" || s.status === "CLAIMED") && s.dateTime >= Dates.today())
     .sort((a, b) => a.dateTime - b.dateTime);
@@ -26,6 +32,18 @@ export function Planning() {
       <p className="muted" style={{ marginTop: -10, marginBottom: 20 }}>
         Patients send their requisition form without a date. Group similar requests, pick a date and time, and everyone in the batch is told.
       </p>
+
+      <Section title="Planning calendar">
+        <PlanningCalendar
+          type={calType}
+          onType={setCalType}
+          waiting={groups.get(calType)?.length ?? 0}
+          onPlanOn={(day) => {
+            setDates({ ...dates, [calType]: Dates.toInput(day) });
+            setTimeout(() => document.getElementById("group-" + calType)?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+          }}
+        />
+      </Section>
 
       {liveSlots.length > 0 && (
         <Section title="Freed slots from cancellations" count={liveSlots.length}>
@@ -42,7 +60,9 @@ export function Planning() {
 
       <Section title="Waiting for a date" count={waiting.length}>
         {loading ? <Empty>Loading…</Empty> : ordered.length === 0 ? <Card><Empty>No scan requests waiting. New requests appear here.</Empty></Card> : (
-          ordered.map(([type, list]) => <Group key={type} type={type} list={list} />)
+          ordered.map(([type, list]) => (
+            <Group key={type} type={type} list={list} date={dates[type] ?? ""} setDate={(v) => setDates((d) => ({ ...d, [type]: v }))} onCalendar={() => { setCalType(type); window.scrollTo({ top: 0, behavior: "smooth" }); }} />
+          ))
         )}
       </Section>
     </>
@@ -95,12 +115,17 @@ function SlotRow({ slot, waiting }: { slot: OpenSlot; waiting: Appointment[] }) 
   );
 }
 
-function Group({ type, list }: { type: ServiceType; list: Appointment[] }) {
+function Group({ type, list, date, setDate, onCalendar }: {
+  type: ServiceType; list: Appointment[]; date: string; setDate: (v: string) => void; onCalendar: () => void;
+}) {
   const { staff, run, busy } = useApp();
   const { rows: doctors } = useCollection("doctors");
   const { rows: holidays } = useCollection("holidays");
+  const { rows: appts } = useCollection("appointments");
+  const { rows: scanDays } = useCollection("scanDays");
+  const { people } = usePeople();
   const [selected, setSelected] = useState<Set<string>>(() => new Set(list.map((a) => a.id)));
-  const [date, setDate] = useState("");
+  const [editing, setEditing] = useState<Appointment | null>(null);
   const [slot, setSlot] = useState("");
   const [doctor, setDoctor] = useState("");
 
@@ -109,6 +134,11 @@ function Group({ type, list }: { type: ServiceType; list: Appointment[] }) {
   const ready = category !== "GAMMA" || list.length >= GAMMA_BATCH;
   const when = date && slot ? Dates.at(Dates.fromInput(date), ...(slot.split(":").map(Number) as [number, number])) : 0;
   const dateError = date ? Rules.validateDate(Dates.fromInput(date), holidays) : null;
+  const sd = scanDayFor(type, scanDays);
+  const day = date ? Dates.fromInput(date) : 0;
+  const kind = day ? dayKind(sd, day) : null;
+  const already = day ? appts.filter((a) => a.type === type && a.dateTime > 0 && Dates.sameDay(a.dateTime, day) && a.status !== "CANCELLED" && a.status !== "NO_SHOW").length : 0;
+  const over = sd.capacity > 0 && already + chosen.length > sd.capacity;
   const toggle = (id: string) => {
     const next = new Set(selected);
     if (next.has(id)) next.delete(id); else next.add(id);
@@ -117,12 +147,13 @@ function Group({ type, list }: { type: ServiceType; list: Appointment[] }) {
 
   return (
     <Card>
-      <div className="group-head">
+      <div className="group-head" id={"group-" + type}>
         <h2>{serviceLabel(type)} <span className="count">{list.length}</span></h2>
         <span className="muted">{CATEGORY_LABEL[category]}</span>
         {ready
           ? <span className="ready">Ready to plan</span>
           : <span className="waiting-note">Waiting for more requests (usually {GAMMA_BATCH} to 3)</span>}
+        <button className="btn-text" onClick={onCalendar}>Calendar</button>
       </div>
       <table className="table" style={{ marginTop: 10 }}>
         <thead>
@@ -135,18 +166,20 @@ function Group({ type, list }: { type: ServiceType; list: Appointment[] }) {
                 onChange={(e) => setSelected(new Set(e.target.checked ? list.map((a) => a.id) : []))}
               />
             </th>
-            <th>Patient</th><th>Requested</th><th>Requisition form</th><th>Notes</th><th />
+            <th>Patient</th><th>Mobility</th><th>Requested</th><th>Requisition form</th><th>Notes</th><th />
           </tr>
         </thead>
         <tbody>
           {list.map((a) => (
             <tr key={a.id}>
               <td className="check"><input type="checkbox" checked={selected.has(a.id)} onChange={() => toggle(a.id)} aria-label={`Select ${a.patientName}`} /></td>
-              <td><b>{a.patientName}</b></td>
+              <td><b>{a.patientName}</b><PriorityTag a={a} /></td>
+              <td>{(() => { const p = people.find((x) => x.id && x.id === a.personId); return p ? <MobilityChip m={p.mobility} /> : null; })()}</td>
               <td className="nowrap">{a.createdAt ? Dates.date(a.createdAt) : ""}</td>
               <td>{a.requisitionUrl ? <OpenFileButton fileRef={a.requisitionUrl} label={a.requisitionName ? `Open ${short(a.requisitionName)}` : "Open form"} /> : <Muted>Not attached</Muted>}</td>
               <td>{a.notes && <Muted>{a.notes}</Muted>}</td>
               <td className="actions">
+                <button className="btn-text" onClick={() => setEditing(a)}>Priority</button>
                 <button className="btn-text" disabled={busy} onClick={() => confirm(`Decline ${a.patientName}'s ${serviceLabel(a.type)} request?`) && run(() => staff.setStatus(a, "CANCELLED"), "Declined. The patient has been told gently.")}>Decline</button>
               </td>
             </tr>
@@ -170,9 +203,28 @@ function Group({ type, list }: { type: ServiceType; list: Appointment[] }) {
           Plan {chosen.length} and notify
         </button>
         {dateError && <span className="error" style={{ margin: 0 }}>{dateError}</span>}
+        {!dateError && (kind === "off" || kind === "closed") && <span className="waiting-note">⚠ Not a usual {serviceLabel(type)} day. Open it as an extra day in the calendar, or plan anyway.</span>}
+        {!dateError && over && <span className="waiting-note">⚠ {already} already booked; this goes over the limit of {sd.capacity}.</span>}
+        {!dateError && day > 0 && already > 0 && !over && <span className="waiting-note">{already} already booked that day.</span>}
       </div>
+      {editing && <PriorityEditor a={editing} onClose={() => setEditing(null)} />}
     </Card>
   );
 }
 
 const short = (name: string) => (name.length > 22 ? name.slice(0, 20) + "…" : name);
+
+function PriorityEditor({ a, onClose }: { a: Appointment; onClose: () => void }) {
+  const { staff, run, busy } = useApp();
+  const [source, setSource] = useState<Source>(a.source);
+  const [reason, setReason] = useState(a.priorityReason);
+  return (
+    <Modal title={`Priority: ${a.patientName}`} onClose={onClose}>
+      <PriorityFields source={source} reason={reason} onSource={setSource} onReason={setReason} />
+      <div className="modal-actions">
+        <button className="btn-outline" onClick={onClose}>Cancel</button>
+        <button disabled={busy} onClick={async () => { if (await run(() => staff.setPriority(a, source, reason.trim()), "Priority saved.")) onClose(); }}>Save</button>
+      </div>
+    </Modal>
+  );
+}

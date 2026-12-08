@@ -1,12 +1,14 @@
 import { useState } from "react";
 import { useApp, useCollection } from "../data";
 import { Appointment, Dates, serviceLabel } from "../model";
-import { Card, Empty, Muted, Section, StatusChip } from "../ui";
+import { Card, Empty, Muted, PriorityTag, Section, StatusChip } from "../ui";
+import { MobilityChip, usePeople } from "./Patients";
 import { PublishReport } from "./PublishReport";
 
 export function DayList() {
   const { staff, run, busy } = useApp();
   const { rows: appts, loading } = useCollection("appointments");
+  const { people } = usePeople();
   const [day, setDay] = useState(Dates.today());
   const [reportFor, setReportFor] = useState<Appointment | null>(null);
 
@@ -70,7 +72,12 @@ export function DayList() {
                 <tr key={a.id} className={a.status === "CHECKED_IN" ? "row-hl" : ""}>
                   <td className="nowrap">{Dates.time(a.dateTime)}</td>
                   <td>{a.queueNumber > 0 ? a.queueNumber : ""}</td>
-                  <td><b>{a.patientName}</b>{a.notes && <Muted>{a.notes}</Muted>}</td>
+                  <td>
+                    <b>{a.patientName}</b><PriorityTag a={a} />
+                    {(() => { const p = people.find((x) => x.id && x.id === a.personId); return p && p.mobility !== "WALKING" ? <> <MobilityChip m={p.mobility} /></> : null; })()}
+                    {a.status === "CONFIRMED" && a.patientConfirmedAt > 0 && <> <span className="chip chip-completed">Patient confirmed</span></>}
+                    {a.notes && <Muted>{a.notes}</Muted>}
+                  </td>
                   <td>{serviceLabel(a.type)}</td>
                   <td>{a.doctorName}</td>
                   <td><StatusChip status={a.status} /></td>

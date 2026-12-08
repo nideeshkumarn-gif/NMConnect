@@ -1,49 +1,74 @@
 import { useState } from "react";
 import { useApp, useCollection } from "../data";
 import {
-  CATEGORY_LABEL, Dates, Rules, SERVICE_TYPES, ServiceCategory, ServiceType, UserProfile, serviceLabel,
+  Appointment, CATEGORY_LABEL, Dates, MOBILITY_LABEL, PERSON_CATEGORY_LABEL, Person, RELATION_LABEL, Rules, SERVICE_TYPES,
+  SEX_LABEL, ServiceCategory, ServiceType, Source, serviceLabel,
 } from "../model";
-import { Card, Chips, Empty, Modal, Muted, StatusChip } from "../ui";
+import { Card, Chips, Empty, Modal, Muted, PriorityFields, StatusChip } from "../ui";
+
+/** Patient profiles, plus older accounts that have no profile yet. */
+export function usePeople() {
+  const { rows: people, loading } = useCollection("people");
+  const { rows: users } = useCollection("users");
+  const withProfile = new Set(people.map((p) => p.accountId));
+  const legacy: Person[] = users.filter((u) => !withProfile.has(u.uid)).map((u) => ({
+    id: "", accountId: u.uid, name: u.name, sex: "OTHER", age: 0, mobility: "WALKING", category: "CIVIL",
+    servingName: "", servingRank: "", relation: "SELF", mobile: u.phone, hospitalId: u.hospitalId, createdAt: 0,
+  }));
+  return { people: [...people, ...legacy], loading };
+}
+
+export const personKey = (p: Person) => p.id || "acct:" + p.accountId;
+/** Appointments belonging to a profile (older ones without personId match by account). */
+export const isFor = (a: Appointment, p: Person) => (a.personId ? a.personId === p.id : a.patientId === p.accountId && (!p.id || p.relation === "SELF"));
+
+export function MobilityChip({ m }: { m: Person["mobility"] }) {
+  if (m === "WALKING") return <span className="muted">Walking</span>;
+  return <span className={`chip ${m === "BEDRIDDEN" ? "chip-cancelled" : "chip-requested"}`}>{MOBILITY_LABEL[m]}</span>;
+}
 
 export function Patients() {
-  const { rows: patients, loading } = useCollection("users");
+  const { people, loading } = usePeople();
   const { rows: appts } = useCollection("appointments");
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<string | null>(null);
-  const [scheduleFor, setScheduleFor] = useState<UserProfile | null>(null);
+  const [scheduleFor, setScheduleFor] = useState<Person | null>(null);
 
   const q = query.trim().toLowerCase();
-  const shown = [...patients]
+  const shown = [...people]
     .sort((a, b) => a.name.localeCompare(b.name))
-    .filter((p) => !q || p.name.toLowerCase().includes(q) || p.hospitalId.toLowerCase().includes(q) || p.phone.includes(q) || p.email.toLowerCase().includes(q));
+    .filter((p) => !q || [p.name, p.hospitalId, p.mobile, p.servingName, p.servingRank].some((x) => x.toLowerCase().includes(q)));
 
   return (
     <>
       <h1>Patients</h1>
-      <input className="search" placeholder="Search name, hospital ID, phone or email" value={query} onChange={(e) => setQuery(e.target.value)} autoFocus />
+      <input className="search" placeholder="Search name, hospital ID, mobile, or serving person" value={query} onChange={(e) => setQuery(e.target.value)} autoFocus />
       <Card>
         {loading ? <Empty>Loading…</Empty> : shown.length === 0 ? <Empty>No patients found.</Empty> : (
           <table className="table">
-            <thead><tr><th>Name</th><th>Hospital ID</th><th>Phone</th><th>Email</th><th>Visits</th><th /></tr></thead>
+            <thead><tr><th>Name</th><th>Sex / age</th><th>Mobility</th><th>Category</th><th>Mobile</th><th>Hospital ID</th><th>Visits</th><th /></tr></thead>
             <tbody>
               {shown.map((p) => {
-                const history = appts.filter((a) => a.patientId === p.uid).sort((a, b) => (b.dateTime || Infinity) - (a.dateTime || Infinity));
+                const k = personKey(p);
+                const history = appts.filter((a) => isFor(a, p)).sort((a, b) => (b.dateTime || Infinity) - (a.dateTime || Infinity));
                 return [
-                  <tr key={p.uid}>
-                    <td><b>{p.name}</b></td>
+                  <tr key={k}>
+                    <td><b>{p.name}</b>{p.relation !== "SELF" && <Muted>{RELATION_LABEL[p.relation]} of {p.servingName || "account holder"}</Muted>}</td>
+                    <td className="nowrap">{p.sex !== "OTHER" ? SEX_LABEL[p.sex] : ""}{p.age ? ` · ${p.age}` : ""}</td>
+                    <td><MobilityChip m={p.mobility} /></td>
+                    <td>{PERSON_CATEGORY_LABEL[p.category]}{p.servingRank && <Muted>{p.servingRank} {p.servingName}</Muted>}</td>
+                    <td className="nowrap">{p.mobile}</td>
                     <td>{p.hospitalId}</td>
-                    <td className="nowrap">{p.phone}</td>
-                    <td>{p.email}</td>
                     <td>
-                      <button className="btn-text" onClick={() => setOpen(open === p.uid ? null : p.uid)}>
-                        {history.length} {open === p.uid ? "▴" : "▾"}
+                      <button className="btn-text" onClick={() => setOpen(open === k ? null : k)}>
+                        {history.length} {open === k ? "▴" : "▾"}
                       </button>
                     </td>
-                    <td className="actions"><button onClick={() => setScheduleFor(p)}>Schedule scan / therapy</button></td>
+                    <td className="actions"><button onClick={() => setScheduleFor(p)}>Schedule</button></td>
                   </tr>,
-                  open === p.uid && (
-                    <tr key={p.uid + "h"} className="row-sub">
-                      <td colSpan={6}>
+                  open === k && (
+                    <tr key={k + "h"} className="row-sub">
+                      <td colSpan={8}>
                         {history.length === 0 ? <Muted>No appointments yet.</Muted> : history.map((a) => (
                           <div key={a.id} className="hist">
                             <span className="nowrap">{a.dateTime ? Dates.dateTime(a.dateTime) : "Date not planned yet"}</span>
@@ -65,7 +90,7 @@ export function Patients() {
   );
 }
 
-function Schedule({ patient, onClose }: { patient: UserProfile; onClose: () => void }) {
+function Schedule({ patient, onClose }: { patient: Person; onClose: () => void }) {
   const { staff, run, busy } = useApp();
   const { rows: doctors } = useCollection("doctors");
   const { rows: holidays } = useCollection("holidays");
@@ -75,6 +100,8 @@ function Schedule({ patient, onClose }: { patient: UserProfile; onClose: () => v
   const [slot, setSlot] = useState<[number, number] | null>(null);
   const [doctor, setDoctor] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
+  const [source, setSource] = useState<Source>("OPD");
+  const [reason, setReason] = useState("");
 
   const types = (Object.keys(SERVICE_TYPES) as ServiceType[]).filter((t) => SERVICE_TYPES[t].category === category);
   const dateError = date ? Rules.validateDate(Dates.fromInput(date), holidays) : null;
@@ -99,6 +126,7 @@ function Schedule({ patient, onClose }: { patient: UserProfile; onClose: () => v
           <Chips options={[...doctors].sort((a, b) => a.name.localeCompare(b.name)).map((d) => d.name)} value={doctor} label={(d) => d} onChange={(d) => setDoctor(d === doctor ? null : d)} />
         </div>
       )}
+      <PriorityFields source={source} reason={reason} onSource={setSource} onReason={setReason} />
       <label className="field"><span>Instructions for patient (e.g. admission, isolation, dose)</span>
         <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
       </label>
@@ -109,7 +137,7 @@ function Schedule({ patient, onClose }: { patient: UserProfile; onClose: () => v
           onClick={async () => {
             if (!type || !slot) return;
             const when = Dates.at(Dates.fromInput(date), slot[0], slot[1]);
-            if (await run(() => staff.schedule(patient, type, when, doctor ?? "", notes.trim(), holidays), "Scheduled. The patient has been told.")) onClose();
+            if (await run(() => staff.schedule(patient, type, when, doctor ?? "", notes.trim(), holidays, source, reason.trim()), "Scheduled. The patient has been told.")) onClose();
           }}
         >
           Schedule and notify patient

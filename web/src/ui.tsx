@@ -1,7 +1,7 @@
 import { ReactNode, useEffect } from "react";
 import { useApp } from "./data";
-import type { AppointmentStatus, LocalFile } from "./model";
-import { MAX_FILE_BYTES, STATUS_LABEL } from "./model";
+import type { AppointmentStatus, LocalFile, Source } from "./model";
+import { MAX_FILE_BYTES, SOURCE_LABEL, STATUS_LABEL } from "./model";
 
 export function StatusChip({ status }: { status: AppointmentStatus }) {
   return <span className={`chip chip-${status.toLowerCase()}`}>{STATUS_LABEL[status]}</span>;
@@ -99,5 +99,31 @@ export function OpenFileButton({ fileRef, label = "Open" }: { fileRef: string; l
     >
       {label}
     </button>
+  );
+}
+
+export function PriorityFields({ source, reason, onSource, onReason }: {
+  source: Source; reason: string; onSource: (s: Source) => void; onReason: (r: string) => void;
+}) {
+  return (
+    <>
+      <div className="field"><span>Patient is from</span>
+        <Chips options={["OPD", "WARD", "ICU"] as Source[]} value={source} label={(s) => SOURCE_LABEL[s]} onChange={onSource} />
+      </div>
+      <label className="field"><span>Reason for priority (optional)</span>
+        <input value={reason} onChange={(e) => onReason(e.target.value)} placeholder="e.g. pre-surgery staging, surgery on Monday" />
+      </label>
+    </>
+  );
+}
+
+/** Ward / ICU and priority reason, shown next to a patient's name. */
+export function PriorityTag({ a }: { a: { source: Source; priorityReason: string } }) {
+  if (a.source === "OPD" && !a.priorityReason) return null;
+  return (
+    <span className="prio">
+      {a.source !== "OPD" && <span className={`chip ${a.source === "ICU" ? "chip-cancelled" : "chip-requested"}`}>{SOURCE_LABEL[a.source]}</span>}
+      {a.priorityReason && <span className="prio-reason" title={a.priorityReason}>⚑ {a.priorityReason}</span>}
+    </span>
   );
 }

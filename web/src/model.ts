@@ -71,6 +71,103 @@ export interface Appointment {
   requisitionName: string;
   /** Doctor the patient chose for an OPD visit. */
   doctorId: string;
+  /** The patient profile (people/{id}) this visit is for. patientId stays the account uid. */
+  personId: string;
+  /** Where the patient is coming from; ICU and WARD are planned first. */
+  source: Source;
+  priorityReason: string;
+  /** When the patient confirmed from the 2-day reminder, 0 = not yet. */
+  patientConfirmedAt: number;
+}
+
+export type Source = "OPD" | "WARD" | "ICU";
+export const SOURCE_LABEL: Record<Source, string> = { OPD: "OPD", WARD: "Ward", ICU: "ICU" };
+const SOURCE_RANK: Record<Source, number> = { ICU: 0, WARD: 1, OPD: 2 };
+
+/** ICU, then ward, then OPD; then those with a priority reason; then oldest first. */
+export function byPriority(a: Appointment, b: Appointment) {
+  return SOURCE_RANK[a.source] - SOURCE_RANK[b.source]
+    || Number(!a.priorityReason) - Number(!b.priorityReason)
+    || a.createdAt - b.createdAt;
+}
+export const isUrgent = (a: Appointment) => a.source !== "OPD" || !!a.priorityReason;
+
+// ---------- Patient profiles (one account can hold several, e.g. self and spouse) ----------
+
+export type Sex = "MALE" | "FEMALE" | "OTHER";
+export const SEX_LABEL: Record<Sex, string> = { MALE: "Male", FEMALE: "Female", OTHER: "Other" };
+export type Mobility = "WALKING" | "WHEELCHAIR" | "BEDRIDDEN";
+export const MOBILITY_LABEL: Record<Mobility, string> = { WALKING: "Walking", WHEELCHAIR: "Wheelchair", BEDRIDDEN: "Bed-ridden" };
+export type PersonCategory = "SERVICE" | "VETERAN" | "CIVIL";
+export const PERSON_CATEGORY_LABEL: Record<PersonCategory, string> = { SERVICE: "Service", VETERAN: "Veteran", CIVIL: "Civil" };
+export type Relation = "SELF" | "SPOUSE" | "SON" | "DAUGHTER" | "FATHER" | "MOTHER" | "OTHER";
+export const RELATION_LABEL: Record<Relation, string> = {
+  SELF: "Self", SPOUSE: "Spouse", SON: "Son", DAUGHTER: "Daughter", FATHER: "Father", MOTHER: "Mother", OTHER: "Other",
+};
+
+export interface Person {
+  id: string;
+  /** Account (users/{uid}) that manages this profile. */
+  accountId: string;
+  name: string;
+  sex: Sex;
+  age: number;
+  mobility: Mobility;
+  category: PersonCategory;
+  /** Serving / retired person the patient is entitled through. */
+  servingName: string;
+  servingRank: string;
+  relation: Relation;
+  mobile: string;
+  hospitalId: string;
+  createdAt: number;
+}
+
+// ---------- Scan days (planning calendar) ----------
+
+/** scanDays/{ServiceType}. No document means the default days. */
+export interface ScanDay {
+  type: ServiceType;
+  /** 1 = Monday … 7 = Sunday. */
+  weekdays: number[];
+  /** Extra days opened for load, local midnight ms. */
+  extraDates: number[];
+  closedDates: number[];
+  /** Patients per day, 0 = no limit. */
+  capacity: number;
+}
+
+export function scanDayFor(type: ServiceType, docs: ScanDay[]): ScanDay {
+  return docs.find((d) => d.type === type) ?? {
+    type, weekdays: SERVICE_TYPES[type].category === "PET" ? [1, 3, 5] : [1, 2, 3, 4, 5, 6], extraDates: [], closedDates: [], capacity: 0,
+  };
+}
+export const isoWeekday = (ms: number) => ((new Date(ms).getDay() + 6) % 7) + 1;
+export type DayKind = "regular" | "extra" | "closed" | "off";
+export function dayKind(sd: ScanDay, dayStart: number): DayKind {
+  if (sd.closedDates.some((d) => Dates.sameDay(d, dayStart))) return "closed";
+  if (sd.extraDates.some((d) => Dates.sameDay(d, dayStart))) return "extra";
+  return sd.weekdays.includes(isoWeekday(dayStart)) ? "regular" : "off";
+}
+
+// ---------- Follow-up of scanned patients (staff only) ----------
+
+export interface FollowUp {
+  id: string;
+  appointmentId: string;
+  patientId: string;
+  personId: string;
+  patientName: string;
+  type: ServiceType;
+  histopathStatus: string;
+  investigations: string;
+  presentCondition: string;
+  notes: string;
+  /** Next follow-up date, 0 = none. */
+  nextDate: number;
+  status: "OPEN" | "CLOSED";
+  updatedAt: number;
+  updatedBy: string;
 }
 
 /** PET and gamma scans are requested without a date; staff plan the date later. */
@@ -136,6 +233,14 @@ export interface Report {
   /** "fs://{id}" for a file stored in Firestore, or empty. */
   fileUrl: string;
   readyAt: number;
+  patientName: string;
+  personId: string;
+  type: ServiceType | "";
+  /** When the ink-signed hard copy was handed over, 0 = not yet. */
+  collectedAt: number;
+  /** "Self" or the name of whoever collected it. */
+  collectedBy: string;
+  collectedByMobile: string;
 }
 
 export type DocKind = "THERAPY_DOCUMENT" | "FOLLOW_UP_REPORT" | "PREVIOUS_SCAN" | "PRESCRIPTION" | "OTHER";
@@ -293,9 +398,11 @@ export const Messages = {
       case "CHECKED_IN":
         return ["Welcome, you're checked in", `Your token number is ${a.queueNumber}. Please relax, we'll call you shortly.`];
       case "COMPLETED":
-        return ["Thank you for coming in", `Your ${label} is done. Our doctors are looking at it carefully, and we'll tell you as soon as your report is ready.`];
-      case "REPORT_READY":
-        return ["Your report is ready", `Your ${label} report is ready. Please go over it with your doctor, and reach out if anything is unclear.`];
+        return ["Your scan is done", `Thank you for coming in. Your ${label} was completed successfully. Your report will be uploaded here as soon as it's ready.`];
+      case "REPORT_READY": {
+        const images = SERVICE_TYPES[a.type]?.category === "GAMMA" ? ", with images," : "";
+        return ["Your report is ready", `Your ${label} report is ready to view in the app. Please collect the ink-signed hard copy of the report${images} from the department.`];
+      }
       case "CANCELLED":
         return ["We're sorry, your appointment was cancelled", `Your ${label} on ${Dates.date(a.dateTime)} couldn't go ahead. Your care still matters to us. Whenever you're ready, tap Find a new time and we'll make room for you.`];
       case "NO_SHOW":
@@ -313,6 +420,9 @@ export const Messages = {
   },
   documentReviewed(d: PatientDocument): [string, string] {
     return ["Thank you, we have it", `We've looked at your ${DOC_KIND_LABEL[d.kind].toLowerCase()} (${d.fileName}).`];
+  },
+  followUpRequest(type: ServiceType): [string, string] {
+    return ["A quick follow-up from us", `How are you doing after your ${serviceLabel(type)}? Please send us your histopathology report or any new test results in Send documents, and tell us how you're feeling.`];
   },
   holiday(date: number, name: string): [string, string] {
     return ["A small heads-up", `We're closed on ${Dates.date(date)} (${name}).`];

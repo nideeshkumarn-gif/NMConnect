@@ -1,10 +1,10 @@
 import {
   Appointment, AppointmentStatus, ChangeRequest, Dates, Doctor, LocalFile, MAX_FILE_BYTES, Messages,
-  PatientDocument, Rules, ServiceType, UserProfile, Holiday, serviceLabel, OpenSlot, isScan,
+  PatientDocument, Rules, ServiceType, Holiday, UserProfile, serviceLabel, OpenSlot, isScan, Person, Report, ScanDay, FollowUp, Source,
 } from "./model";
 
 export type Collection =
-  | "users" | "appointments" | "changeRequests" | "reports" | "documents" | "doctors" | "holidays" | "notifications" | "openSlots";
+  | "users" | "appointments" | "changeRequests" | "reports" | "documents" | "doctors" | "holidays" | "notifications" | "openSlots" | "people" | "scanDays" | "followUps";
 
 export type Row = Record<string, unknown> & { id: string };
 
@@ -51,15 +51,20 @@ export class Staff {
     if (msg) await this.notify(a.patientId, msg);
   }
 
-  async schedule(patient: UserProfile, type: ServiceType, dateTime: number, doctorName: string, notes: string, holidays: Holiday[]) {
+  async schedule(person: Person, type: ServiceType, dateTime: number, doctorName: string, notes: string, holidays: Holiday[], source: Source, priorityReason: string) {
     const err = Rules.validateDate(dateTime, holidays);
     if (err) throw new Error(err);
     const appt: Omit<Appointment, "id"> = {
-      patientId: patient.uid, patientName: patient.name, type, dateTime, doctorName,
+      patientId: person.accountId, patientName: person.name, type, dateTime, doctorName,
       status: "CONFIRMED", notes, queueNumber: 0, createdAt: Date.now(), requisitionUrl: "", requisitionName: "", doctorId: "",
+      personId: person.id, source, priorityReason, patientConfirmedAt: 0,
     };
     await this.d.add("appointments", appt);
-    await this.notify(patient.uid, [Messages.scheduledTitle(type), Messages.scheduledBody(type, dateTime)]);
+    await this.notify(person.accountId, [Messages.scheduledTitle(type), Messages.scheduledBody(type, dateTime)]);
+  }
+
+  setPriority(a: Appointment, source: Source, priorityReason: string) {
+    return this.d.update("appointments", a.id, { source, priorityReason });
   }
 
   async resolveRequest(r: ChangeRequest, approve: boolean, staffNote: string) {
@@ -132,6 +137,7 @@ export class Staff {
     const fileUrl = file ? await this.d.saveFile(a.patientId, file) : "";
     await this.d.add("reports", {
       patientId: a.patientId, appointmentId: a.id, title: serviceLabel(a.type), summary, fileUrl, readyAt: Date.now(),
+      patientName: a.patientName, personId: a.personId, type: a.type, collectedAt: 0, collectedBy: "", collectedByMobile: "",
     });
     await this.setStatus(a, "REPORT_READY");
   }
@@ -139,6 +145,28 @@ export class Staff {
   async markReviewed(doc: PatientDocument) {
     await this.d.update("documents", doc.id, { reviewed: true });
     await this.notify(doc.patientId, Messages.documentReviewed(doc));
+  }
+
+  /** Records that the ink-signed hard copy was handed over, with today's date. */
+  markCollected(r: Report, collectedBy: string, collectedByMobile: string) {
+    return this.d.update("reports", r.id, { collectedAt: Date.now(), collectedBy, collectedByMobile });
+  }
+
+  undoCollected(r: Report) {
+    return this.d.update("reports", r.id, { collectedAt: 0, collectedBy: "", collectedByMobile: "" });
+  }
+
+  saveScanDay(sd: ScanDay) {
+    return this.d.set("scanDays", sd.type, { ...sd, weekdays: [...sd.weekdays].sort(), extraDates: [...sd.extraDates].sort(), closedDates: [...sd.closedDates].sort() });
+  }
+
+  saveFollowUp(f: FollowUp, staffName: string) {
+    return this.d.set("followUps", f.id || null, { ...strip(f), updatedAt: Date.now(), updatedBy: staffName });
+  }
+
+  /** Asks the patient, in their app, for histopathology / test results and how they are. */
+  askForFollowUp(a: Appointment) {
+    return this.notify(a.patientId, Messages.followUpRequest(a.type));
   }
 
   saveDoctor(doc: Doctor) {

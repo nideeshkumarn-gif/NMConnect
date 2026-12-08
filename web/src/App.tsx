@@ -8,14 +8,20 @@ import { DayList } from "./pages/DayList";
 import { Documents } from "./pages/Documents";
 import { Manage } from "./pages/Manage";
 import { Patients } from "./pages/Patients";
+import { FollowUps, useFollowUpsDue } from "./pages/FollowUps";
+import { Home } from "./pages/Home";
 import { Planning } from "./pages/Planning";
+import { Reports } from "./pages/Reports";
 import { Requests } from "./pages/Requests";
 import { Icon, ThemePicker } from "./theme";
 
 const PAGES = {
+  home: { label: "Home", Page: Home },
   today: { label: "Day list", Page: DayList },
   planning: { label: "Scan planning", Page: Planning },
   requests: { label: "Requests", Page: Requests },
+  reports: { label: "Reports", Page: Reports },
+  followups: { label: "Follow-ups", Page: FollowUps },
   patients: { label: "Patients", Page: Patients },
   documents: { label: "Documents", Page: Documents },
   manage: { label: "Doctors & holidays", Page: Manage },
@@ -27,7 +33,7 @@ const IDLE_MS = 30 * 60 * 1000;
 
 function pageFromHash(): PageKey {
   const h = location.hash.replace("#", "");
-  return h in PAGES ? (h as PageKey) : "today";
+  return h in PAGES ? (h as PageKey) : "home";
 }
 
 export function App({ driver }: { driver: Driver }) {
@@ -178,10 +184,12 @@ function Nav({ page }: { page: PageKey }) {
   const { rows: reqs } = useCollection("changeRequests");
   const { rows: docs } = useCollection("documents");
   const { rows: slots } = useCollection("openSlots");
+  const { due } = useFollowUpsDue();
   const badges: Partial<Record<PageKey, number>> = {
     planning: appts.filter((a) => isUnplanned(a) && isScan(a.type)).length + slots.filter((x) => x.status === "CLAIMED").length,
     requests: appts.filter((a) => a.status === "REQUESTED" && a.dateTime > 0).length + reqs.filter((r) => r.status === "PENDING").length,
     documents: docs.filter((d) => !d.reviewed).length,
+    followups: due.length,
   };
   return (
     <nav>
