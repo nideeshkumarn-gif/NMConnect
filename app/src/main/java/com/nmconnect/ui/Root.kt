@@ -30,9 +30,6 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -67,10 +64,35 @@ import com.nmconnect.ui.staff.StaffApp
 @Composable
 fun NMConnectRoot(vm: AppViewModel = viewModel()) {
     val user by vm.user.collectAsStateWithLifecycle()
-    when (user?.role) {
-        null -> AuthScreen(vm)
-        Role.PATIENT -> PatientApp(vm)
-        Role.STAFF -> StaffApp(vm)
+    val role = user?.role
+    when {
+        role == null -> AuthScreen(vm)
+        role != appAudience -> WrongAppScreen(vm, role)
+        role == Role.PATIENT -> PatientApp(vm)
+        else -> StaffApp(vm)
+    }
+}
+
+/** Which kind of user this build is for: the patient app or the staff app (see productFlavors). */
+val appAudience: Role = if (com.nmconnect.BuildConfig.AUDIENCE == "STAFF") Role.STAFF else Role.PATIENT
+
+@Composable
+private fun WrongAppScreen(vm: AppViewModel, role: Role) {
+    Column(
+        Modifier.fillMaxSize().padding(32.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            if (role == Role.STAFF) "This app is for patients" else "This app is for department staff",
+            style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center,
+        )
+        Text(
+            if (role == Role.STAFF) "Please use the NMConnect Staff app on a department phone."
+            else "Please download the NMConnect patient app by scanning the QR code at the department.",
+            textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Button(onClick = { vm.signOut() }) { Text("Sign out") }
     }
 }
 
@@ -144,9 +166,9 @@ fun AppFrame(
 @Composable
 private fun AuthScreen(vm: AppViewModel) {
     var registering by rememberSaveable { mutableStateOf(false) }
-    var loginAs by rememberSaveable { mutableStateOf(Role.PATIENT) }
+    val loginAs = appAudience
     var name by rememberSaveable { mutableStateOf("") }
-    var email by rememberSaveable { mutableStateOf("") }
+    var email by rememberSaveable { mutableStateOf(if (vm.repo.isDemo) (if (appAudience == Role.PATIENT) "patient@demo" else "staff@demo") else "") }
     var password by rememberSaveable { mutableStateOf("") }
     var phone by rememberSaveable { mutableStateOf("") }
     var hospitalId by rememberSaveable { mutableStateOf("") }
@@ -163,10 +185,11 @@ private fun AuthScreen(vm: AppViewModel) {
         androidx.compose.foundation.Image(
             androidx.compose.ui.res.painterResource(com.nmconnect.R.drawable.illus_care), null, Modifier.size(132.dp),
         )
-        Text(if (registering) "Let's get you started" else "Welcome, we're glad you're here",
+        Text(if (registering) "Let's get you started" else if (appAudience == Role.STAFF) "NMConnect Staff" else "Welcome, we're glad you're here",
             style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
         Text(
             if (registering) "It only takes a minute. Your details stay with our care team."
+            else if (appAudience == Role.STAFF) "Department of Nuclear Medicine"
             else "Your Nuclear Medicine care team, right in your pocket. Appointments, reports and answers, all in one gentle place.",
             style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
         )
@@ -175,23 +198,12 @@ private fun AuthScreen(vm: AppViewModel) {
         if (vm.repo.isDemo) {
             InfoCard(highlight = true) {
                 Text("Just trying it out?", fontWeight = FontWeight.SemiBold)
-                Muted("Sample data only, kept on this phone. Sign in as patient@demo or staff@demo with any password. Do not enter real patient details.")
+                Muted("Sample data only, kept on this phone. Sign in as ${if (appAudience == Role.PATIENT) "patient@demo" else "staff@demo"} with any password. Do not enter real patient details.")
             }
         }
 
         if (!registering) {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                Role.entries.forEachIndexed { i, r ->
-                    SegmentedButton(
-                        selected = loginAs == r,
-                        onClick = {
-                            loginAs = r
-                            if (vm.repo.isDemo) email = if (r == Role.PATIENT) "patient@demo" else "staff@demo"
-                        },
-                        shape = SegmentedButtonDefaults.itemShape(i, Role.entries.size),
-                    ) { Text(if (r == Role.PATIENT) "I'm a patient" else "Doctor / Staff") }
-                }
-            }
+            if (loginAs == Role.STAFF) Text("Staff sign in", style = MaterialTheme.typography.titleMedium)
         } else {
             OutlinedTextField(name, { name = it }, label = { Text("Your name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(phone, { phone = it }, label = { Text("Mobile number") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
