@@ -8,6 +8,7 @@ import com.nmconnect.data.Repository
 class NMConnectApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        com.nmconnect.ui.common.ThemeSettings.init(this)
         repository = if (BuildConfig.USE_FIREBASE) FirebaseRepository() else DemoRepository()
     }
 

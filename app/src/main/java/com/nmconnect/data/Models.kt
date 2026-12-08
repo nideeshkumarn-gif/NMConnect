@@ -61,7 +61,16 @@ data class Appointment(
     /** Token number in the day's queue, set at check-in. */
     val queueNumber: Int = 0,
     val createdAt: Long = 0L,
+    /** Requisition form sent with a scan request ("fs://id"), and its file name. */
+    val requisitionUrl: String = "",
+    val requisitionName: String = "",
+    /** Doctor chosen by the patient for an OPD visit. */
+    val doctorId: String = "",
 ) {
+    /** Scan requests wait (dateTime = 0) until the department plans a date. */
+    val isPlanned: Boolean get() = dateTime > 0L
+    val isScan: Boolean get() = type.category == ServiceCategory.PET || type.category == ServiceCategory.GAMMA
+
     val isActive: Boolean
         get() = status == AppointmentStatus.REQUESTED ||
             status == AppointmentStatus.CONFIRMED ||
@@ -148,6 +157,22 @@ data class AppNotification(
     val body: String = "",
     val createdAt: Long = 0L,
     val read: Boolean = false,
+)
+
+enum class SlotStatus { OPEN, CLAIMED, FILLED, WITHDRAWN }
+
+/** A planned scan time freed by a cancellation, offered to patients waiting for the same scan. */
+data class OpenSlot(
+    val id: String = "",
+    val type: ServiceType = ServiceType.BONE_SCAN,
+    val dateTime: Long = 0L,
+    val doctorName: String = "",
+    val sourceAppointmentId: String = "",
+    val status: SlotStatus = SlotStatus.OPEN,
+    val claimedBy: String = "",
+    val claimedByName: String = "",
+    val claimedAppointmentId: String = "",
+    val createdAt: Long = 0L,
 )
 
 /** A file's contents in memory, e.g. a report PDF or a photo of a document. */

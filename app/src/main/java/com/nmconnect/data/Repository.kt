@@ -39,7 +39,13 @@ interface Repository {
     fun patients(): Flow<List<UserProfile>>
 
     // Patient actions
-    suspend fun requestAppointment(user: UserProfile, type: ServiceType, dateTime: Long, notes: String): Result<Unit>
+    /** OPD visit with a chosen doctor, date and time. */
+    suspend fun requestAppointment(user: UserProfile, type: ServiceType, dateTime: Long, notes: String, doctor: Doctor? = null): Result<Unit>
+    /** Scan request with the requisition form; the department plans the date later. */
+    suspend fun requestScan(user: UserProfile, type: ServiceType, requisition: LocalFile, notes: String): Result<Unit>
+    fun openSlots(): Flow<List<OpenSlot>>
+    /** Patient asks for a freed slot for their waiting request. */
+    suspend fun claimSlot(user: UserProfile, slot: OpenSlot, waiting: Appointment): Result<Unit>
     suspend fun submitChangeRequest(user: UserProfile, appointment: Appointment, kind: RequestKind, preferredDate: Long, reason: String): Result<Unit>
     suspend fun uploadDocument(user: UserProfile, kind: DocKind, file: LocalFile, note: String): Result<Unit>
     suspend fun markNotificationRead(id: String)
@@ -53,6 +59,12 @@ interface Repository {
     suspend fun fetchFile(ref: String): Result<LocalFile>
     suspend fun markDocumentReviewed(document: PatientDocument): Result<Unit>
     suspend fun saveDoctor(doctor: Doctor): Result<Unit>
+    suspend fun deleteDoctor(id: String): Result<Unit>
+    /** Give waiting requests a date (several similar scans can be planned together). */
+    suspend fun planAppointments(appointments: List<Appointment>, dateTime: Long, doctorName: String): Result<Unit>
+    /** Confirm a claimed slot for the patient who asked for it, or release it back to OPEN. */
+    suspend fun resolveSlot(slot: OpenSlot, confirm: Boolean): Result<Unit>
+    suspend fun withdrawSlot(slot: OpenSlot): Result<Unit>
     suspend fun addHoliday(date: Long, name: String): Result<Unit>
     suspend fun removeHoliday(id: String): Result<Unit>
 }

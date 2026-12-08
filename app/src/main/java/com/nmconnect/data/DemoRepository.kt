@@ -42,7 +42,12 @@ class DemoRepository : Repository {
             Appointment("a4", "p2", demoPatient2.name, ServiceType.THYROID_SCAN, at(0, 10, 30), "Dr. S. Iyer", AppointmentStatus.CONFIRMED, "", 0, now()),
             Appointment("a5", "p2", demoPatient2.name, ServiceType.OPD_CONSULT, at(2, 11, 30), "", AppointmentStatus.REQUESTED, "Follow-up after Lu-177 cycle 2", 0, now()),
             Appointment("a6", "p1", demoPatient.name, ServiceType.RENAL_DTPA, at(1, 11, 30), "", AppointmentStatus.CANCELLED, "Gamma camera under maintenance", 0, now()),
+            Appointment("a7", "p1", demoPatient.name, ServiceType.THYROID_SCAN, 0L, "", AppointmentStatus.REQUESTED, "", 0, now() - 2 * 86_400_000L, "", "Requisition.jpg"),
+            Appointment("a8", "p2", demoPatient2.name, ServiceType.BONE_SCAN, 0L, "", AppointmentStatus.REQUESTED, "", 0, now() - 86_400_000L, "", "Requisition.pdf"),
         )
+    )
+    private val slots = MutableStateFlow(
+        listOf(OpenSlot("os1", ServiceType.THYROID_SCAN, at(2, 10, 30), "Dr. S. Iyer", "x", SlotStatus.OPEN, "", "", "", now()))
     )
     private val requests = MutableStateFlow(
         listOf(
@@ -141,10 +146,35 @@ class DemoRepository : Repository {
     override fun patients(): Flow<List<UserProfile>> = users.map { l -> l.filter { it.role == Role.PATIENT } }
 
     // ---------- Patient actions ----------
-    override suspend fun requestAppointment(user: UserProfile, type: ServiceType, dateTime: Long, notes: String): Result<Unit> {
+    override suspend fun requestAppointment(user: UserProfile, type: ServiceType, dateTime: Long, notes: String, doctor: Doctor?): Result<Unit> {
         Rules.validateDate(dateTime, holidays.value)?.let { return Result.failure(IllegalArgumentException(it)) }
-        appointments.update { it + Appointment(id(), user.uid, user.name, type, dateTime, "", AppointmentStatus.REQUESTED, notes, 0, now()) }
+        appointments.update {
+            it + Appointment(id(), user.uid, user.name, type, dateTime, doctor?.name.orEmpty(), AppointmentStatus.REQUESTED, notes, 0, now(),
+                doctorId = doctor?.id.orEmpty())
+        }
         return Result.success(Unit)
+    }
+
+    override suspend fun requestScan(user: UserProfile, type: ServiceType, requisition: LocalFile, notes: String): Result<Unit> {
+        appointments.update {
+            it + Appointment(id(), user.uid, user.name, type, 0L, "", AppointmentStatus.REQUESTED, notes, 0, now(),
+                requisitionUrl = keep(requisition), requisitionName = requisition.name)
+        }
+        return Result.success(Unit)
+    }
+
+    override fun openSlots(): Flow<List<OpenSlot>> = slots.map { l -> l.sortedBy { it.dateTime } }
+
+    override suspend fun claimSlot(user: UserProfile, slot: OpenSlot, waiting: Appointment): Result<Unit> {
+        if (slots.value.firstOrNull { it.id == slot.id }?.status != SlotStatus.OPEN) {
+            return Result.failure(IllegalStateException("Sorry, someone was just a little quicker. We'll keep looking for a time for you."))
+        }
+        slots.update { l -> l.map { if (it.id == slot.id) it.copy(status = SlotStatus.CLAIMED, claimedBy = user.uid, claimedByName = user.name, claimedAppointmentId = waiting.id) else it } }
+        return Result.success(Unit)
+    }
+
+    private fun openSlotFor(a: Appointment) {
+        if (Rules.freesSlot(a)) slots.update { it + OpenSlot(id(), a.type, a.dateTime, a.doctorName, a.id, SlotStatus.OPEN, "", "", "", now()) }
     }
 
     override suspend fun submitChangeRequest(user: UserProfile, appointment: Appointment, kind: RequestKind, preferredDate: Long, reason: String): Result<Unit> {
@@ -181,6 +211,7 @@ class DemoRepository : Repository {
     }
 
     override suspend fun updateAppointmentStatus(appointment: Appointment, status: AppointmentStatus, queueNumber: Int): Result<Unit> {
+        if (status == AppointmentStatus.CANCELLED) openSlotFor(appointment)
         appointments.update { l -> l.map { if (it.id == appointment.id) it.copy(status = status, queueNumber = queueNumber) else it } }
         Messages.statusMessage(appointment.copy(queueNumber = queueNumber), status)?.let { (t, b) -> notify(appointment.patientId, t, b) }
         return Result.success(Unit)
@@ -189,6 +220,7 @@ class DemoRepository : Repository {
     override suspend fun resolveChangeRequest(request: ChangeRequest, approve: Boolean, staffNote: String): Result<Unit> {
         requests.update { l -> l.map { if (it.id == request.id) it.copy(status = if (approve) RequestStatus.APPROVED else RequestStatus.DECLINED, staffNote = staffNote) else it } }
         if (approve) {
+            appointments.value.firstOrNull { it.id == request.appointmentId }?.let { openSlotFor(it) }
             appointments.update { l ->
                 l.map { a ->
                     if (a.id != request.appointmentId) a
@@ -217,6 +249,38 @@ class DemoRepository : Repository {
         return Result.success(Unit)
     }
 
+    override suspend fun deleteDoctor(id: String): Result<Unit> {
+        doctors.update { l -> l.filterNot { it.id == id } }
+        return Result.success(Unit)
+    }
+
+    override suspend fun planAppointments(appointments: List<Appointment>, dateTime: Long, doctorName: String): Result<Unit> {
+        Rules.validateDate(dateTime, holidays.value)?.let { return Result.failure(IllegalArgumentException(it)) }
+        val ids = appointments.map { it.id }.toSet()
+        this.appointments.update { l ->
+            l.map { if (it.id in ids) it.copy(dateTime = dateTime, doctorName = doctorName, status = AppointmentStatus.CONFIRMED) else it }
+        }
+        appointments.forEach { notify(it.patientId, Messages.scheduledTitle(it.type), Messages.scheduledBody(it.type, dateTime)) }
+        return Result.success(Unit)
+    }
+
+    override suspend fun resolveSlot(slot: OpenSlot, confirm: Boolean): Result<Unit> {
+        if (confirm) {
+            val waiting = appointments.value.firstOrNull { it.id == slot.claimedAppointmentId }
+                ?: return Result.failure(IllegalStateException("The patient's request was not found"))
+            planAppointments(listOf(waiting), slot.dateTime, slot.doctorName).onFailure { return Result.failure(it) }
+            slots.update { l -> l.map { if (it.id == slot.id) it.copy(status = SlotStatus.FILLED) else it } }
+        } else {
+            slots.update { l -> l.map { if (it.id == slot.id) it.copy(status = SlotStatus.OPEN, claimedBy = "", claimedByName = "", claimedAppointmentId = "") else it } }
+        }
+        return Result.success(Unit)
+    }
+
+    override suspend fun withdrawSlot(slot: OpenSlot): Result<Unit> {
+        slots.update { l -> l.map { if (it.id == slot.id) it.copy(status = SlotStatus.WITHDRAWN) else it } }
+        return Result.success(Unit)
+    }
+
     override suspend fun addHoliday(date: Long, name: String): Result<Unit> {
         holidays.update { it + Holiday(id(), Dates.startOfDay(date), name) }
         notify("", "A small heads-up", "We're closed on ${Dates.date(date)} ($name).")
@@ -240,8 +304,14 @@ object Rules {
         return null
     }
 
+    /** A planned future scan whose time becomes free can be offered to someone else. */
+    fun freesSlot(a: Appointment): Boolean =
+        a.isScan && a.isPlanned && a.dateTime > System.currentTimeMillis() &&
+            (a.status == AppointmentStatus.CONFIRMED || a.status == AppointmentStatus.REQUESTED)
+
     fun applyApprovedRequest(a: Appointment, r: ChangeRequest): Appointment = when (r.kind) {
-        RequestKind.RESCHEDULE -> {
+        // Scans go back to the planning queue; the department picks the new date.
+        RequestKind.RESCHEDULE -> if (a.isScan) a.copy(dateTime = 0L, status = AppointmentStatus.REQUESTED, queueNumber = 0) else {
             val oldTime = Dates.toLocalDateTime(a.dateTime).toLocalTime()
             val newTime = if (r.preferredDate > 0) Dates.millis(Dates.toLocalDate(r.preferredDate), oldTime) else a.dateTime
             a.copy(dateTime = newTime, status = AppointmentStatus.CONFIRMED)
@@ -258,7 +328,7 @@ object Messages {
         "${type.label} on ${Dates.dateTime(dateTime)}. We've added a few simple steps to help you prepare. We'll be ready for you."
 
     fun statusMessage(a: Appointment, status: AppointmentStatus): Pair<String, String>? = when (status) {
-        AppointmentStatus.CONFIRMED -> "You're all set" to
+        AppointmentStatus.CONFIRMED -> if (!a.isPlanned) null else "You're all set" to
             "Your ${a.type.label} on ${Dates.dateTime(a.dateTime)} is confirmed. If anything changes, just let us know in the app."
         AppointmentStatus.CHECKED_IN -> "Welcome, you're checked in" to
             "Your token number is ${a.queueNumber}. Please relax, we'll call you shortly."
@@ -267,7 +337,7 @@ object Messages {
         AppointmentStatus.REPORT_READY -> "Your report is ready" to
             "Your ${a.type.label} report is ready. Please go over it with your doctor, and reach out if anything is unclear."
         AppointmentStatus.CANCELLED -> "We're sorry, your appointment was cancelled" to
-            "Your ${a.type.label} on ${Dates.date(a.dateTime)} couldn't go ahead. Your care still matters to us. Whenever you're ready, tap Find a new time and we'll make room for you."
+            "Your ${a.type.label}${if (a.isPlanned) " on " + Dates.date(a.dateTime) else " request"} couldn't go ahead. Your care still matters to us. Whenever you're ready, tap Find a new time and we'll make room for you."
         AppointmentStatus.NO_SHOW -> "We missed you today" to
             "We hope you're okay. Whenever you're ready, you can pick a new time in the app."
         else -> null

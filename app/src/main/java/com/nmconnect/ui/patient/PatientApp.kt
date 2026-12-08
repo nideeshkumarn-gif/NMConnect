@@ -69,6 +69,7 @@ import com.nmconnect.data.RequestKind
 import com.nmconnect.data.RequestStatus
 import com.nmconnect.data.ServiceCategory
 import com.nmconnect.data.ServiceType
+import com.nmconnect.data.SlotStatus
 import com.nmconnect.ui.AppFrame
 import com.nmconnect.ui.AppViewModel
 import com.nmconnect.ui.NotificationsScreen
@@ -97,7 +98,7 @@ private val titles = mapOf(
     "home" to "NMConnect", "appointments" to "Your visits", "reports" to "Your reports", "more" to "More for you",
     "book" to "Book a visit", "change" to "Change your visit", "therapy" to "Your therapy",
     "documents" to "Send us documents", "doctors" to "Our doctors", "prep" to "Getting ready",
-    "safety" to "Staying safe after", "contact" to "Reach us", "notifications" to "Messages for you",
+    "safety" to "Staying safe after", "contact" to "Reach us", "notifications" to "Messages for you", "appearance" to "Appearance",
 )
 
 @Composable
@@ -119,6 +120,7 @@ fun PatientApp(vm: AppViewModel) {
             composable("safety") { SafetyScreen(padding) }
             composable("contact") { ContactScreen(padding) }
             composable("notifications") { NotificationsScreen(vm, padding) }
+            composable("appearance") { com.nmconnect.ui.AppearanceScreen(padding) }
         }
     }
 }
@@ -173,13 +175,22 @@ private fun HomeScreen(vm: AppViewModel, nav: NavHostController, padding: Paddin
     Screen(padding) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
-                Image(painterResource(R.drawable.illus_care), null, Modifier.size(84.dp))
+                com.nmconnect.ui.common.CareIllustration(Modifier.size(84.dp))
                 Spacer(Modifier.width(16.dp))
                 Column {
                     Text("${greeting()},", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(firstName, style = MaterialTheme.typography.headlineMedium)
                     Muted("We're glad you're here.")
                 }
+            }
+        }
+
+        item { SlotOffers(vm) }
+        val waitingScans = appts.filter { it.isScan && !it.isPlanned && it.status == AppointmentStatus.REQUESTED }
+        if (waitingScans.isNotEmpty()) item {
+            InfoCard(onClick = { nav.navigate("appointments") }) {
+                Text("We're planning your ${waitingScans.joinToString { it.type.label }}", fontWeight = FontWeight.SemiBold)
+                Muted("We have your request and form. We'll let you know the date here as soon as it's planned.")
             }
         }
 
@@ -299,22 +310,62 @@ private fun HelpTile(label: String, icon: androidx.compose.ui.graphics.vector.Im
 
 // ---------------- Appointments ----------------
 
+private fun whenText(a: Appointment): String = if (a.isPlanned) Dates.dateTime(a.dateTime) else "Date to be planned"
+
 @Composable
-private fun AppointmentCard(a: Appointment, nav: NavHostController, pendingRequest: Boolean) {
+private fun AppointmentCard(a: Appointment, nav: NavHostController, pendingRequest: Boolean, vm: AppViewModel? = null) {
+    val context = LocalContext.current
     InfoCard {
         Text(a.type.label, style = MaterialTheme.typography.titleMedium)
-        Text(Dates.dateTime(a.dateTime))
+        Text(whenText(a))
         if (a.doctorName.isNotBlank()) Muted("With ${a.doctorName}")
         if (a.notes.isNotBlank()) Muted(a.notes)
+        if (a.isScan && !a.isPlanned && a.status == AppointmentStatus.REQUESTED) {
+            Muted("We have your request. We'll plan the best date and let you know here. For some scans we wait until a few patients need the same test, so the medicine can be prepared for everyone together.")
+        }
         StatusChip(a.status, forPatient = true)
+        if (vm != null && a.requisitionUrl.isNotBlank()) {
+            TextButton(onClick = { vm.openFile(context, a.requisitionUrl) }) { Text("View requisition form") }
+        }
         if (a.isActive) Row {
             TextButton(onClick = { nav.navigate("prep/${a.type.name}") }) { Text("How to prepare") }
             if (pendingRequest) TextButton(onClick = {}, enabled = false) { Text("We're looking at your request") }
-            else TextButton(onClick = { nav.navigate("change/${a.id}") }) { Text("Need to change it?") }
+            else TextButton(onClick = { nav.navigate("change/${a.id}") }) { Text(if (a.isPlanned) "Need to change it?" else "Cancel request") }
         }
         if (a.status == AppointmentStatus.CANCELLED || a.status == AppointmentStatus.NO_SHOW) {
             Muted("We'd be glad to see you at another time.")
             TextButton(onClick = { nav.navigate(if (a.type.category == ServiceCategory.THERAPY) "contact" else "book/${a.type.name}") }) { Text("Find a new time") }
+        }
+    }
+}
+
+/** Freed scan times offered to a patient who is waiting for the same scan. */
+@Composable
+private fun SlotOffers(vm: AppViewModel) {
+    val user by vm.user.collectAsStateWithLifecycle()
+    val appts by vm.appointments.collectAsStateWithLifecycle()
+    val slots by vm.openSlots.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    val now = System.currentTimeMillis()
+    val waiting = appts.filter { it.isScan && !it.isPlanned && it.status == AppointmentStatus.REQUESTED }
+    val mine = slots.filter { it.status == SlotStatus.CLAIMED && it.claimedBy == user?.uid }
+    val offers = slots.filter { s -> s.status == SlotStatus.OPEN && s.dateTime > now && waiting.any { it.type == s.type } }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        mine.forEach { s ->
+            InfoCard {
+                Text("We're confirming your time", fontWeight = FontWeight.SemiBold)
+                Text("${s.type.label} · ${Dates.dateTime(s.dateTime)}")
+                Muted("You asked for this time. We'll confirm it very soon.")
+            }
+        }
+        offers.forEach { s ->
+            val w = waiting.first { it.type == s.type }
+            InfoCard(highlight = true) {
+                Text("A time just opened up for you", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("${s.type.label} · ${Dates.dateTime(s.dateTime)}")
+                Muted("Someone couldn't make it, so this time is free. Would you like it? If not, no problem, we'll still plan a date for you.")
+                Button(onClick = { vm.claimSlot(s, w) }, enabled = !busy) { Text("Yes, I'd like this time") }
+            }
         }
     }
 }
@@ -327,9 +378,10 @@ private fun AppointmentsScreen(vm: AppViewModel, nav: NavHostController, padding
     val (active, past) = appts.partition { it.isActive }
     Screen(padding) {
         item { Button(onClick = { nav.navigate("book/NONE") }, modifier = Modifier.fillMaxWidth()) { Text("Book a visit") } }
+        item { SlotOffers(vm) }
         item { SectionTitle("Upcoming") }
         emptyState(active.isEmpty(), "Nothing coming up. Whenever you need us, we're here.")
-        items(active, key = { it.id }) { AppointmentCard(it, nav, it.id in pendingIds) }
+        items(active, key = { it.id }) { AppointmentCard(it, nav, it.id in pendingIds, vm) }
         if (requests.isNotEmpty()) {
             item { SectionTitle("Your requests") }
             items(requests, key = { it.id }) { r ->
@@ -344,7 +396,7 @@ private fun AppointmentsScreen(vm: AppViewModel, nav: NavHostController, padding
         }
         if (past.isNotEmpty()) {
             item { SectionTitle("Past") }
-            items(past.reversed(), key = { it.id }) { AppointmentCard(it, nav, false) }
+            items(past.reversed(), key = { it.id }) { AppointmentCard(it, nav, false, vm) }
         }
     }
 }
@@ -354,52 +406,111 @@ private fun BookScreen(vm: AppViewModel, nav: NavHostController, padding: Paddin
     val initial = ServiceType.entries.firstOrNull { it.name == typeArg && it.category != ServiceCategory.THERAPY }
     var category by rememberSaveable { mutableStateOf(initial?.category ?: ServiceCategory.PET) }
     var type by rememberSaveable { mutableStateOf(initial) }
-    var date by remember { mutableStateOf<LocalDate?>(null) }
-    var slot by remember { mutableStateOf<LocalTime?>(null) }
     var notes by rememberSaveable { mutableStateOf("") }
-    val doctors by vm.doctors.collectAsStateWithLifecycle()
-    val busy by vm.busy.collectAsStateWithLifecycle()
     val bookable = listOf(ServiceCategory.PET, ServiceCategory.GAMMA, ServiceCategory.OPD)
 
     Screen(padding) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Tell us what suits you", style = MaterialTheme.typography.headlineSmall)
-                Muted("Pick a service and a day that works for you. We'll confirm the exact time and let you know. (Therapy is planned with you by your doctor after a consultation.)")
+                Text("How can we help?", style = MaterialTheme.typography.headlineSmall)
+                Muted("Therapy is planned with you by your doctor after a consultation.")
             }
         }
-        item { SectionTitle("Service") }
-        item { ChoiceChips(bookable, category, { it.label }) { category = it; type = null } }
-        item { ChoiceChips(ServiceType.entries.filter { it.category == category }, type, { it.label }) { type = it } }
-        item { SectionTitle("When would you like to come?") }
-        item { DateField("Pick a date", date, { date = it }) }
-        item { ChoiceChips(Dates.slots, slot, { Dates.slotLabel(it) }) { slot = it } }
-        val d = date
-        if (d != null) item {
-            val available = doctors.filter { d.dayOfWeek.value in it.opdDays }
-            Muted(
-                if (available.isEmpty()) "No OPD doctors listed for ${d.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }}."
-                else "Doctors in OPD that day: " + available.joinToString { it.name }
-            )
+        item { ChoiceChips(bookable, category, { it.label }) { category = it; type = if (it == ServiceCategory.OPD) ServiceType.OPD_CONSULT else null } }
+        if (category == ServiceCategory.OPD) {
+            item { OpdBooking(vm, nav) }
+        } else {
+            item { ChoiceChips(ServiceType.entries.filter { it.category == category }, type, { it.label }) { type = it } }
+            item { ScanRequest(vm, nav, type) }
         }
-        item {
-            OutlinedTextField(notes, { notes = it }, label = { Text("Anything we should know? (optional)") },
-                modifier = Modifier.fillMaxWidth(), minLines = 2)
-        }
-        item {
-            val t = type
-            val s = slot
-            Button(
-                enabled = !busy && t != null && d != null && s != null,
-                onClick = { if (t != null && d != null && s != null) vm.requestAppointment(t, Dates.millis(d, s), notes.trim()) { nav.popBackStack() } },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Send my request") }
-        }
-        type?.let { t ->
+        type?.takeIf { it != ServiceType.OPD_CONSULT }?.let { t ->
             item { SectionTitle("What to expect") }
             item { Text(PrepGuide.whatToExpect(t), style = MaterialTheme.typography.bodyMedium) }
             item { SectionTitle("How to prepare") }
             item { Bullets(PrepGuide.forType(t)) }
+        }
+    }
+}
+
+@Composable
+private fun ScanRequest(vm: AppViewModel, nav: NavHostController, type: ServiceType?) {
+    val context = LocalContext.current
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    var form by remember { mutableStateOf<android.net.Uri?>(null) }
+    var notes by rememberSaveable { mutableStateOf("") }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { if (it != null) form = it }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        InfoCard {
+            Text("How scan booking works", fontWeight = FontWeight.SemiBold)
+            Bullets(
+                listOf(
+                    "Send us a photo or PDF of your doctor's requisition form.",
+                    "We plan the date for you. For some scans we wait until a few patients need the same test, so the medicine can be prepared for everyone together.",
+                    "We'll tell you the date and time here in the app, with simple steps to prepare.",
+                    "If a time opens up earlier because someone cancels, we'll offer it to you.",
+                )
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { picker.launch("image/*") }, enabled = !busy) { Text("Photo of form") }
+            OutlinedButton(onClick = { picker.launch("application/pdf") }, enabled = !busy) { Text("PDF") }
+        }
+        form?.let { Muted("Attached: ${displayName(context, it)} ✓") }
+        OutlinedTextField(notes, { notes = it }, label = { Text("Anything we should know? (optional)") },
+            modifier = Modifier.fillMaxWidth(), minLines = 2)
+        Button(
+            enabled = !busy && type != null && form != null,
+            onClick = {
+                val t = type; val f = form
+                if (t != null && f != null) vm.requestScan(context, t, f, notes.trim()) { nav.popBackStack() }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Send my request") }
+        if (type == null) Muted("Choose the scan your doctor asked for.")
+        else if (form == null) Muted("Please attach the requisition form to continue.")
+    }
+}
+
+@Composable
+private fun OpdBooking(vm: AppViewModel, nav: NavHostController) {
+    val doctors by vm.doctors.collectAsStateWithLifecycle()
+    val holidays by vm.holidays.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    var doctorId by rememberSaveable { mutableStateOf<String?>(null) }
+    var date by remember { mutableStateOf<LocalDate?>(null) }
+    var slot by remember { mutableStateOf<LocalTime?>(null) }
+    var notes by rememberSaveable { mutableStateOf("") }
+    val doctor = doctors.firstOrNull { it.id == doctorId }
+    val holidayDates = holidays.map { Dates.toLocalDate(it.date) }.toSet()
+    val dayNames = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionTitle("Which doctor would you like to see?")
+        if (doctors.isEmpty()) Muted("Our doctor list is being updated. Please call us to book.")
+        doctors.forEach { d ->
+            val selected = d.id == doctorId
+            InfoCard(highlight = selected, onClick = { doctorId = d.id; date = null }) {
+                Text(d.name, style = MaterialTheme.typography.titleMedium)
+                if (d.designation.isNotBlank()) Muted(d.designation)
+                Muted("OPD: ${d.opdDays.sorted().joinToString { dayNames[it - 1] }} · ${d.hours}")
+                if (!d.availableToday && d.note.isNotBlank()) Muted(d.note)
+            }
+        }
+        if (doctor != null) {
+            SectionTitle("When would you like to come?")
+            DateField("Pick a date", date, { date = it }, selectable = { day ->
+                !day.isBefore(Dates.today()) && day.dayOfWeek.value in doctor.opdDays && day !in holidayDates
+            })
+            Muted("Only ${doctor.name}'s OPD days can be chosen.")
+            ChoiceChips(Dates.slots, slot, { Dates.slotLabel(it) }) { slot = it }
+            OutlinedTextField(notes, { notes = it }, label = { Text("Anything we should know? (optional)") },
+                modifier = Modifier.fillMaxWidth(), minLines = 2)
+            val d = date; val s = slot
+            Button(
+                enabled = !busy && d != null && s != null,
+                onClick = { if (d != null && s != null) vm.requestOpd(Dates.millis(d, s), doctor, notes.trim()) { nav.popBackStack() } },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Send my request") }
         }
     }
 }
@@ -418,23 +529,26 @@ private fun ChangeScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
         item {
             InfoCard {
                 Text(a.type.label, style = MaterialTheme.typography.titleMedium)
-                Text(Dates.dateTime(a.dateTime))
+                Text(whenText(a))
             }
         }
         item { Muted("Life happens, and that's okay. Let us know what works for you.") }
         item { SectionTitle("What would you like to do?") }
-        item { ChoiceChips(RequestKind.entries, kind, { it.label }) { kind = it } }
-        if (kind == RequestKind.RESCHEDULE) item { DateField("Preferred new date", date, { date = it }) }
-        if (kind == RequestKind.UNABLE_TO_COME) item { Muted("Thank you for telling us. It lets us offer the slot (and the medicine prepared for it) to someone else, and we'll happily find you another time.") }
+        val kinds = if (a.isPlanned) RequestKind.entries else listOf(RequestKind.CANCEL)
+        val k = if (kind in kinds) kind else kinds.first()
+        item { ChoiceChips(kinds, k, { it.label }) { kind = it } }
+        if (k == RequestKind.RESCHEDULE && !a.isScan) item { DateField("Preferred new date", date, { date = it }) }
+        if (k == RequestKind.RESCHEDULE && a.isScan) item { Muted("No problem. We'll plan a new date for you and let you know here.") }
+        if (k == RequestKind.UNABLE_TO_COME) item { Muted("Thank you for telling us. It lets us offer the slot (and the medicine prepared for it) to someone else, and we'll happily find you another time.") }
         item {
             OutlinedTextField(reason, { reason = it }, label = { Text("Would you like to tell us why? (optional)") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
         }
         item {
             Button(
-                enabled = !busy && (kind != RequestKind.RESCHEDULE || date != null),
-                onClick = { vm.submitChange(a, kind, date?.let { Dates.millis(it) } ?: 0L, reason.trim()) { nav.popBackStack() } },
+                enabled = !busy && (k != RequestKind.RESCHEDULE || a.isScan || date != null),
+                onClick = { vm.submitChange(a, k, date?.let { Dates.millis(it) } ?: 0L, reason.trim()) { nav.popBackStack() } },
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Send ${kind.label.lowercase()} request") }
+            ) { Text("Send ${k.label.lowercase()} request") }
         }
         item { Muted("No need to worry. We'll look at your request soon and let you know here in the app.") }
     }
@@ -482,6 +596,7 @@ private fun MoreScreen(nav: NavHostController, padding: PaddingValues) {
         "safety" to ("Radiation safety" to "Precautions after a scan or therapy"),
         "contact" to ("Contact & directions" to "Phone, email, timings, map"),
         "notifications" to ("Notifications" to "Messages from the department"),
+        "appearance" to ("Appearance" to "Light or dark, and colour themes"),
     )
     Screen(padding) {
         items(entries) { (route, text) ->

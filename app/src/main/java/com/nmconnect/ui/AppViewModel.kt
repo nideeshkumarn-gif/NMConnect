@@ -47,6 +47,7 @@ class AppViewModel : ViewModel() {
     val notifications = perUser { repo.notifications(it) }
     val doctors = perUser { repo.doctors() }
     val holidays = perUser { repo.holidays() }
+    val openSlots = perUser { repo.openSlots() }
     val patients = perUser { if (it.role == com.nmconnect.data.Role.STAFF) repo.patients() else flowOf(emptyList()) }
 
     private val _busy = MutableStateFlow(false)
@@ -115,8 +116,31 @@ class AppViewModel : ViewModel() {
     fun completeProfile(name: String, hospitalId: String) =
         act("Welcome to NMConnect, ${name.substringBefore(" ")}") { repo.completePatientProfile(name, hospitalId) }
 
-    fun requestAppointment(type: ServiceType, dateTime: Long, notes: String, onDone: () -> Unit) =
-        act("Request sent. You will be notified when it is confirmed.", onDone) { repo.requestAppointment(me(), type, dateTime, notes) }
+    fun requestOpd(dateTime: Long, doctor: Doctor, notes: String, onDone: () -> Unit) =
+        act("Request sent. We'll confirm your visit shortly.", onDone) {
+            repo.requestAppointment(me(), ServiceType.OPD_CONSULT, dateTime, notes, doctor)
+        }
+
+    fun requestScan(context: Context, type: ServiceType, requisition: Uri, notes: String, onDone: () -> Unit) =
+        act("Thank you, we have your request. We'll plan a date and let you know.", onDone) {
+            withContext(Dispatchers.IO) { Files.read(context.applicationContext, requisition) }
+                .fold({ repo.requestScan(me(), type, it, notes) }, { Result.failure<Unit>(it) })
+        }
+
+    fun claimSlot(slot: com.nmconnect.data.OpenSlot, waiting: Appointment) =
+        act("Lovely, we've noted that you'd like this time. We'll confirm it shortly.") { repo.claimSlot(me(), slot, waiting) }
+
+    fun plan(list: List<Appointment>, dateTime: Long, doctorName: String, onDone: () -> Unit) =
+        act("Planned, and ${if (list.size == 1) "the patient has" else "${list.size} patients have"} been notified.", onDone) {
+            repo.planAppointments(list, dateTime, doctorName)
+        }
+
+    fun resolveSlot(slot: com.nmconnect.data.OpenSlot, confirm: Boolean) =
+        act(if (confirm) "Confirmed, and the patient has been notified." else "Slot is open again.") { repo.resolveSlot(slot, confirm) }
+
+    fun withdrawSlot(slot: com.nmconnect.data.OpenSlot) = act("Slot removed.") { repo.withdrawSlot(slot) }
+
+    fun deleteDoctor(id: String) = act("Doctor removed") { repo.deleteDoctor(id) }
     fun submitChange(a: Appointment, kind: RequestKind, preferredDate: Long, reason: String, onDone: () -> Unit) =
         act("${kind.label} request sent to the department.", onDone) { repo.submitChangeRequest(me(), a, kind, preferredDate, reason) }
     fun upload(context: Context, kind: DocKind, uri: Uri, note: String, onDone: () -> Unit) =

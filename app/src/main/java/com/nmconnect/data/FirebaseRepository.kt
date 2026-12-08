@@ -171,10 +171,74 @@ class FirebaseRepository : Repository {
     override fun patients() = listen(col("users").whereEqualTo("role", Role.PATIENT.name)) { it.toUser() }.map { l -> l.sortedBy { it.name } }
 
     // ---------- Patient actions ----------
-    override suspend fun requestAppointment(user: UserProfile, type: ServiceType, dateTime: Long, notes: String): Result<Unit> = runCatching {
+    override suspend fun requestAppointment(user: UserProfile, type: ServiceType, dateTime: Long, notes: String, doctor: Doctor?): Result<Unit> = runCatching {
         Rules.validateDate(dateTime, holidays().first())?.let { error(it) }
         val ref = col("appointments").document()
-        ref.set(Appointment(ref.id, user.uid, user.name, type, dateTime, "", AppointmentStatus.REQUESTED, notes, 0, now()).toMap()).await()
+        ref.set(
+            Appointment(ref.id, user.uid, user.name, type, dateTime, doctor?.name.orEmpty(), AppointmentStatus.REQUESTED, notes, 0, now(),
+                doctorId = doctor?.id.orEmpty()).toMap()
+        ).await()
+    }
+
+    override suspend fun requestScan(user: UserProfile, type: ServiceType, requisition: LocalFile, notes: String): Result<Unit> = runCatching {
+        val url = saveFile(user.uid, requisition)
+        val ref = col("appointments").document()
+        ref.set(
+            Appointment(ref.id, user.uid, user.name, type, 0L, "", AppointmentStatus.REQUESTED, notes, 0, now(),
+                requisitionUrl = url, requisitionName = requisition.name).toMap()
+        ).await()
+    }
+
+    override fun openSlots() = listen(col("openSlots").whereIn("status", listOf(SlotStatus.OPEN.name, SlotStatus.CLAIMED.name))) { it.toSlot() }
+        .map { l -> l.sortedBy { it.dateTime } }
+
+    override suspend fun claimSlot(user: UserProfile, slot: OpenSlot, waiting: Appointment): Result<Unit> = runCatching {
+        try {
+            col("openSlots").document(slot.id).update(
+                mapOf(
+                    "status" to SlotStatus.CLAIMED.name, "claimedBy" to user.uid,
+                    "claimedByName" to user.name, "claimedAppointmentId" to waiting.id,
+                )
+            ).await()
+        } catch (e: Exception) {
+            error("Sorry, someone was just a little quicker. We'll keep looking for a time for you.")
+        }
+    }
+
+    private suspend fun openSlotFor(a: Appointment) {
+        if (!Rules.freesSlot(a)) return
+        val ref = col("openSlots").document()
+        ref.set(OpenSlot(ref.id, a.type, a.dateTime, a.doctorName, a.id, SlotStatus.OPEN, "", "", "", now()).toMap()).await()
+    }
+
+    override suspend fun planAppointments(appointments: List<Appointment>, dateTime: Long, doctorName: String): Result<Unit> = runCatching {
+        Rules.validateDate(dateTime, holidays().first())?.let { error(it) }
+        for (a in appointments) {
+            col("appointments").document(a.id).update(
+                mapOf("dateTime" to dateTime, "doctorName" to doctorName, "status" to AppointmentStatus.CONFIRMED.name)
+            ).await()
+            notify(a.patientId, Messages.scheduledTitle(a.type), Messages.scheduledBody(a.type, dateTime))
+        }
+    }
+
+    override suspend fun resolveSlot(slot: OpenSlot, confirm: Boolean): Result<Unit> = runCatching {
+        val ref = col("openSlots").document(slot.id)
+        if (confirm) {
+            val waiting = col("appointments").document(slot.claimedAppointmentId).get().await()
+            if (!waiting.exists()) error("The patient's request was not found")
+            planAppointments(listOf(waiting.toAppointment()), slot.dateTime, slot.doctorName).getOrThrow()
+            ref.update("status", SlotStatus.FILLED.name).await()
+        } else {
+            ref.update(mapOf("status" to SlotStatus.OPEN.name, "claimedBy" to "", "claimedByName" to "", "claimedAppointmentId" to "")).await()
+        }
+    }
+
+    override suspend fun withdrawSlot(slot: OpenSlot): Result<Unit> = runCatching {
+        col("openSlots").document(slot.id).update("status", SlotStatus.WITHDRAWN.name).await()
+    }
+
+    override suspend fun deleteDoctor(id: String): Result<Unit> = runCatching {
+        col("doctors").document(id).delete().await()
     }
 
     override suspend fun submitChangeRequest(user: UserProfile, appointment: Appointment, kind: RequestKind, preferredDate: Long, reason: String): Result<Unit> = runCatching {
@@ -241,6 +305,7 @@ class FirebaseRepository : Repository {
     }
 
     override suspend fun updateAppointmentStatus(appointment: Appointment, status: AppointmentStatus, queueNumber: Int): Result<Unit> = runCatching {
+        if (status == AppointmentStatus.CANCELLED) openSlotFor(appointment)
         col("appointments").document(appointment.id).update(mapOf("status" to status.name, "queueNumber" to queueNumber)).await()
         Messages.statusMessage(appointment.copy(queueNumber = queueNumber), status)?.let { (t, b) -> notify(appointment.patientId, t, b) }
     }
@@ -252,6 +317,7 @@ class FirebaseRepository : Repository {
         if (approve) {
             val apptRef = col("appointments").document(request.appointmentId)
             val appt = apptRef.get().await().toAppointment()
+            openSlotFor(appt)
             apptRef.set(Rules.applyApprovedRequest(appt, request).toMap(), SetOptions.merge()).await()
         }
         val (t, b) = Messages.requestResolved(request, approve, staffNote)
@@ -304,10 +370,22 @@ private fun DocumentSnapshot.toUser() = UserProfile(
 private fun Appointment.toMap() = mapOf(
     "patientId" to patientId, "patientName" to patientName, "type" to type.name, "dateTime" to dateTime,
     "doctorName" to doctorName, "status" to status.name, "notes" to notes, "queueNumber" to queueNumber, "createdAt" to createdAt,
+    "requisitionUrl" to requisitionUrl, "requisitionName" to requisitionName, "doctorId" to doctorId,
 )
 private fun DocumentSnapshot.toAppointment() = Appointment(
     id, str("patientId"), str("patientName"), enumOr(getString("type"), ServiceType.OPD_CONSULT), long("dateTime"),
     str("doctorName"), enumOr(getString("status"), AppointmentStatus.REQUESTED), str("notes"), long("queueNumber").toInt(), long("createdAt"),
+    str("requisitionUrl"), str("requisitionName"), str("doctorId"),
+)
+
+private fun OpenSlot.toMap() = mapOf(
+    "type" to type.name, "dateTime" to dateTime, "doctorName" to doctorName, "sourceAppointmentId" to sourceAppointmentId,
+    "status" to status.name, "claimedBy" to claimedBy, "claimedByName" to claimedByName,
+    "claimedAppointmentId" to claimedAppointmentId, "createdAt" to createdAt,
+)
+private fun DocumentSnapshot.toSlot() = OpenSlot(
+    id, enumOr(getString("type"), ServiceType.BONE_SCAN), long("dateTime"), str("doctorName"), str("sourceAppointmentId"),
+    enumOr(getString("status"), SlotStatus.OPEN), str("claimedBy"), str("claimedByName"), str("claimedAppointmentId"), long("createdAt"),
 )
 
 private fun ChangeRequest.toMap() = mapOf(
