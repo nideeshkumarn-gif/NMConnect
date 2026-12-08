@@ -60,7 +60,7 @@ Demo mode uses sample data kept only on the phone, and it resets when the app cl
 8. Edit `app/src/main/java/com/nmconnect/data/Guides.kt` with your department's address, phone and approved
    patient instructions.
 
-See [docs/PLAN.md](docs/PLAN.md) for the design and roadmap, and [docs/PRIVACY.md](docs/PRIVACY.md) before using real patient data.
+Step-by-step Firebase setup: [docs/FIREBASE_SETUP.md](docs/FIREBASE_SETUP.md). See [docs/PLAN.md](docs/PLAN.md) for the design and roadmap, and [docs/PRIVACY.md](docs/PRIVACY.md) before using real patient data.
 
 ## Building locally
 

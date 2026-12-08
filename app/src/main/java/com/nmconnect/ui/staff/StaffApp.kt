@@ -19,6 +19,9 @@ import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -368,6 +371,7 @@ private fun ManageScreen(vm: AppViewModel, padding: PaddingValues) {
                 TextButton(onClick = { vm.saveDoctor(d.copy(note = note.trim())) }) { Text("Save note") }
             }
         }
+        item { AddDoctorCard(vm) }
         item { SectionTitle("Holidays") }
         items(holidays, key = { it.id }) { h ->
             InfoCard {
@@ -391,5 +395,38 @@ private fun ManageScreen(vm: AppViewModel, padding: PaddingValues) {
                 ) { Text("Add and notify patients") }
             }
         }
+    }
+}
+
+@Composable
+private fun AddDoctorCard(vm: AppViewModel) {
+    var name by rememberSaveable { mutableStateOf("") }
+    var designation by rememberSaveable { mutableStateOf("") }
+    var hours by rememberSaveable { mutableStateOf("9:00 AM – 1:00 PM") }
+    var days by rememberSaveable { mutableStateOf(listOf<Int>()) }
+    val dayNames = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    InfoCard {
+        Text("Add a doctor", fontWeight = FontWeight.SemiBold)
+        OutlinedTextField(name, { name = it }, label = { Text("Name (e.g. Dr. A. Kumar)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(designation, { designation = it }, label = { Text("Designation") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(hours, { hours = it }, label = { Text("OPD hours") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Muted("OPD days")
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            dayNames.forEachIndexed { i, label ->
+                val day = i + 1
+                FilterChip(
+                    selected = day in days,
+                    onClick = { days = if (day in days) days - day else days + day },
+                    label = { Text(label) },
+                )
+            }
+        }
+        Button(
+            enabled = name.isNotBlank() && days.isNotEmpty(),
+            onClick = {
+                vm.saveDoctor(com.nmconnect.data.Doctor("", name.trim(), designation.trim(), days.sorted(), hours.trim(), true, ""))
+                name = ""; designation = ""; days = emptyList()
+            },
+        ) { Text("Add doctor") }
     }
 }
