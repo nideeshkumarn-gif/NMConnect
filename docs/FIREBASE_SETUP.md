@@ -71,3 +71,35 @@ Patients create their own accounts in the patient app: mobile number → SMS cod
 
 ## Removing access
 When someone leaves: **Authentication → Users → ⋮ → Disable account**, and change their `role` in `users` to `PATIENT` or delete the document.
+
+## 9. Staff web dashboard
+The staff dashboard in [`web/`](../web/README.md) runs in any browser on the department's computers and uses this
+same Firebase project. It's free on the Spark plan. About 15 minutes, once.
+
+**a. Register a web app**
+1. Firebase console → **Project settings → General → Your apps → Add app → Web (`</>`)**.
+2. Nickname `NMConnect Staff Web`. Leave "Also set up Firebase Hosting" unticked → **Register app**.
+3. You'll see a block starting `const firebaseConfig = {`. Copy that whole block.
+4. GitHub → **Settings → Secrets and variables → Actions → New repository secret**:
+   name `FIREBASE_WEB_CONFIG`, value = the block you copied. (These values aren't passwords; they only identify the project.)
+
+**b. Turn on Hosting**
+Firebase console → **Build → Hosting → Get started**, and click **Next** through the steps (you don't need to run the commands it shows).
+
+**c. Let GitHub publish the site**
+1. Open <https://console.cloud.google.com/iam-admin/serviceaccounts> and pick the NMConnect project at the top.
+2. **+ Create service account** → name `github-hosting-deploy` → **Create and continue**.
+3. Add two roles: **Firebase Hosting Admin** and **API Keys Viewer** → **Done**.
+4. Click the new account → **Keys → Add key → Create new key → JSON**. A file downloads.
+5. GitHub → new repository secret named `FIREBASE_SERVICE_ACCOUNT`, value = the whole contents of that file.
+6. Delete the downloaded file from your computer.
+
+> If step 4 says key creation is disabled by an organisation policy, tell us and we'll switch to a keyless setup.
+
+**d. Publish**
+GitHub → **Actions → Staff web dashboard → Run workflow** (on `main`). After about two minutes the dashboard is at
+`https://<project-id>.web.app` (also `https://<project-id>.firebaseapp.com`). Later changes publish themselves.
+
+Staff sign in with the same email and password as the Staff app. Nothing to add under Authentication →
+authorized domains: email sign-in works on any address, and the two addresses above are already listed.
+If you later use your own domain (e.g. `nmconnect.yourhospital.in`), add it in **Hosting → Add custom domain**.

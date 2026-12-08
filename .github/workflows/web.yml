@@ -1,0 +1,63 @@
+name: Staff web dashboard
+
+on:
+  push:
+    branches: [main]
+    paths: ["web/**", "firebase.json", ".github/workflows/web.yml"]
+  pull_request:
+    paths: ["web/**", "firebase.json", ".github/workflows/web.yml"]
+  workflow_dispatch:
+
+jobs:
+  build-deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - run: npm ci
+
+      # Repository secret FIREBASE_WEB_CONFIG = the web app's config from the Firebase console.
+      # Without it the site builds in Demo mode (sample data).
+      - name: Add Firebase web config if provided
+        id: config
+        env:
+          FIREBASE_WEB_CONFIG: ${{ secrets.FIREBASE_WEB_CONFIG }}
+        run: node scripts/write-env.mjs
+
+      - run: npm run build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: staff-web
+          path: web/dist
+
+      # Publishes to https://<project-id>.web.app on every push to main, once both secrets are set.
+      - name: Check deploy secret
+        id: deploy
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -n "$SA" ] && [ -n "${{ steps.config.outputs.project_id }}" ] && [ "${{ github.event_name }}" != "pull_request" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Not deploying (only from main, and only when FIREBASE_WEB_CONFIG and FIREBASE_SERVICE_ACCOUNT are set)."
+          fi
+
+      - name: Deploy to Firebase Hosting
+        if: steps.deploy.outputs.go == 'true'
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          projectId: ${{ steps.config.outputs.project_id }}
+          channelId: live

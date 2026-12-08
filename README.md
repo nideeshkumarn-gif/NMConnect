@@ -32,6 +32,7 @@ so what staff do (confirm, reschedule, publish a report) shows up for the patien
 ## Two apps
 - **NMConnect** for patients (patient login only), shared by QR code: see [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md)
 - **NMConnect Staff** for department phones (staff login only)
+- **Staff web dashboard** for department computers, in any browser: see [web/README.md](web/README.md)
 
 Both use the same backend, so every staff member and the patient see changes straight away.
 
