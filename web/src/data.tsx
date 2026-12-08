@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState } from "react";
 import type { Collection, Driver, Row } from "./backend";
 import { Staff } from "./backend";
 import type {
-  Appointment, ChangeRequest, Doctor, Holiday, PatientDocument, Report, UserProfile,
+  Appointment, ChangeRequest, Doctor, Holiday, OpenSlot, PatientDocument, Report, UserProfile,
 } from "./model";
 
 const s = (v: unknown) => (typeof v === "string" ? v : "");
@@ -15,6 +15,7 @@ const mappers = {
     id: r.id, patientId: s(r.patientId), patientName: s(r.patientName), type: (s(r.type) || "OPD_CONSULT") as Appointment["type"],
     dateTime: n(r.dateTime), doctorName: s(r.doctorName), status: (s(r.status) || "REQUESTED") as Appointment["status"],
     notes: s(r.notes), queueNumber: n(r.queueNumber), createdAt: n(r.createdAt),
+    requisitionUrl: s(r.requisitionUrl), requisitionName: s(r.requisitionName), doctorId: s(r.doctorId),
   }),
   changeRequests: (r: Row): ChangeRequest => ({
     id: r.id, appointmentId: s(r.appointmentId), patientId: s(r.patientId), patientName: s(r.patientName),
@@ -36,6 +37,11 @@ const mappers = {
     hours: s(r.hours), availableToday: r.availableToday !== false, note: s(r.note),
   }),
   holidays: (r: Row): Holiday => ({ id: r.id, date: n(r.date), name: s(r.name) }),
+  openSlots: (r: Row): OpenSlot => ({
+    id: r.id, type: (s(r.type) || "BONE_SCAN") as OpenSlot["type"], dateTime: n(r.dateTime), doctorName: s(r.doctorName),
+    sourceAppointmentId: s(r.sourceAppointmentId), status: (s(r.status) || "OPEN") as OpenSlot["status"],
+    claimedBy: s(r.claimedBy), claimedByName: s(r.claimedByName), claimedAppointmentId: s(r.claimedAppointmentId), createdAt: n(r.createdAt),
+  }),
 };
 type Mapped = typeof mappers;
 

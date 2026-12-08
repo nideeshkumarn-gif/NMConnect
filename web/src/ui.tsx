@@ -1,4 +1,5 @@
 import { ReactNode, useEffect } from "react";
+import { useApp } from "./data";
 import type { AppointmentStatus, LocalFile } from "./model";
 import { MAX_FILE_BYTES, STATUS_LABEL } from "./model";
 
@@ -82,4 +83,21 @@ export function openLocalFile(file: LocalFile, win: Window | null) {
     a.click();
   }
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/** Downloads a file stored in Firestore and opens it in a new tab. */
+export function OpenFileButton({ fileRef, label = "Open" }: { fileRef: string; label?: string }) {
+  const { driver, run } = useApp();
+  return (
+    <button
+      className="btn-outline"
+      onClick={() => {
+        // Open the tab now so the browser doesn't block it as a pop-up.
+        const win = window.open("", "_blank");
+        run(async () => openLocalFile(await driver.fetchFile(fileRef), win)).then((ok) => !ok && win?.close());
+      }}
+    >
+      {label}
+    </button>
+  );
 }

@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { useApp, useCollection } from "../data";
 import { DOC_KIND_LABEL, Dates } from "../model";
-import { Card, Empty, Muted, openLocalFile } from "../ui";
+import { Card, Empty, Muted, OpenFileButton } from "../ui";
 
 export function Documents() {
-  const { staff, driver, run, busy } = useApp();
+  const { staff, run, busy } = useApp();
   const { rows: docs, loading } = useCollection("documents");
   const [showAll, setShowAll] = useState(false);
   const sorted = [...docs].sort((a, b) => b.uploadedAt - a.uploadedAt);
@@ -32,18 +32,7 @@ export function Documents() {
                   <td>{DOC_KIND_LABEL[d.kind]}</td>
                   <td>{d.fileName}{d.note && <Muted>{d.note}</Muted>}</td>
                   <td className="actions">
-                    {d.fileUrl && (
-                      <button
-                        className="btn-outline"
-                        onClick={() => {
-                          // Open the tab now so the browser doesn't block it as a pop-up.
-                          const win = window.open("", "_blank");
-                          run(async () => openLocalFile(await driver.fetchFile(d.fileUrl), win)).then((ok) => !ok && win?.close());
-                        }}
-                      >
-                        Open
-                      </button>
-                    )}
+                    {d.fileUrl && <OpenFileButton fileRef={d.fileUrl} />}
                     {d.reviewed ? <span className="chip chip-completed">Reviewed</span> : (
                       <button disabled={busy} onClick={() => run(() => staff.markReviewed(d), "Marked reviewed. The patient has been thanked.")}>Mark reviewed</button>
                     )}

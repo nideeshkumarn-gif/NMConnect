@@ -27,7 +27,7 @@ export function Patients() {
             <thead><tr><th>Name</th><th>Hospital ID</th><th>Phone</th><th>Email</th><th>Visits</th><th /></tr></thead>
             <tbody>
               {shown.map((p) => {
-                const history = appts.filter((a) => a.patientId === p.uid).sort((a, b) => b.dateTime - a.dateTime);
+                const history = appts.filter((a) => a.patientId === p.uid).sort((a, b) => (b.dateTime || Infinity) - (a.dateTime || Infinity));
                 return [
                   <tr key={p.uid}>
                     <td><b>{p.name}</b></td>
@@ -46,7 +46,7 @@ export function Patients() {
                       <td colSpan={6}>
                         {history.length === 0 ? <Muted>No appointments yet.</Muted> : history.map((a) => (
                           <div key={a.id} className="hist">
-                            <span className="nowrap">{Dates.dateTime(a.dateTime)}</span>
+                            <span className="nowrap">{a.dateTime ? Dates.dateTime(a.dateTime) : "Date not planned yet"}</span>
                             <span>{serviceLabel(a.type)}</span>
                             <StatusChip status={a.status} />
                           </div>

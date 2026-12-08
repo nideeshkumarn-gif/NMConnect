@@ -66,6 +66,37 @@ export interface Appointment {
   /** Token number in the day's queue, set at check-in. */
   queueNumber: number;
   createdAt: number;
+  /** Scan requisition form the patient sent, "fs://id", or empty. */
+  requisitionUrl: string;
+  requisitionName: string;
+  /** Doctor the patient chose for an OPD visit. */
+  doctorId: string;
+}
+
+/** PET and gamma scans are requested without a date; staff plan the date later. */
+export const isScan = (t: ServiceType) => {
+  const c = SERVICE_TYPES[t]?.category;
+  return c === "PET" || c === "GAMMA";
+};
+/** dateTime 0 always means "not planned yet". */
+export const isUnplanned = (a: Appointment) => a.status === "REQUESTED" && a.dateTime === 0;
+
+export type SlotStatus = "OPEN" | "CLAIMED" | "FILLED" | "WITHDRAWN";
+
+/** A planned scan time freed by a cancellation, offered to patients waiting for the same scan. */
+export interface OpenSlot {
+  id: string;
+  type: ServiceType;
+  dateTime: number;
+  doctorName: string;
+  sourceAppointmentId: string;
+  status: SlotStatus;
+  /** uid of the patient who asked for it, or "". */
+  claimedBy: string;
+  claimedByName: string;
+  /** The claimant's waiting (unplanned) request. */
+  claimedAppointmentId: string;
+  createdAt: number;
 }
 
 export type RequestKind = "RESCHEDULE" | "UNABLE_TO_COME" | "CANCEL";

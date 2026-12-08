@@ -1,0 +1,75 @@
+import { useEffect, useState } from "react";
+
+export type Mode = "system" | "light" | "dark";
+export const ACCENTS = {
+  terracotta: { label: "Terracotta", color: "#b5543c" },
+  sage: { label: "Sage", color: "#4f7a5a" },
+  ocean: { label: "Ocean", color: "#2f6f8f" },
+  plum: { label: "Plum", color: "#7a4a7e" },
+} as const;
+export type Accent = keyof typeof ACCENTS;
+
+const media = window.matchMedia("(prefers-color-scheme: dark)");
+const load = () => ({
+  mode: (localStorage.getItem("nm.mode") as Mode) || "system",
+  accent: (localStorage.getItem("nm.accent") as Accent) || "terracotta",
+});
+
+function apply({ mode, accent }: { mode: Mode; accent: Accent }) {
+  const dark = mode === "dark" || (mode === "system" && media.matches);
+  document.documentElement.dataset.mode = dark ? "dark" : "light";
+  document.documentElement.dataset.accent = accent in ACCENTS ? accent : "terracotta";
+}
+
+/** Call once at start-up so the first paint already has the right theme. */
+export function initTheme() {
+  apply(load());
+  media.addEventListener("change", () => apply(load()));
+}
+
+export function ThemePicker() {
+  const [t, setT] = useState(load);
+  useEffect(() => {
+    localStorage.setItem("nm.mode", t.mode);
+    localStorage.setItem("nm.accent", t.accent);
+    apply(t);
+  }, [t]);
+  return (
+    <div className="theme-picker">
+      <div className="seg-sm" role="group" aria-label="Appearance">
+        {(["system", "light", "dark"] as Mode[]).map((m) => (
+          <button type="button" key={m} className={t.mode === m ? "on" : ""} onClick={() => setT({ ...t, mode: m })}>
+            {m === "system" ? "Auto" : m === "light" ? "Light" : "Dark"}
+          </button>
+        ))}
+      </div>
+      <div className="swatches" role="group" aria-label="Colour theme">
+        {(Object.keys(ACCENTS) as Accent[]).map((a) => (
+          <button
+            type="button"
+            key={a}
+            className={`swatch ${t.accent === a ? "on" : ""}`}
+            style={{ background: ACCENTS[a].color }}
+            title={ACCENTS[a].label}
+            aria-label={`${ACCENTS[a].label} colour theme`}
+            aria-pressed={t.accent === a}
+            onClick={() => setT({ ...t, accent: a })}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const paths: Record<string, string> = {
+  today: "M8 2v4M16 2v4M3 9h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z",
+  planning: "M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9",
+  requests: "M22 12h-6l-2 3h-4l-2-3H2M5.5 5h13l3.5 7v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z",
+  patients: "M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8",
+  documents: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5",
+  manage: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z",
+};
+
+export function Icon({ name }: { name: string }) {
+  return <svg viewBox="0 0 24 24" aria-hidden><path d={paths[name]} /></svg>;
+}

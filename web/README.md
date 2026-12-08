@@ -7,10 +7,17 @@ gets the same gentle notification.
 What staff can do:
 - **Day list**: today's (or any day's) appointments; Confirm / Decline, Check in (gives the next token), No-show, Mark done.
 - **Publish report**: impression text and/or the signed PDF (up to 5 MB). The patient opens it in their app.
-- **Requests**: new booking requests, and reschedule / unable to come / cancel requests with a note to the patient.
+- **Scan planning**: PET and gamma scan requests arrive without a date, with the patient's requisition form.
+  They're grouped by scan type (gamma groups show "Ready to plan" from 2 requests). Tick the patients, pick a date
+  and time, and each one is booked and told. Slots freed by a cancelled or rescheduled scan are listed so a waiting
+  patient can take them: confirm a patient's claim, or give the slot to someone in the queue.
+- **Requests**: new OPD requests (with the doctor the patient chose), and reschedule / unable to come / cancel requests with a note to the patient.
 - **Patients**: search by name, hospital ID, phone or email; see past visits; schedule a scan or therapy.
 - **Documents**: open what patients uploaded and mark it reviewed.
 - **Doctors & holidays**: availability switch, note to patients, add/edit/remove doctors, add/remove holidays.
+
+Appearance: Auto (follows the computer's light/dark setting), Light or Dark, and four colour themes
+(Terracotta, Sage, Ocean, Plum), in the sidebar and on the sign-in page. The choice is remembered per computer.
 
 For shared computers: the sign-in lasts only until the browser is closed, staff are signed out after
 30 minutes without activity, and patient data isn't stored on the computer.

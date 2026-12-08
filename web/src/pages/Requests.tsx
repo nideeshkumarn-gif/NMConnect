@@ -7,7 +7,7 @@ export function Requests() {
   const { staff, run, busy } = useApp();
   const { rows: appts } = useCollection("appointments");
   const { rows: requests } = useCollection("changeRequests");
-  const bookings = appts.filter((a) => a.status === "REQUESTED").sort((a, b) => a.dateTime - b.dateTime);
+  const bookings = appts.filter((a) => a.status === "REQUESTED" && a.dateTime > 0).sort((a, b) => a.dateTime - b.dateTime);
   const sorted = [...requests].sort((a, b) => b.createdAt - a.createdAt);
   const pending = sorted.filter((r) => r.status === "PENDING");
   const resolved = sorted.filter((r) => r.status !== "PENDING").slice(0, 30);
@@ -15,14 +15,15 @@ export function Requests() {
   return (
     <>
       <h1>Requests</h1>
-      <Section title="New appointment requests" count={bookings.length}>
-        {bookings.length === 0 ? <Empty>No new booking requests.</Empty> : (
+      <Section title="New OPD requests" count={bookings.length}>
+        {bookings.length === 0 ? <Empty>No new OPD requests. Scan requests are under Scan planning.</Empty> : (
           <div className="grid">
             {bookings.map((a) => (
               <Card key={a.id}>
                 <b>{a.patientName}</b>
                 <div>{serviceLabel(a.type)}</div>
                 <div>Preferred: {Dates.dateTime(a.dateTime)}</div>
+                {a.doctorName && <div>With {a.doctorName}</div>}
                 {a.notes && <Muted>{a.notes}</Muted>}
                 <div className="row">
                   <button disabled={busy} onClick={() => run(() => staff.setStatus(a, "CONFIRMED"), "Confirmed. The patient has been told.")}>Confirm</button>

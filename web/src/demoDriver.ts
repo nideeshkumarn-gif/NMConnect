@@ -23,6 +23,7 @@ export class DemoDriver implements Driver {
     this.data = {
       users: [
         { id: "p1", uid: "p1", name: p1, email: "patient@demo", phone: "+919000000001", role: "PATIENT", hospitalId: "NM-2026-0142" },
+        { id: "p3", uid: "p3", name: "Lakshmi Nair", email: "lakshmi@demo", phone: "+91 90000 00003", role: "PATIENT", hospitalId: "NM-2026-0203" },
         { id: "p2", uid: "p2", name: p2, email: "rahul@demo", phone: "+91 90000 00002", role: "PATIENT", hospitalId: "NM-2026-0188" },
       ],
       appointments: [
@@ -33,6 +34,11 @@ export class DemoDriver implements Driver {
         { id: "a5", patientId: "p2", patientName: p2, type: "OPD_CONSULT", dateTime: at(2, 11, 30), doctorName: "", status: "REQUESTED", notes: "Follow-up after Lu-177 cycle 2", queueNumber: 0, createdAt: now },
         { id: "a6", patientId: "p1", patientName: p1, type: "RENAL_DTPA", dateTime: at(1, 11, 30), doctorName: "", status: "CANCELLED", notes: "Gamma camera under maintenance", queueNumber: 0, createdAt: now },
         { id: "a7", patientId: "p1", patientName: p1, type: "PET_CT_PSMA", dateTime: at(0, 8, 30), doctorName: "Dr. K. Rao", status: "CHECKED_IN", notes: "", queueNumber: 1, createdAt: now },
+        { id: "a9", patientId: "p1", patientName: p1, type: "BONE_SCAN", dateTime: 0, doctorName: "", status: "REQUESTED", notes: "Known Ca breast, staging", queueNumber: 0, createdAt: now - 3 * 86_400_000, requisitionUrl: "fs://demo-form", requisitionName: "Requisition_bone.pdf" },
+        { id: "a10", patientId: "p2", patientName: p2, type: "BONE_SCAN", dateTime: 0, doctorName: "", status: "REQUESTED", notes: "", queueNumber: 0, createdAt: now - 86_400_000, requisitionUrl: "fs://demo-form", requisitionName: "Bone scan form.jpg" },
+        { id: "a11", patientId: "p3", patientName: "Lakshmi Nair", type: "BONE_SCAN", dateTime: 0, doctorName: "", status: "REQUESTED", notes: "Prostate Ca, PSA rising", queueNumber: 0, createdAt: now - 3_600_000, requisitionUrl: "fs://demo-form", requisitionName: "IMG_2041.jpg" },
+        { id: "a12", patientId: "p2", patientName: p2, type: "RENAL_DMSA", dateTime: 0, doctorName: "", status: "REQUESTED", notes: "Paediatric referral", queueNumber: 0, createdAt: now - 2 * 86_400_000, requisitionUrl: "", requisitionName: "" },
+        { id: "a13", patientId: "p3", patientName: "Lakshmi Nair", type: "PET_CT_PSMA", dateTime: 0, doctorName: "", status: "REQUESTED", notes: "", queueNumber: 0, createdAt: now - 5 * 3_600_000, requisitionUrl: "fs://demo-form", requisitionName: "PSMA requisition.pdf" },
         { id: "a8", patientId: "p2", patientName: p2, type: "RENAL_DMSA", dateTime: at(-1, 9, 30), doctorName: "Dr. S. Iyer", status: "COMPLETED", notes: "", queueNumber: 2, createdAt: now },
       ],
       changeRequests: [
@@ -54,6 +60,10 @@ export class DemoDriver implements Driver {
         { id: "h2", date: new Date(year + 1, 0, 26).getTime(), name: "Republic Day" },
       ],
       notifications: [],
+      openSlots: [
+        { id: "s1", type: "PET_CT_PSMA", dateTime: at(2, 9, 30), doctorName: "Dr. K. Rao", sourceAppointmentId: "x", status: "CLAIMED", claimedBy: "p3", claimedByName: "Lakshmi Nair", claimedAppointmentId: "a13", createdAt: now },
+        { id: "s2", type: "BONE_SCAN", dateTime: at(4, 10, 30), doctorName: "Dr. S. Iyer", sourceAppointmentId: "y", status: "OPEN", claimedBy: "", claimedByName: "", claimedAppointmentId: "", createdAt: now },
+      ],
     };
   }
 

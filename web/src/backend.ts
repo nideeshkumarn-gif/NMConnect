@@ -1,10 +1,10 @@
 import {
   Appointment, AppointmentStatus, ChangeRequest, Dates, Doctor, LocalFile, MAX_FILE_BYTES, Messages,
-  PatientDocument, Rules, ServiceType, UserProfile, Holiday, serviceLabel,
+  PatientDocument, Rules, ServiceType, UserProfile, Holiday, serviceLabel, OpenSlot, isScan,
 } from "./model";
 
 export type Collection =
-  | "users" | "appointments" | "changeRequests" | "reports" | "documents" | "doctors" | "holidays" | "notifications";
+  | "users" | "appointments" | "changeRequests" | "reports" | "documents" | "doctors" | "holidays" | "notifications" | "openSlots";
 
 export type Row = Record<string, unknown> & { id: string };
 
@@ -56,7 +56,7 @@ export class Staff {
     if (err) throw new Error(err);
     const appt: Omit<Appointment, "id"> = {
       patientId: patient.uid, patientName: patient.name, type, dateTime, doctorName,
-      status: "CONFIRMED", notes, queueNumber: 0, createdAt: Date.now(),
+      status: "CONFIRMED", notes, queueNumber: 0, createdAt: Date.now(), requisitionUrl: "", requisitionName: "", doctorId: "",
     };
     await this.d.add("appointments", appt);
     await this.notify(patient.uid, [Messages.scheduledTitle(type), Messages.scheduledBody(type, dateTime)]);
@@ -67,11 +67,64 @@ export class Staff {
     if (approve) {
       const row = await this.d.get("appointments", r.appointmentId);
       if (row) {
-        const updated = Rules.applyApprovedRequest(row as unknown as Appointment, r);
-        await this.d.update("appointments", r.appointmentId, { dateTime: updated.dateTime, status: updated.status });
+        const a = row as unknown as Appointment;
+        const plannedScan = isScan(a.type) && a.dateTime > Date.now() && (a.status === "CONFIRMED" || a.status === "REQUESTED");
+        // A planned scan that is given up frees its time for someone else waiting for the same scan.
+        if (plannedScan && a.dateTime > 0) await this.openSlot(a);
+        if (isScan(a.type) && r.kind === "RESCHEDULE") {
+          // Scans go back to the planning queue; staff choose the new date.
+          await this.d.update("appointments", a.id, { dateTime: 0, status: "REQUESTED", queueNumber: 0 });
+        } else {
+          const updated = Rules.applyApprovedRequest(a, r);
+          await this.d.update("appointments", a.id, { dateTime: updated.dateTime, status: updated.status });
+        }
       }
     }
     await this.notify(r.patientId, Messages.requestResolved(r, approve, staffNote));
+  }
+
+  private openSlot(a: Appointment) {
+    const slot: Omit<OpenSlot, "id"> = {
+      type: a.type, dateTime: a.dateTime, doctorName: a.doctorName, sourceAppointmentId: a.id, status: "OPEN",
+      claimedBy: "", claimedByName: "", claimedAppointmentId: "", createdAt: Date.now(),
+    };
+    return this.d.add("openSlots", slot);
+  }
+
+  /** Gives each waiting scan request a date and time, and tells each patient. */
+  async plan(requests: Appointment[], dateTime: number, doctorName: string, holidays: Holiday[]) {
+    const err = Rules.validateDate(dateTime, holidays);
+    if (err) throw new Error(err);
+    for (const a of requests) await this.confirmAt(a, dateTime, doctorName);
+  }
+
+  private async confirmAt(a: Appointment, dateTime: number, doctorName: string) {
+    await this.d.update("appointments", a.id, { dateTime, doctorName, status: "CONFIRMED" });
+    await this.notify(a.patientId, [Messages.scheduledTitle(a.type), Messages.scheduledBody(a.type, dateTime)]);
+  }
+
+  /** Confirms a patient's claim on a freed slot: their waiting request gets that time. */
+  async fillSlot(slot: OpenSlot) {
+    const row = await this.d.get("appointments", slot.claimedAppointmentId);
+    if (!row) throw new Error("The patient's request was not found. Release the slot instead.");
+    await this.confirmAt(row as unknown as Appointment, slot.dateTime, slot.doctorName);
+    await this.d.update("openSlots", slot.id, { status: "FILLED" });
+  }
+
+  /** Gives a freed slot straight to a waiting request chosen by staff. */
+  async giveSlot(slot: OpenSlot, a: Appointment) {
+    await this.confirmAt(a, slot.dateTime, slot.doctorName);
+    await this.d.update("openSlots", slot.id, {
+      status: "FILLED", claimedBy: a.patientId, claimedByName: a.patientName, claimedAppointmentId: a.id,
+    });
+  }
+
+  releaseSlot(slot: OpenSlot) {
+    return this.d.update("openSlots", slot.id, { status: "OPEN", claimedBy: "", claimedByName: "", claimedAppointmentId: "" });
+  }
+
+  withdrawSlot(slot: OpenSlot) {
+    return this.d.update("openSlots", slot.id, { status: "WITHDRAWN" });
   }
 
   async publishReport(a: Appointment, summary: string, file: LocalFile | null) {

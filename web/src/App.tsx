@@ -3,18 +3,22 @@ import type { Driver } from "./backend";
 import { Staff } from "./backend";
 import { AppCtx, useCollection } from "./data";
 import type { UserProfile } from "./model";
+import { isScan, isUnplanned } from "./model";
 import { DayList } from "./pages/DayList";
 import { Documents } from "./pages/Documents";
 import { Manage } from "./pages/Manage";
 import { Patients } from "./pages/Patients";
+import { Planning } from "./pages/Planning";
 import { Requests } from "./pages/Requests";
+import { Icon, ThemePicker } from "./theme";
 
 const PAGES = {
-  today: { label: "Day list", icon: "📅", Page: DayList },
-  requests: { label: "Requests", icon: "📥", Page: Requests },
-  patients: { label: "Patients", icon: "👥", Page: Patients },
-  documents: { label: "Documents", icon: "📄", Page: Documents },
-  manage: { label: "Doctors & holidays", icon: "⚙️", Page: Manage },
+  today: { label: "Day list", Page: DayList },
+  planning: { label: "Scan planning", Page: Planning },
+  requests: { label: "Requests", Page: Requests },
+  patients: { label: "Patients", Page: Patients },
+  documents: { label: "Documents", Page: Documents },
+  manage: { label: "Doctors & holidays", Page: Manage },
 } as const;
 type PageKey = keyof typeof PAGES;
 
@@ -38,7 +42,9 @@ export function App({ driver }: { driver: Driver }) {
 function Logo() {
   return (
     <div className="logo">
-      <img src="/favicon.svg" alt="" width={36} height={36} />
+      <span className="logo-mark" aria-hidden>
+        <svg viewBox="0 0 24 24"><path d="M12 21s-8-4.9-8-10.3A4.3 4.3 0 0 1 12 8.5a4.3 4.3 0 0 1 8 2.2C20 16.1 12 21 12 21z" /></svg>
+      </span>
       <div>
         <b>NMConnect</b>
         <small>Nuclear Medicine · Staff</small>
@@ -89,6 +95,7 @@ function Login({ driver }: { driver: Driver }) {
             Forgot password?
           </button>
         )}
+        <ThemePicker />
       </form>
     </div>
   );
@@ -151,6 +158,7 @@ function Shell({ driver, user }: { driver: Driver; user: UserProfile }) {
           <Logo />
           <Nav page={page} />
           <div className="side-foot">
+            <ThemePicker />
             <div className="who"><b>{user.name || user.email}</b><small>{user.email}</small></div>
             <button className="btn-outline" onClick={() => driver.signOut()}>Sign out</button>
           </div>
@@ -169,15 +177,17 @@ function Nav({ page }: { page: PageKey }) {
   const { rows: appts } = useCollection("appointments");
   const { rows: reqs } = useCollection("changeRequests");
   const { rows: docs } = useCollection("documents");
+  const { rows: slots } = useCollection("openSlots");
   const badges: Partial<Record<PageKey, number>> = {
-    requests: appts.filter((a) => a.status === "REQUESTED").length + reqs.filter((r) => r.status === "PENDING").length,
+    planning: appts.filter((a) => isUnplanned(a) && isScan(a.type)).length + slots.filter((x) => x.status === "CLAIMED").length,
+    requests: appts.filter((a) => a.status === "REQUESTED" && a.dateTime > 0).length + reqs.filter((r) => r.status === "PENDING").length,
     documents: docs.filter((d) => !d.reviewed).length,
   };
   return (
     <nav>
       {(Object.keys(PAGES) as PageKey[]).map((k) => (
         <a key={k} href={`#${k}`} className={k === page ? "on" : ""}>
-          <span aria-hidden>{PAGES[k].icon}</span>
+          <Icon name={k} />
           {PAGES[k].label}
           {!!badges[k] && <span className="badge">{badges[k]}</span>}
         </a>
