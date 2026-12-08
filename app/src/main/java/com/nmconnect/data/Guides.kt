@@ -68,6 +68,36 @@ object PrepGuide {
     )
 
     fun forType(type: ServiceType): List<String> = (specific[type.prepKey] ?: emptyList()) + common
+
+    private val expect = mapOf(
+        "fdg" to "Plan for about 2 to 3 hours with us. After a small injection you'll rest quietly in a calm room for about an hour, then lie still on the scanner for around 20 minutes. It doesn't hurt.",
+        "psma" to "Plan for about 2 to 3 hours. After the injection you'll rest for about an hour, then the scan itself takes around 20 minutes.",
+        "dota" to "Plan for about 2 hours. A small injection, some quiet rest, and a painless scan of about 20 to 30 minutes.",
+        "bone" to "You'll get a small injection, then you're free to step out, eat and drink for 2 to 3 hours before coming back for a painless scan of about 30 minutes.",
+        "thyroid" to "A short visit: a small injection, about 20 minutes of waiting, and a few minutes lying still under the camera.",
+        "renal" to "About an hour with us. You'll lie comfortably while the camera takes pictures for 20 to 30 minutes.",
+        "mpi" to "This test has two parts and can take most of a morning. Bring something to read, and a light snack. We'll guide you through each step.",
+        "hida" to "Plan for 2 to 4 hours. You'll lie comfortably under the camera while it takes pictures. Bring something to keep you company.",
+        "i131" to "You'll stay with us in a private room for a couple of days. Our team checks on you often, and you can talk to them any time through the intercom.",
+        "lu177" to "Treatment is a slow drip through a vein over about 30 to 60 minutes. You may stay overnight, and our team will look after you throughout.",
+        "opd" to "You'll meet one of our doctors, who will go through your reports and answer your questions. Write your questions down beforehand so nothing is forgotten.",
+    )
+
+    /** A short, reassuring description of what the visit is like. */
+    fun whatToExpect(type: ServiceType): String =
+        expect[type.prepKey] ?: "Our team will explain each step when you arrive. You can ask us anything."
+}
+
+/** Small reassuring lines shown on the patient's home screen. */
+object Comfort {
+    private val lines = listOf(
+        "It's normal to feel a little nervous before a scan. We're here, and you can ask us anything.",
+        "Bring someone along if it helps you feel at ease.",
+        "There are no silly questions. If something worries you, tell us.",
+        "Take a deep breath. Every step will be explained before it happens.",
+        "Drinking water and resting well before your visit really does help.",
+    )
+    fun forToday(): String = lines[(java.time.LocalDate.now().dayOfYear) % lines.size]
 }
 
 object RadiationSafety {

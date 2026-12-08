@@ -171,7 +171,7 @@ class FirebaseRepository : Repository {
 
     override suspend fun markDocumentReviewed(document: PatientDocument): Result<Unit> = runCatching {
         col("documents").document(document.id).update("reviewed", true).await()
-        notify(document.patientId, "Document received", "The department has reviewed your ${document.kind.label.lowercase()} (${document.fileName}).")
+        notify(document.patientId, "Thank you, we have it", "We've looked at your ${document.kind.label.lowercase()} (${document.fileName}).")
     }
 
     override suspend fun saveDoctor(doctor: Doctor): Result<Unit> = runCatching {
@@ -182,7 +182,7 @@ class FirebaseRepository : Repository {
     override suspend fun addHoliday(date: Long, name: String): Result<Unit> = runCatching {
         val ref = col("holidays").document()
         ref.set(Holiday(ref.id, Dates.startOfDay(date), name).toMap()).await()
-        notify("", "Department holiday", "The department is closed on ${Dates.date(date)} ($name).")
+        notify("", "A small heads-up", "We're closed on ${Dates.date(date)} ($name).")
     }
 
     override suspend fun removeHoliday(id: String): Result<Unit> = runCatching {

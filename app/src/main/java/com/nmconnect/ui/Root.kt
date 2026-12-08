@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -100,7 +101,8 @@ fun AppFrame(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(titles[route] ?: "NMConnect") },
+                title = { Text(titles[route] ?: "NMConnect", style = MaterialTheme.typography.titleLarge) },
+                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 navigationIcon = {
                     if (!isTab) IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 },
@@ -116,7 +118,7 @@ fun AppFrame(
             )
         },
         bottomBar = {
-            if (isTab) NavigationBar {
+            if (isTab) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                 tabs.forEach { t ->
                     NavigationBarItem(
                         selected = route == t.route,
@@ -157,14 +159,22 @@ private fun AuthScreen(vm: AppViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.height(32.dp))
-        Text("NMConnect", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-        Text("Nuclear Medicine Department", style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(24.dp))
+        androidx.compose.foundation.Image(
+            androidx.compose.ui.res.painterResource(com.nmconnect.R.drawable.illus_care), null, Modifier.size(132.dp),
+        )
+        Text(if (registering) "Let's get you started" else "Welcome, we're glad you're here",
+            style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+        Text(
+            if (registering) "It only takes a minute. Your details stay with our care team."
+            else "Your Nuclear Medicine care team, right in your pocket. Appointments, reports and answers, all in one gentle place.",
+            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(4.dp))
 
         if (vm.repo.isDemo) {
             InfoCard(highlight = true) {
-                Text("Demo mode", fontWeight = FontWeight.SemiBold)
+                Text("Just trying it out?", fontWeight = FontWeight.SemiBold)
                 Muted("Sample data only, kept on this phone. Sign in as patient@demo or staff@demo with any password. Do not enter real patient details.")
             }
         }
@@ -179,11 +189,11 @@ private fun AuthScreen(vm: AppViewModel) {
                             if (vm.repo.isDemo) email = if (r == Role.PATIENT) "patient@demo" else "staff@demo"
                         },
                         shape = SegmentedButtonDefaults.itemShape(i, Role.entries.size),
-                    ) { Text(if (r == Role.PATIENT) "Patient" else "Doctor / Staff") }
+                    ) { Text(if (r == Role.PATIENT) "I'm a patient" else "Doctor / Staff") }
                 }
             }
         } else {
-            OutlinedTextField(name, { name = it }, label = { Text("Full name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(name, { name = it }, label = { Text("Your name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(phone, { phone = it }, label = { Text("Mobile number") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
             OutlinedTextField(hospitalId, { hospitalId = it }, label = { Text("Hospital ID / UHID (if you have one)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
@@ -196,21 +206,21 @@ private fun AuthScreen(vm: AppViewModel) {
         if (registering) {
             androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
                 androidx.compose.material3.Checkbox(consent, { consent = it })
-                Text("I agree that the department may store my appointment details, reports and documents in this app for my care.",
+                Text("I'm happy for the care team to keep my appointments, reports and documents here, only to look after me.",
                     style = MaterialTheme.typography.bodySmall)
             }
             Button(
                 onClick = { vm.register(name.trim(), email, password, phone.trim(), hospitalId.trim()) },
                 enabled = !busy && consent && name.isNotBlank() && email.isNotBlank() && password.length >= 6,
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Create patient account") }
+            ) { Text("Create my account") }
             TextButton(onClick = { registering = false }) { Text("I already have an account") }
         } else {
             Button(onClick = { vm.signIn(email, password) }, enabled = !busy && email.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
                 Text("Sign in")
             }
-            if (loginAs == Role.PATIENT) TextButton(onClick = { registering = true }) { Text("New patient? Create an account") }
-            else Muted("Staff accounts are created by the department administrator.")
+            if (loginAs == Role.PATIENT) TextButton(onClick = { registering = true }) { Text("New here? Create your account") }
+            else Muted("Staff accounts are set up by the department administrator.")
         }
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
@@ -224,7 +234,7 @@ fun NotificationsScreen(vm: AppViewModel, padding: PaddingValues) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.padding(padding),
     ) {
-        emptyState(list.isEmpty(), "No notifications yet.")
+        emptyState(list.isEmpty(), "All quiet for now. We'll let you know when there's news.")
         items(list, key = { it.id }) { n ->
             InfoCard(highlight = !n.read, onClick = { if (!n.read) vm.markRead(n.id) }) {
                 Text(n.title, fontWeight = FontWeight.SemiBold)

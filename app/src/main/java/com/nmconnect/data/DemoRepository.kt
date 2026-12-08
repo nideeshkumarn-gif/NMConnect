@@ -41,6 +41,7 @@ class DemoRepository : Repository {
             Appointment("a3", "p1", demoPatient.name, ServiceType.I131_THERAPY, at(21, 8, 30), "Dr. K. Rao", AppointmentStatus.CONFIRMED, "Admission for 2 nights, isolation ward", 0, now()),
             Appointment("a4", "p2", demoPatient2.name, ServiceType.THYROID_SCAN, at(0, 10, 30), "Dr. S. Iyer", AppointmentStatus.CONFIRMED, "", 0, now()),
             Appointment("a5", "p2", demoPatient2.name, ServiceType.OPD_CONSULT, at(2, 11, 30), "", AppointmentStatus.REQUESTED, "Follow-up after Lu-177 cycle 2", 0, now()),
+            Appointment("a6", "p1", demoPatient.name, ServiceType.RENAL_DTPA, at(1, 11, 30), "", AppointmentStatus.CANCELLED, "Gamma camera under maintenance", 0, now()),
         )
     )
     private val requests = MutableStateFlow(
@@ -73,8 +74,8 @@ class DemoRepository : Repository {
     )
     private val notifications = MutableStateFlow(
         listOf(
-            AppNotification("n1", "p1", "Report ready", "Your ${ServiceType.BONE_SCAN.label} report is ready to view.", at(-8, 15), false),
-            AppNotification("n2", "", "Department notice", "The department is closed on Christmas (25 Dec).", now() - 3_600_000L, false),
+            AppNotification("n1", "p1", "Your report is ready", "Your ${ServiceType.BONE_SCAN.label} report is ready. Please go over it with your doctor.", at(-8, 15), false),
+            AppNotification("n2", "", "A small heads-up", "We're closed on Christmas (25 Dec). Wishing you and your family a peaceful day.", now() - 3_600_000L, false),
         )
     )
 
@@ -172,7 +173,7 @@ class DemoRepository : Repository {
 
     override suspend fun markDocumentReviewed(document: PatientDocument): Result<Unit> {
         documents.update { l -> l.map { if (it.id == document.id) it.copy(reviewed = true) else it } }
-        notify(document.patientId, "Document received", "The department has reviewed your ${document.kind.label.lowercase()} (${document.fileName}).")
+        notify(document.patientId, "Thank you, we have it", "We've looked at your ${document.kind.label.lowercase()} (${document.fileName}).")
         return Result.success(Unit)
     }
 
@@ -183,7 +184,7 @@ class DemoRepository : Repository {
 
     override suspend fun addHoliday(date: Long, name: String): Result<Unit> {
         holidays.update { it + Holiday(id(), Dates.startOfDay(date), name) }
-        notify("", "Department holiday", "The department is closed on ${Dates.date(date)} ($name).")
+        notify("", "A small heads-up", "We're closed on ${Dates.date(date)} ($name).")
         return Result.success(Unit)
     }
 
@@ -214,23 +215,35 @@ object Rules {
     }
 }
 
-/** Text of notifications sent to patients. */
+/** Text of notifications sent to patients. Written to sound like a caring person, not a system. */
 object Messages {
-    fun scheduledTitle(type: ServiceType) = if (type.category == ServiceCategory.THERAPY) "Therapy scheduled" else "Appointment scheduled"
+    fun scheduledTitle(type: ServiceType) =
+        if (type.category == ServiceCategory.THERAPY) "Your therapy date is set" else "We've booked a time for you"
     fun scheduledBody(type: ServiceType, dateTime: Long) =
-        "${type.label} on ${Dates.dateTime(dateTime)}. Open the app for preparation instructions."
+        "${type.label} on ${Dates.dateTime(dateTime)}. We've added a few simple steps to help you prepare. We'll be ready for you."
 
     fun statusMessage(a: Appointment, status: AppointmentStatus): Pair<String, String>? = when (status) {
-        AppointmentStatus.CONFIRMED -> "Appointment confirmed" to "${a.type.label} on ${Dates.dateTime(a.dateTime)} is confirmed."
-        AppointmentStatus.CHECKED_IN -> "Checked in" to "You are checked in for ${a.type.label}. Your token number is ${a.queueNumber}."
-        AppointmentStatus.REPORT_READY -> "Report ready" to "Your ${a.type.label} report is ready. Open Reports to view or download it."
-        AppointmentStatus.CANCELLED -> "Appointment cancelled" to "${a.type.label} on ${Dates.date(a.dateTime)} has been cancelled."
+        AppointmentStatus.CONFIRMED -> "You're all set" to
+            "Your ${a.type.label} on ${Dates.dateTime(a.dateTime)} is confirmed. If anything changes, just let us know in the app."
+        AppointmentStatus.CHECKED_IN -> "Welcome, you're checked in" to
+            "Your token number is ${a.queueNumber}. Please relax, we'll call you shortly."
+        AppointmentStatus.COMPLETED -> "Thank you for coming in" to
+            "Your ${a.type.label} is done. Our doctors are looking at it carefully, and we'll tell you as soon as your report is ready."
+        AppointmentStatus.REPORT_READY -> "Your report is ready" to
+            "Your ${a.type.label} report is ready. Please go over it with your doctor, and reach out if anything is unclear."
+        AppointmentStatus.CANCELLED -> "We're sorry, your appointment was cancelled" to
+            "Your ${a.type.label} on ${Dates.date(a.dateTime)} couldn't go ahead. Your care still matters to us. Whenever you're ready, tap Find a new time and we'll make room for you."
+        AppointmentStatus.NO_SHOW -> "We missed you today" to
+            "We hope you're okay. Whenever you're ready, you can pick a new time in the app."
         else -> null
     }
 
     fun requestResolved(r: ChangeRequest, approve: Boolean, note: String): Pair<String, String> {
-        val verb = if (approve) "approved" else "declined"
-        val extra = if (note.isNotBlank()) " Note from the department: $note" else ""
-        return "Request $verb" to "Your ${r.kind.label.lowercase()} request for ${r.appointmentLabel} was $verb.$extra"
+        val extra = if (note.isNotBlank()) " A note from us: $note" else ""
+        return if (approve) {
+            "Done, we've updated it for you" to "Your ${r.kind.label.lowercase()} request for ${r.appointmentLabel} has been taken care of.$extra"
+        } else {
+            "About your request" to "We couldn't arrange your ${r.kind.label.lowercase()} request for ${r.appointmentLabel} this time, and we're sorry.$extra Please call us and we'll work it out together."
+        }
     }
 }
