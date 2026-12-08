@@ -41,7 +41,7 @@ Every push builds APKs on GitHub Actions.
 
 1. Open the **Actions** tab → latest **Build Android APK** run → download **NMConnect-patient-debug-apk** or **NMConnect-staff-debug-apk**.
 2. Unzip and install the `.apk` on an Android phone (allow "install from unknown sources").
-3. Sign in as `patient@demo` (patient app) or `staff@demo` (staff app) with any password.
+3. Patient app: mobile `9000000001`, code `123456`. Staff app: `staff@demo`, any password.
 
 Demo mode uses sample data kept only on the phone, and it resets when the app closes.
 **Never enter real patient information in Demo mode.**

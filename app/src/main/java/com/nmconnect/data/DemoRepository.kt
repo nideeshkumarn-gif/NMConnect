@@ -1,5 +1,6 @@
 package com.nmconnect.data
 
+import android.app.Activity
 import android.net.Uri
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,7 +22,7 @@ import java.util.UUID
 class DemoRepository : Repository {
     override val isDemo = true
 
-    private val demoPatient = UserProfile("p1", "Anita Sharma", "patient@demo", "+91 90000 00001", Role.PATIENT, "NM-2026-0142")
+    private val demoPatient = UserProfile("p1", "Anita Sharma", "patient@demo", "+919000000001", Role.PATIENT, "NM-2026-0142")
     private val demoPatient2 = UserProfile("p2", "Rahul Menon", "rahul@demo", "+91 90000 00002", Role.PATIENT, "NM-2026-0188")
     private val demoStaff = UserProfile("s1", "Dept. Front Desk", "staff@demo", "", Role.STAFF, "")
 
@@ -96,6 +97,33 @@ class DemoRepository : Repository {
     }
 
     override suspend fun signOut() { _currentUser.value = null }
+
+    private var pendingPhone = ""
+    private fun digits(p: String) = p.filter { it.isDigit() }.takeLast(10)
+
+    override suspend fun sendOtp(activity: Activity, phoneE164: String): Result<Boolean> {
+        pendingPhone = phoneE164
+        return Result.success(false)
+    }
+
+    override suspend fun verifyOtp(code: String): Result<UserProfile?> {
+        if (code.trim() != DEMO_OTP) return Result.failure(IllegalArgumentException("In Demo mode the code is $DEMO_OTP"))
+        val user = users.value.firstOrNull { it.phone.isNotBlank() && digits(it.phone) == digits(pendingPhone) }
+        _currentUser.value = user
+        return Result.success(user)
+    }
+
+    override suspend fun completePatientProfile(name: String, hospitalId: String): Result<UserProfile> {
+        val user = UserProfile(id(), name, "", pendingPhone, Role.PATIENT, hospitalId)
+        users.update { it + user }
+        _currentUser.value = user
+        return Result.success(user)
+    }
+
+    companion object {
+        const val DEMO_OTP = "123456"
+        const val DEMO_PATIENT_PHONE = "9000000001"
+    }
 
     // ---------- Reads ----------
     private fun <T> scoped(flow: Flow<List<T>>, user: UserProfile, owner: (T) -> String): Flow<List<T>> =

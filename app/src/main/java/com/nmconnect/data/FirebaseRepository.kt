@@ -1,6 +1,14 @@
 package com.nmconnect.data
 
+import android.app.Activity
 import android.net.Uri
+import com.google.firebase.FirebaseException
+import com.google.firebase.auth.PhoneAuthCredential
+import com.google.firebase.auth.PhoneAuthOptions
+import com.google.firebase.auth.PhoneAuthProvider
+import kotlinx.coroutines.suspendCancellableCoroutine
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
@@ -75,6 +83,57 @@ class FirebaseRepository : Repository {
     override suspend fun signOut() {
         auth.signOut()
         _currentUser.value = null
+        verificationId = null
+        instantCredential = null
+    }
+
+    // ---------- Mobile number (SMS code) sign-in ----------
+    private var verificationId: String? = null
+    private var resendToken: PhoneAuthProvider.ForceResendingToken? = null
+    private var instantCredential: PhoneAuthCredential? = null
+    private var pendingPhone = ""
+
+    override suspend fun sendOtp(activity: Activity, phoneE164: String): Result<Boolean> =
+        suspendCancellableCoroutine { cont ->
+            pendingPhone = phoneE164
+            val callbacks = object : PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
+                override fun onVerificationCompleted(credential: PhoneAuthCredential) {
+                    instantCredential = credential
+                    if (cont.isActive) cont.resume(Result.success(true))
+                }
+                override fun onVerificationFailed(e: FirebaseException) {
+                    if (cont.isActive) cont.resume(Result.failure(e))
+                }
+                override fun onCodeSent(id: String, token: PhoneAuthProvider.ForceResendingToken) {
+                    verificationId = id
+                    resendToken = token
+                    if (cont.isActive) cont.resume(Result.success(false))
+                }
+            }
+            val builder = PhoneAuthOptions.newBuilder(auth)
+                .setPhoneNumber(phoneE164)
+                .setTimeout(60L, TimeUnit.SECONDS)
+                .setActivity(activity)
+                .setCallbacks(callbacks)
+            resendToken?.let { builder.setForceResendingToken(it) }
+            PhoneAuthProvider.verifyPhoneNumber(builder.build())
+        }
+
+    override suspend fun verifyOtp(code: String): Result<UserProfile?> = runCatching {
+        val credential = instantCredential
+            ?: PhoneAuthProvider.getCredential(verificationId ?: error("Please ask for a code first."), code.trim())
+        val res = auth.signInWithCredential(credential).await()
+        instantCredential = null
+        val doc = col("users").document(res.user!!.uid).get().await()
+        if (doc.exists()) doc.toUser().also { _currentUser.value = it } else null
+    }
+
+    override suspend fun completePatientProfile(name: String, hospitalId: String): Result<UserProfile> = runCatching {
+        val u = auth.currentUser ?: error("Please verify your mobile number again.")
+        val profile = UserProfile(u.uid, name, u.email.orEmpty(), u.phoneNumber ?: pendingPhone, Role.PATIENT, hospitalId)
+        col("users").document(profile.uid).set(profile.toMap()).await()
+        _currentUser.value = profile
+        profile
     }
 
     // ---------- Reads ----------

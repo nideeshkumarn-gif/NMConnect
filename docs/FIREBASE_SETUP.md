@@ -8,7 +8,18 @@ Until this is done the apps run in Demo mode.
 2. Google Analytics: you can turn it off.
 
 ## 2. Turn on sign-in
-**Build → Authentication → Get started → Sign-in method → Email/Password → Enable → Save.**
+**Build → Authentication → Get started → Sign-in method**, then enable both:
+- **Phone**: patients sign in with their mobile number and a one-time SMS code.
+- **Email/Password**: staff sign in with email and password.
+
+**SMS cost:** sending codes needs the **Blaze (pay as you go)** plan (also needed for Storage below).
+Each SMS is charged by Google at a small per-message rate that depends on the country; check the current
+India rate at <https://firebase.google.com/pricing> and set a budget alert. Patients only get a code when they
+sign in on a new phone or after signing out, so the count stays low.
+Under **Authentication → Settings → SMS region policy**, you can allow only India (+91) to avoid abuse.
+
+For testing without spending SMS: **Sign-in method → Phone → Phone numbers for testing** → add e.g.
+`+91 90000 00000` with code `123456`.
 
 ## 3. Create the database (Firestore)
 1. **Build → Firestore Database → Create database.**
@@ -29,7 +40,14 @@ If you skip Storage for now, everything works except sending documents and attac
 1. **Project settings (gear icon) → General → Your apps → Add app → Android.**
    - Package name: `com.nmconnect` → Register app. Skip the remaining steps.
 2. Add another Android app with package name `com.nmconnect.staff`.
-3. Download **`google-services.json`** (download it *after* adding both apps so it contains both).
+3. **Add the signing fingerprints** (needed for SMS sign-in). In **Project settings → Your apps**, open each of
+   the two apps → **Add fingerprint**, and add both of these (they belong to the NMConnect release key):
+   - SHA-1: `4F:D3:F8:04:1F:9A:FC:52:EE:19:17:C6:39:82:4F:63:EA:51:85:7C`
+   - SHA-256: `C8:ED:4F:DB:42:9A:40:78:02:1C:B3:0E:98:A7:F9:74:4C:DD:8B:41:08:22:2D:3C:F2:3F:3C:27:D9:C0:08:F5`
+
+   Only the published app (from the QR link) is signed with this key. Test builds from pull requests use a
+   throwaway key, so SMS sign-in only works on the published app.
+4. Download **`google-services.json`** (download it *after* adding both apps so it contains both).
 
 ## 6. Give the config to GitHub
 GitHub → repository **Settings → Secrets and variables → Actions → New repository secret**
@@ -47,7 +65,7 @@ For each doctor / staff member:
      `phone` = (optional), `hospitalId` = (leave empty)
 3. They sign in on the **NMConnect Staff** app.
 
-Patients create their own accounts in the patient app. Nobody can make themselves staff from the app.
+Patients create their own accounts in the patient app: mobile number → SMS code → their name. Nobody can make themselves staff from the app.
 
 ## 8. First things to do in the Staff app
 - **Manage → Add a doctor** for each doctor, with OPD days and hours.

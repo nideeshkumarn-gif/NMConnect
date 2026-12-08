@@ -1,5 +1,6 @@
 package com.nmconnect.data
 
+import android.app.Activity
 import android.net.Uri
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,6 +20,13 @@ interface Repository {
     suspend fun signIn(email: String, password: String): Result<UserProfile>
     suspend fun registerPatient(name: String, email: String, password: String, phone: String, hospitalId: String): Result<UserProfile>
     suspend fun signOut()
+
+    // Mobile number sign-in (patients). sendOtp returns true if the phone was verified
+    // instantly without needing the code; verifyOtp returns null for a new patient who
+    // still has to tell us their name (completePatientProfile).
+    suspend fun sendOtp(activity: Activity, phoneE164: String): Result<Boolean>
+    suspend fun verifyOtp(code: String): Result<UserProfile?>
+    suspend fun completePatientProfile(name: String, hospitalId: String): Result<UserProfile>
 
     fun appointments(user: UserProfile): Flow<List<Appointment>>
     fun changeRequests(user: UserProfile): Flow<List<ChangeRequest>>

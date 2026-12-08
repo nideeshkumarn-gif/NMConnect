@@ -1,5 +1,6 @@
 package com.nmconnect.ui
 
+import android.app.Activity
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -65,7 +66,41 @@ class AppViewModel : ViewModel() {
     fun signIn(email: String, password: String) = act(null) { repo.signIn(email, password) }
     fun register(name: String, email: String, password: String, phone: String, hospitalId: String) =
         act("Welcome to NMConnect") { repo.registerPatient(name, email, password, phone, hospitalId) }
-    fun signOut() = viewModelScope.launch { repo.signOut() }
+    fun signOut() = viewModelScope.launch { repo.signOut(); _phoneStep.value = PhoneStep.PHONE }
+
+    // ----- Mobile number sign-in -----
+    enum class PhoneStep { PHONE, CODE, PROFILE }
+    private val _phoneStep = MutableStateFlow(PhoneStep.PHONE)
+    val phoneStep = _phoneStep.asStateFlow()
+    private val _phone = MutableStateFlow("")
+    val phone = _phone.asStateFlow()
+
+    fun sendOtp(activity: Activity, phoneE164: String) = viewModelScope.launch {
+        _busy.value = true
+        _phone.value = phoneE164
+        val r = repo.sendOtp(activity, phoneE164)
+        _busy.value = false
+        r.onSuccess { instant ->
+            if (instant) verifyOtp("")
+            else {
+                _phoneStep.value = PhoneStep.CODE
+                _message.value = "We've sent a 6-digit code to $phoneE164"
+            }
+        }.onFailure { _message.value = "We couldn't send the code. Please check the number and try again." }
+    }
+
+    fun verifyOtp(code: String) = viewModelScope.launch {
+        _busy.value = true
+        val r = repo.verifyOtp(code)
+        _busy.value = false
+        r.onSuccess { profile -> if (profile == null) _phoneStep.value = PhoneStep.PROFILE }
+            .onFailure { _message.value = if (repo.isDemo) it.message else "That code didn't work. Please check it and try again." }
+    }
+
+    fun changeNumber() { _phoneStep.value = PhoneStep.PHONE }
+
+    fun completeProfile(name: String, hospitalId: String) =
+        act("Welcome to NMConnect, ${name.substringBefore(" ")}") { repo.completePatientProfile(name, hospitalId) }
 
     fun requestAppointment(type: ServiceType, dateTime: Long, notes: String, onDone: () -> Unit) =
         act("Request sent. You will be notified when it is confirmed.", onDone) { repo.requestAppointment(me(), type, dateTime, notes) }

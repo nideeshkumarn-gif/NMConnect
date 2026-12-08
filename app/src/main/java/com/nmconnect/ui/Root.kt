@@ -10,6 +10,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -162,19 +167,12 @@ fun AppFrame(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AuthScreen(vm: AppViewModel) {
-    var registering by rememberSaveable { mutableStateOf(false) }
-    val loginAs = appAudience
-    var name by rememberSaveable { mutableStateOf("") }
-    var email by rememberSaveable { mutableStateOf(if (vm.repo.isDemo) (if (appAudience == Role.PATIENT) "patient@demo" else "staff@demo") else "") }
-    var password by rememberSaveable { mutableStateOf("") }
-    var phone by rememberSaveable { mutableStateOf("") }
-    var hospitalId by rememberSaveable { mutableStateOf("") }
-    var consent by rememberSaveable { mutableStateOf(false) }
     val busy by vm.busy.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
+    val step by vm.phoneStep.collectAsStateWithLifecycle()
+    val isPatientApp = appAudience == Role.PATIENT
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(24.dp),
@@ -185,57 +183,113 @@ private fun AuthScreen(vm: AppViewModel) {
         androidx.compose.foundation.Image(
             androidx.compose.ui.res.painterResource(com.nmconnect.R.drawable.illus_care), null, Modifier.size(132.dp),
         )
-        Text(if (registering) "Let's get you started" else if (appAudience == Role.STAFF) "NMConnect Staff" else "Welcome, we're glad you're here",
-            style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
-        Text(
-            if (registering) "It only takes a minute. Your details stay with our care team."
-            else if (appAudience == Role.STAFF) "Department of Nuclear Medicine"
-            else "Your Nuclear Medicine care team, right in your pocket. Appointments, reports and answers, all in one gentle place.",
-            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
-        )
+        val (title, subtitle) = when {
+            !isPatientApp -> "NMConnect Staff" to "Department of Nuclear Medicine"
+            step == AppViewModel.PhoneStep.PROFILE -> "Lovely to meet you" to "Just tell us your name, and you're all set. Your details stay with our care team."
+            else -> "Welcome, we're glad you're here" to
+                "Your Nuclear Medicine care team, right in your pocket. Appointments, reports and answers, all in one gentle place."
+        }
+        Text(title, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+        Text(subtitle, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         Spacer(Modifier.height(4.dp))
 
         if (vm.repo.isDemo) {
             InfoCard(highlight = true) {
                 Text("Just trying it out?", fontWeight = FontWeight.SemiBold)
-                Muted("Sample data only, kept on this phone. Sign in as ${if (appAudience == Role.PATIENT) "patient@demo" else "staff@demo"} with any password. Do not enter real patient details.")
+                Muted(
+                    if (isPatientApp) "Sample data only, kept on this phone. Use mobile ${com.nmconnect.data.DemoRepository.DEMO_PATIENT_PHONE} (or any number to try signing up) and code ${com.nmconnect.data.DemoRepository.DEMO_OTP}. Do not enter real patient details."
+                    else "Sample data only, kept on this phone. Sign in as staff@demo with any password."
+                )
             }
         }
 
-        if (!registering) {
-            if (loginAs == Role.STAFF) Text("Staff sign in", style = MaterialTheme.typography.titleMedium)
-        } else {
-            OutlinedTextField(name, { name = it }, label = { Text("Your name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            OutlinedTextField(phone, { phone = it }, label = { Text("Mobile number") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
-            OutlinedTextField(hospitalId, { hospitalId = it }, label = { Text("Hospital ID / UHID (if you have one)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        }
-        OutlinedTextField(email, { email = it }, label = { Text("Email") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
-        OutlinedTextField(password, { password = it }, label = { Text("Password") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-            visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+        if (isPatientApp) PatientPhoneSignIn(vm, step, busy) else StaffEmailSignIn(vm, busy)
 
-        if (registering) {
+        message?.let { Text(it, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center) }
+    }
+}
+
+private fun Context.findActivity(): Activity? {
+    var c: Context? = this
+    while (c is ContextWrapper) {
+        if (c is Activity) return c
+        c = c.baseContext
+    }
+    return null
+}
+
+@Composable
+private fun PatientPhoneSignIn(vm: AppViewModel, step: AppViewModel.PhoneStep, busy: Boolean) {
+    val context = LocalContext.current
+    val sentTo by vm.phone.collectAsStateWithLifecycle()
+    var countryCode by rememberSaveable { mutableStateOf("+91") }
+    var number by rememberSaveable { mutableStateOf("") }
+    var code by rememberSaveable { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
+    var hospitalId by rememberSaveable { mutableStateOf("") }
+    var consent by rememberSaveable { mutableStateOf(false) }
+
+    when (step) {
+        AppViewModel.PhoneStep.PHONE -> {
+            androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(countryCode, { countryCode = it.filter { c -> c == '+' || c.isDigit() }.take(4) },
+                    label = { Text("Code") }, singleLine = true, modifier = Modifier.width(88.dp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
+                OutlinedTextField(number, { number = it.filter { c -> c.isDigit() }.take(12) },
+                    label = { Text("Your mobile number") }, singleLine = true, modifier = Modifier.weight(1f),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
+            }
+            Muted("We'll send you a one-time code by SMS. No password to remember.")
+            Button(
+                onClick = { context.findActivity()?.let { vm.sendOtp(it, countryCode + number) } },
+                enabled = !busy && number.length >= 10,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Send me a code") }
+        }
+        AppViewModel.PhoneStep.CODE -> {
+            Text("Enter the 6-digit code we sent to $sentTo", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            OutlinedTextField(code, { code = it.filter { c -> c.isDigit() }.take(6) },
+                label = { Text("Code") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
+            Button(onClick = { vm.verifyOtp(code) }, enabled = !busy && code.length == 6, modifier = Modifier.fillMaxWidth()) {
+                Text("Continue")
+            }
+            androidx.compose.foundation.layout.Row {
+                TextButton(onClick = { code = ""; vm.changeNumber() }) { Text("Change number") }
+                TextButton(onClick = { context.findActivity()?.let { vm.sendOtp(it, sentTo) } }, enabled = !busy) { Text("Send again") }
+            }
+        }
+        AppViewModel.PhoneStep.PROFILE -> {
+            OutlinedTextField(name, { name = it }, label = { Text("Your name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(hospitalId, { hospitalId = it }, label = { Text("Hospital ID / UHID (if you have one)") },
+                modifier = Modifier.fillMaxWidth(), singleLine = true)
             androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
                 androidx.compose.material3.Checkbox(consent, { consent = it })
                 Text("I'm happy for the care team to keep my appointments, reports and documents here, only to look after me.",
                     style = MaterialTheme.typography.bodySmall)
             }
             Button(
-                onClick = { vm.register(name.trim(), email, password, phone.trim(), hospitalId.trim()) },
-                enabled = !busy && consent && name.isNotBlank() && email.isNotBlank() && password.length >= 6,
+                onClick = { vm.completeProfile(name.trim(), hospitalId.trim()) },
+                enabled = !busy && consent && name.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Create my account") }
-            TextButton(onClick = { registering = false }) { Text("I already have an account") }
-        } else {
-            Button(onClick = { vm.signIn(email, password) }, enabled = !busy && email.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-                Text("Sign in")
-            }
-            if (loginAs == Role.PATIENT) TextButton(onClick = { registering = true }) { Text("New here? Create your account") }
-            else Muted("Staff accounts are set up by the department administrator.")
+            ) { Text("Get started") }
         }
-        message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
+}
+
+@Composable
+private fun StaffEmailSignIn(vm: AppViewModel, busy: Boolean) {
+    var email by rememberSaveable { mutableStateOf(if (vm.repo.isDemo) "staff@demo" else "") }
+    var password by rememberSaveable { mutableStateOf("") }
+    Text("Staff sign in", style = MaterialTheme.typography.titleMedium)
+    OutlinedTextField(email, { email = it }, label = { Text("Email") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
+    OutlinedTextField(password, { password = it }, label = { Text("Password") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+        visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+    Button(onClick = { vm.signIn(email, password) }, enabled = !busy && email.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+        Text("Sign in")
+    }
+    Muted("Staff accounts are set up by the department administrator.")
 }
 
 @Composable
