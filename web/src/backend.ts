@@ -213,7 +213,7 @@ export class Staff {
     const cycles: Cycle[] = [];
     for (const c of next.cycles) {
       const old = prev?.cycles.find((x) => x.number === c.number);
-      const cur = { ...c };
+      let cur = { ...c };
       if (cur.status === "PLANNED" && cur.date > 0 && !cur.appointmentId) {
         const appt: Omit<Appointment, "id"> = {
           patientId: next.patientId, patientName: next.patientName, type: next.type, dateTime: cur.date, doctorName: "",
@@ -229,6 +229,8 @@ export class Staff {
         } else if ((cur.status === "POSTPONED" || cur.status === "CANCELLED") && old.status !== cur.status) {
           await this.d.update("appointments", cur.appointmentId, { status: "CANCELLED" });
           await this.notify(next.patientId, cur.status === "POSTPONED" ? Messages.therapyPostponed(next, cur) : Messages.therapyCancelled(next, cur));
+          // Like the app: a re-dated cycle later gets a fresh appointment and "date is set".
+          cur = { ...cur, appointmentId: "" };
         } else if (cur.status === "DONE" && old.status !== "DONE") {
           await this.d.update("appointments", cur.appointmentId, { status: "COMPLETED" });
         }
