@@ -8,12 +8,12 @@ NMConnect will hold health information (appointments, reports, documents). Befor
 2. **This GitHub repository is public.** Never commit patient data, real reports, screenshots with patient
    details, `google-services.json` with production keys you want private, or signing keys.
    Consider making the repository private.
-3. **Use the security rules** in `firestore.rules` and `storage.rules`, and test them with the Firebase
+3. **Use the security rules** in `firestore.rules`, and test them with the Firebase
    Emulator before going live. Patients can only read their own records; only staff can publish reports.
 4. **Staff accounts** are created only by an administrator. Remove access promptly when staff leave.
-5. **Choose the data region** (e.g. `asia-south1` Mumbai) when creating Firestore and Storage; it cannot be changed later.
-6. **Report links**: Firebase download URLs work for anyone who has the link. A later version should fetch
-   files through the authenticated SDK (or short-lived signed URLs) instead of sharing long-lived links.
+5. **Choose the data region** (e.g. `asia-south1` Mumbai) when creating Firestore; it cannot be changed later.
+6. **Files** (reports, documents) are kept inside Firestore and can only be read by signed-in staff or the
+   patient they belong to; there are no shareable public links.
 7. **Demo mode** is for showing the app only. Never type real patient details into it.
 8. **Patient information text** in `Guides.kt` is general sample guidance; the department must review
    and approve it before it is shown to patients.

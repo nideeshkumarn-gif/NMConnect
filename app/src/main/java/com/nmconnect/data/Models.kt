@@ -149,3 +149,6 @@ data class AppNotification(
     val createdAt: Long = 0L,
     val read: Boolean = false,
 )
+
+/** A file's contents in memory, e.g. a report PDF or a photo of a document. */
+class LocalFile(val name: String, val mime: String, val bytes: ByteArray)

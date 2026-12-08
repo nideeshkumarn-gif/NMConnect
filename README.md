@@ -48,16 +48,13 @@ Demo mode uses sample data kept only on the phone, and it resets when the app cl
 
 ## Going live with Firebase
 
-1. Create a project at <https://console.firebase.google.com> (choose a region close to the hospital, e.g. `asia-south1`).
-2. Add an Android app with package name `com.nmconnect` and download `google-services.json`.
-3. Enable **Authentication → Email/Password**, **Firestore**, and **Storage**.
-4. Deploy the security rules in this repo: `firebase deploy --only firestore:rules,storage`.
-5. Either put `google-services.json` in `app/` (it is git-ignored) for local builds, or add its contents as a
-   repository secret named `GOOGLE_SERVICES_JSON` so GitHub Actions builds the live version.
-6. Create staff accounts: add the user in Firebase Authentication, then in Firestore create
-   `users/{uid}` with `role: "STAFF"` and `name`. Patients register themselves in the app.
-7. Add doctors in the app (Manage tab) or in Firestore `doctors`.
-8. Edit `app/src/main/java/com/nmconnect/data/Guides.kt` with your department's address, phone and approved
+Follow [docs/FIREBASE_SETUP.md](docs/FIREBASE_SETUP.md). In short: create a Firebase project (free Spark plan,
+no card), enable Email/Password sign-in, create Firestore in `asia-south1` and paste `firestore.rules`, register
+`com.nmconnect` and `com.nmconnect.staff`, add `google-services.json` as the `GOOGLE_SERVICES_JSON` secret,
+create staff users, then add doctors and holidays in the Staff app. Files (reports, documents) are stored
+inside Firestore, up to 5 MB each.
+
+Finally, edit `app/src/main/java/com/nmconnect/data/Guides.kt` with your department's address, phone and approved
    patient instructions.
 
 Step-by-step Firebase setup: [docs/FIREBASE_SETUP.md](docs/FIREBASE_SETUP.md). See [docs/PLAN.md](docs/PLAN.md) for the design and roadmap, and [docs/PRIVACY.md](docs/PRIVACY.md) before using real patient data.

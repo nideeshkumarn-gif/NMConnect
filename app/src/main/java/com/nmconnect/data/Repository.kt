@@ -1,7 +1,6 @@
 package com.nmconnect.data
 
 import android.app.Activity
-import android.net.Uri
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -42,14 +41,16 @@ interface Repository {
     // Patient actions
     suspend fun requestAppointment(user: UserProfile, type: ServiceType, dateTime: Long, notes: String): Result<Unit>
     suspend fun submitChangeRequest(user: UserProfile, appointment: Appointment, kind: RequestKind, preferredDate: Long, reason: String): Result<Unit>
-    suspend fun uploadDocument(user: UserProfile, kind: DocKind, uri: Uri, fileName: String, note: String): Result<Unit>
+    suspend fun uploadDocument(user: UserProfile, kind: DocKind, file: LocalFile, note: String): Result<Unit>
     suspend fun markNotificationRead(id: String)
 
     // Staff actions
     suspend fun scheduleAppointment(patient: UserProfile, type: ServiceType, dateTime: Long, doctorName: String, notes: String): Result<Unit>
     suspend fun updateAppointmentStatus(appointment: Appointment, status: AppointmentStatus, queueNumber: Int = appointment.queueNumber): Result<Unit>
     suspend fun resolveChangeRequest(request: ChangeRequest, approve: Boolean, staffNote: String): Result<Unit>
-    suspend fun publishReport(appointment: Appointment, summary: String, fileUri: Uri?): Result<Unit>
+    suspend fun publishReport(appointment: Appointment, summary: String, file: LocalFile?): Result<Unit>
+    /** Loads a file saved by [uploadDocument] or [publishReport], from its `fileUrl` reference. */
+    suspend fun fetchFile(ref: String): Result<LocalFile>
     suspend fun markDocumentReviewed(document: PatientDocument): Result<Unit>
     suspend fun saveDoctor(doctor: Doctor): Result<Unit>
     suspend fun addHoliday(date: Long, name: String): Result<Unit>

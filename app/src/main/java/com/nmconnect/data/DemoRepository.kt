@@ -1,7 +1,6 @@
 package com.nmconnect.data
 
 import android.app.Activity
-import android.net.Uri
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -153,11 +152,17 @@ class DemoRepository : Repository {
         return Result.success(Unit)
     }
 
-    override suspend fun uploadDocument(user: UserProfile, kind: DocKind, uri: Uri, fileName: String, note: String): Result<Unit> {
-        // Demo mode does not copy the file anywhere; it only records that it was sent.
-        documents.update { it + PatientDocument(id(), user.uid, user.name, kind, fileName, "", note, now(), false) }
+    // Demo mode keeps files in memory only; they disappear when the app closes.
+    private val files = mutableMapOf<String, LocalFile>()
+    private fun keep(file: LocalFile): String = "mem://" + id().also { files[it] = file }
+
+    override suspend fun uploadDocument(user: UserProfile, kind: DocKind, file: LocalFile, note: String): Result<Unit> {
+        documents.update { it + PatientDocument(id(), user.uid, user.name, kind, file.name, keep(file), note, now(), false) }
         return Result.success(Unit)
     }
+
+    override suspend fun fetchFile(ref: String): Result<LocalFile> =
+        files[ref.removePrefix("mem://")]?.let { Result.success(it) } ?: Result.failure(IllegalStateException("File not found"))
 
     override suspend fun markNotificationRead(id: String) {
         notifications.update { l -> l.map { if (it.id == id) it.copy(read = true) else it } }
@@ -196,8 +201,8 @@ class DemoRepository : Repository {
         return Result.success(Unit)
     }
 
-    override suspend fun publishReport(appointment: Appointment, summary: String, fileUri: Uri?): Result<Unit> {
-        reports.update { it + Report(id(), appointment.patientId, appointment.id, appointment.type.label, summary, "", now()) }
+    override suspend fun publishReport(appointment: Appointment, summary: String, file: LocalFile?): Result<Unit> {
+        reports.update { it + Report(id(), appointment.patientId, appointment.id, appointment.type.label, summary, file?.let { f -> keep(f) } ?: "", now()) }
         return updateAppointmentStatus(appointment, AppointmentStatus.REPORT_READY)
     }
 

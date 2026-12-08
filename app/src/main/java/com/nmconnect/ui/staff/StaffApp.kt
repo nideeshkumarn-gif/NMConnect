@@ -65,7 +65,6 @@ import com.nmconnect.ui.common.Muted
 import com.nmconnect.ui.common.SectionTitle
 import com.nmconnect.ui.common.StatusChip
 import com.nmconnect.ui.common.emptyState
-import com.nmconnect.ui.common.openUrl
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -253,7 +252,7 @@ private fun PatientsScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
                 if (d.note.isNotBlank()) Muted(d.note)
                 Muted(Dates.dateTime(d.uploadedAt))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (d.fileUrl.isNotBlank()) OutlinedButton(onClick = { openUrl(context, d.fileUrl) }) { Text("Open") }
+                    if (d.fileUrl.isNotBlank()) OutlinedButton(onClick = { vm.openFile(context, d.fileUrl) }) { Text("Open") }
                     if (!d.reviewed) Button(onClick = { vm.reviewed(d) }) { Text("Mark reviewed") }
                 }
             }
@@ -310,6 +309,7 @@ private fun ScheduleScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
 
 @Composable
 private fun PublishReportScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues, id: String) {
+    val context = LocalContext.current
     val appts by vm.appointments.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val a = appts.firstOrNull { it.id == id }
@@ -331,13 +331,13 @@ private fun PublishReportScreen(vm: AppViewModel, nav: NavHostController, paddin
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 OutlinedButton(onClick = { picker.launch("application/pdf") }) { Text(if (file == null) "Attach signed report PDF" else "PDF attached ✓") }
-                if (vm.repo.isDemo) Muted("Demo mode: the PDF is not stored.")
+                Muted("PDF up to 5 MB.")
             }
         }
         item {
             Button(
                 enabled = !busy,
-                onClick = { vm.publishReport(a, summary.trim(), file) { nav.popBackStack() } },
+                onClick = { vm.publishReport(context, a, summary.trim(), file) { nav.popBackStack() } },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Publish and notify patient") }
         }

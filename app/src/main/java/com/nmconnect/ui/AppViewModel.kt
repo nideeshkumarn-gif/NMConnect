@@ -1,7 +1,12 @@
 package com.nmconnect.ui
 
 import android.app.Activity
+import android.content.Context
 import android.net.Uri
+import com.nmconnect.ui.common.Files
+import com.nmconnect.ui.common.openUrl
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nmconnect.NMConnectApp
@@ -114,8 +119,24 @@ class AppViewModel : ViewModel() {
         act("Request sent. You will be notified when it is confirmed.", onDone) { repo.requestAppointment(me(), type, dateTime, notes) }
     fun submitChange(a: Appointment, kind: RequestKind, preferredDate: Long, reason: String, onDone: () -> Unit) =
         act("${kind.label} request sent to the department.", onDone) { repo.submitChangeRequest(me(), a, kind, preferredDate, reason) }
-    fun upload(kind: DocKind, uri: Uri, fileName: String, note: String, onDone: () -> Unit) =
-        act("$fileName sent to the department.", onDone) { repo.uploadDocument(me(), kind, uri, fileName, note) }
+    fun upload(context: Context, kind: DocKind, uri: Uri, note: String, onDone: () -> Unit) =
+        act("Thank you, we've received it.", onDone) {
+            withContext(Dispatchers.IO) { Files.read(context.applicationContext, uri) }
+                .fold({ repo.uploadDocument(me(), kind, it, note) }, { Result.failure<Unit>(it) })
+        }
+
+    /** Opens a report or document. Old-style web links open in the browser. */
+    fun openFile(context: Context, ref: String) {
+        if (ref.startsWith("http")) { openUrl(context, ref); return }
+        viewModelScope.launch {
+            _busy.value = true
+            val r = repo.fetchFile(ref)
+            _busy.value = false
+            r.onSuccess { f ->
+                runCatching { Files.open(context, f) }.onFailure { _message.value = "This phone has no app that can open this file." }
+            }.onFailure { _message.value = "We couldn't load this file. Please check your internet and try again." }
+        }
+    }
     fun markRead(id: String) = viewModelScope.launch { repo.markNotificationRead(id) }
 
     fun schedule(patient: UserProfile, type: ServiceType, dateTime: Long, doctor: String, notes: String, onDone: () -> Unit) =
@@ -124,8 +145,12 @@ class AppViewModel : ViewModel() {
         act("${a.patientName}: ${status.label}") { repo.updateAppointmentStatus(a, status, queue) }
     fun resolve(r: ChangeRequest, approve: Boolean, note: String) =
         act(if (approve) "Request approved" else "Request declined") { repo.resolveChangeRequest(r, approve, note) }
-    fun publishReport(a: Appointment, summary: String, file: Uri?, onDone: () -> Unit) =
-        act("Report published and patient notified.", onDone) { repo.publishReport(a, summary, file) }
+    fun publishReport(context: Context, a: Appointment, summary: String, file: Uri?, onDone: () -> Unit) =
+        act("Report published and patient notified.", onDone) {
+            if (file == null) repo.publishReport(a, summary, null)
+            else withContext(Dispatchers.IO) { Files.read(context.applicationContext, file) }
+                .fold({ repo.publishReport(a, summary, it) }, { Result.failure<Unit>(it) })
+        }
     fun reviewed(d: PatientDocument) = act("Marked as reviewed") { repo.markDocumentReviewed(d) }
     fun saveDoctor(d: Doctor) = act("Saved") { repo.saveDoctor(d) }
     fun addHoliday(date: Long, name: String) = act("Holiday added and patients notified.") { repo.addHoliday(date, name) }
