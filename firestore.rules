@@ -1,0 +1,65 @@
+rules_version = '2';
+// NMConnect Firestore rules. Deploy with: firebase deploy --only firestore:rules
+// Patients can only see their own records; staff (users/{uid}.role == "STAFF") see everything.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isStaff() {
+      return signedIn() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'STAFF';
+    }
+    function ownsExisting() { return signedIn() && resource.data.patientId == request.auth.uid; }
+    function ownsNew() { return signedIn() && request.resource.data.patientId == request.auth.uid; }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isStaff());
+      // Patients register themselves; nobody can make themselves staff from the app.
+      allow create: if signedIn() && request.auth.uid == uid && request.resource.data.role == 'PATIENT';
+      allow update: if signedIn() && request.auth.uid == uid && request.resource.data.role == resource.data.role;
+      allow delete: if false;
+    }
+
+    match /appointments/{id} {
+      allow read: if isStaff() || ownsExisting();
+      allow create: if isStaff() || (ownsNew() && request.resource.data.status == 'REQUESTED');
+      allow update, delete: if isStaff();
+    }
+
+    match /changeRequests/{id} {
+      allow read: if isStaff() || ownsExisting();
+      allow create: if ownsNew() && request.resource.data.status == 'PENDING';
+      allow update, delete: if isStaff();
+    }
+
+    match /reports/{id} {
+      allow read: if isStaff() || ownsExisting();
+      allow write: if isStaff();
+    }
+
+    match /documents/{id} {
+      allow read: if isStaff() || ownsExisting();
+      allow create: if ownsNew() && request.resource.data.reviewed == false;
+      allow update, delete: if isStaff();
+    }
+
+    match /doctors/{id} {
+      allow read: if signedIn();
+      allow write: if isStaff();
+    }
+
+    match /holidays/{id} {
+      allow read: if signedIn();
+      allow write: if isStaff();
+    }
+
+    // userId == "" means a notice for everyone.
+    match /notifications/{id} {
+      allow read: if signedIn() &&
+        (resource.data.userId == request.auth.uid || resource.data.userId == '' || isStaff());
+      allow create, delete: if isStaff();
+      allow update: if isStaff() ||
+        (signedIn() && resource.data.userId == request.auth.uid &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']));
+    }
+  }
+}

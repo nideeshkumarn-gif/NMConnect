@@ -1,0 +1,236 @@
+package com.nmconnect.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.currentBackStackEntryAsState
+import com.nmconnect.data.Role
+import com.nmconnect.ui.common.InfoCard
+import com.nmconnect.ui.common.Muted
+import com.nmconnect.ui.common.emptyState
+import com.nmconnect.ui.patient.PatientApp
+import com.nmconnect.ui.staff.StaffApp
+
+@Composable
+fun NMConnectRoot(vm: AppViewModel = viewModel()) {
+    val user by vm.user.collectAsStateWithLifecycle()
+    when (user?.role) {
+        null -> AuthScreen(vm)
+        Role.PATIENT -> PatientApp(vm)
+        Role.STAFF -> StaffApp(vm)
+    }
+}
+
+data class Tab(val route: String, val label: String, val icon: ImageVector)
+
+/** Shared frame for the patient and staff apps: top bar, bottom tabs, snackbar messages. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppFrame(
+    vm: AppViewModel,
+    nav: NavHostController,
+    tabs: List<Tab>,
+    titles: Map<String, String>,
+    unread: Int,
+    onNotifications: () -> Unit,
+    content: @Composable (PaddingValues) -> Unit,
+) {
+    val snackbar = remember { SnackbarHostState() }
+    val message by vm.message.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    LaunchedEffect(message) {
+        message?.let { snackbar.showSnackbar(it); vm.clearMessage() }
+    }
+    val entry by nav.currentBackStackEntryAsState()
+    val route = entry?.destination?.route?.substringBefore("/") ?: tabs.first().route
+    val isTab = tabs.any { it.route == route }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(titles[route] ?: "NMConnect") },
+                navigationIcon = {
+                    if (!isTab) IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                },
+                actions = {
+                    if (busy) CircularProgressIndicator(Modifier.padding(end = 8.dp).size(24.dp))
+                    IconButton(onClick = onNotifications) {
+                        BadgedBox(badge = { if (unread > 0) Badge { Text("$unread") } }) {
+                            Icon(Icons.Filled.Notifications, "Notifications")
+                        }
+                    }
+                    IconButton(onClick = { vm.signOut() }) { Icon(Icons.AutoMirrored.Filled.Logout, "Sign out") }
+                },
+            )
+        },
+        bottomBar = {
+            if (isTab) NavigationBar {
+                tabs.forEach { t ->
+                    NavigationBarItem(
+                        selected = route == t.route,
+                        onClick = {
+                            nav.navigate(t.route) {
+                                popUpTo(tabs.first().route) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                        icon = { Icon(t.icon, null) },
+                        label = { Text(t.label) },
+                    )
+                }
+            }
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+        content = content,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AuthScreen(vm: AppViewModel) {
+    var registering by rememberSaveable { mutableStateOf(false) }
+    var loginAs by rememberSaveable { mutableStateOf(Role.PATIENT) }
+    var name by rememberSaveable { mutableStateOf("") }
+    var email by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    var phone by rememberSaveable { mutableStateOf("") }
+    var hospitalId by rememberSaveable { mutableStateOf("") }
+    var consent by rememberSaveable { mutableStateOf(false) }
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    val message by vm.message.collectAsStateWithLifecycle()
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.height(32.dp))
+        Text("NMConnect", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        Text("Nuclear Medicine Department", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(8.dp))
+
+        if (vm.repo.isDemo) {
+            InfoCard(highlight = true) {
+                Text("Demo mode", fontWeight = FontWeight.SemiBold)
+                Muted("Sample data only, kept on this phone. Sign in as patient@demo or staff@demo with any password. Do not enter real patient details.")
+            }
+        }
+
+        if (!registering) {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                Role.entries.forEachIndexed { i, r ->
+                    SegmentedButton(
+                        selected = loginAs == r,
+                        onClick = {
+                            loginAs = r
+                            if (vm.repo.isDemo) email = if (r == Role.PATIENT) "patient@demo" else "staff@demo"
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(i, Role.entries.size),
+                    ) { Text(if (r == Role.PATIENT) "Patient" else "Doctor / Staff") }
+                }
+            }
+        } else {
+            OutlinedTextField(name, { name = it }, label = { Text("Full name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(phone, { phone = it }, label = { Text("Mobile number") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
+            OutlinedTextField(hospitalId, { hospitalId = it }, label = { Text("Hospital ID / UHID (if you have one)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        }
+        OutlinedTextField(email, { email = it }, label = { Text("Email") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
+        OutlinedTextField(password, { password = it }, label = { Text("Password") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+            visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+
+        if (registering) {
+            androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Checkbox(consent, { consent = it })
+                Text("I agree that the department may store my appointment details, reports and documents in this app for my care.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            Button(
+                onClick = { vm.register(name.trim(), email, password, phone.trim(), hospitalId.trim()) },
+                enabled = !busy && consent && name.isNotBlank() && email.isNotBlank() && password.length >= 6,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Create patient account") }
+            TextButton(onClick = { registering = false }) { Text("I already have an account") }
+        } else {
+            Button(onClick = { vm.signIn(email, password) }, enabled = !busy && email.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                Text("Sign in")
+            }
+            if (loginAs == Role.PATIENT) TextButton(onClick = { registering = true }) { Text("New patient? Create an account") }
+            else Muted("Staff accounts are created by the department administrator.")
+        }
+        message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
+}
+
+@Composable
+fun NotificationsScreen(vm: AppViewModel, padding: PaddingValues) {
+    val list by vm.notifications.collectAsStateWithLifecycle()
+    androidx.compose.foundation.lazy.LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(padding),
+    ) {
+        emptyState(list.isEmpty(), "No notifications yet.")
+        items(list, key = { it.id }) { n ->
+            InfoCard(highlight = !n.read, onClick = { if (!n.read) vm.markRead(n.id) }) {
+                Text(n.title, fontWeight = FontWeight.SemiBold)
+                Text(n.body, style = MaterialTheme.typography.bodyMedium)
+                Muted(com.nmconnect.data.Dates.dateTime(n.createdAt))
+            }
+        }
+    }
+}

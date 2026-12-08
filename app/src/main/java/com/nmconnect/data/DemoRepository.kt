@@ -1,0 +1,236 @@
+package com.nmconnect.data
+
+import android.net.Uri
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import java.time.DayOfWeek
+import java.time.LocalTime
+import java.util.UUID
+
+/**
+ * Offline demo backend with sample data, used when no Firebase project is configured.
+ * Data lives in memory and resets when the app is closed. No real patient data
+ * should ever be entered in Demo mode.
+ *
+ * Sign in with patient@demo or staff@demo and any password.
+ */
+class DemoRepository : Repository {
+    override val isDemo = true
+
+    private val demoPatient = UserProfile("p1", "Anita Sharma", "patient@demo", "+91 90000 00001", Role.PATIENT, "NM-2026-0142")
+    private val demoPatient2 = UserProfile("p2", "Rahul Menon", "rahul@demo", "+91 90000 00002", Role.PATIENT, "NM-2026-0188")
+    private val demoStaff = UserProfile("s1", "Dept. Front Desk", "staff@demo", "", Role.STAFF, "")
+
+    private val users = MutableStateFlow(listOf(demoPatient, demoPatient2, demoStaff))
+    private val _currentUser = MutableStateFlow<UserProfile?>(null)
+    override val currentUser: StateFlow<UserProfile?> = _currentUser.asStateFlow()
+
+    private val today = Dates.today()
+    private fun at(daysFromToday: Long, h: Int, m: Int = 0) = Dates.millis(today.plusDays(daysFromToday), LocalTime.of(h, m))
+    private fun id() = UUID.randomUUID().toString()
+    private fun now() = System.currentTimeMillis()
+
+    private val appointments = MutableStateFlow(
+        listOf(
+            Appointment("a1", "p1", demoPatient.name, ServiceType.PET_CT_FDG, at(3, 9, 30), "Dr. K. Rao", AppointmentStatus.CONFIRMED, "Bring previous CT CD", 0, now()),
+            Appointment("a2", "p1", demoPatient.name, ServiceType.BONE_SCAN, at(-10, 10, 30), "Dr. S. Iyer", AppointmentStatus.REPORT_READY, "", 4, now()),
+            Appointment("a3", "p1", demoPatient.name, ServiceType.I131_THERAPY, at(21, 8, 30), "Dr. K. Rao", AppointmentStatus.CONFIRMED, "Admission for 2 nights, isolation ward", 0, now()),
+            Appointment("a4", "p2", demoPatient2.name, ServiceType.THYROID_SCAN, at(0, 10, 30), "Dr. S. Iyer", AppointmentStatus.CONFIRMED, "", 0, now()),
+            Appointment("a5", "p2", demoPatient2.name, ServiceType.OPD_CONSULT, at(2, 11, 30), "", AppointmentStatus.REQUESTED, "Follow-up after Lu-177 cycle 2", 0, now()),
+        )
+    )
+    private val requests = MutableStateFlow(
+        listOf(
+            ChangeRequest("r1", "a4", "p2", demoPatient2.name, ServiceType.THYROID_SCAN.label, RequestKind.RESCHEDULE, Dates.millis(today.plusDays(7)), "Travelling for work", RequestStatus.PENDING, "", now()),
+        )
+    )
+    private val reports = MutableStateFlow(
+        listOf(
+            Report("rep1", "p1", "a2", ServiceType.BONE_SCAN.label, "No scintigraphic evidence of skeletal metastases. (Sample text for demo.)", "", at(-8, 15)),
+        )
+    )
+    private val documents = MutableStateFlow(
+        listOf(
+            PatientDocument("d1", "p2", demoPatient2.name, DocKind.FOLLOW_UP_REPORT, "PSA_Nov2026.pdf", "", "PSA after cycle 2", now() - 86_400_000L, false),
+        )
+    )
+    private val doctors = MutableStateFlow(
+        listOf(
+            Doctor("doc1", "Dr. K. Rao", "Professor & Head", listOf(1, 3, 5), "9:00 AM – 1:00 PM", true, ""),
+            Doctor("doc2", "Dr. S. Iyer", "Associate Professor", listOf(2, 4, 6), "9:00 AM – 1:00 PM", true, ""),
+            Doctor("doc3", "Dr. P. Das", "Assistant Professor", listOf(1, 2, 3, 4, 5), "2:00 PM – 4:00 PM", false, "On leave till Monday"),
+        )
+    )
+    private val holidays = MutableStateFlow(
+        listOf(
+            Holiday("h1", Dates.millis(today.withMonth(12).withDayOfMonth(25)), "Christmas"),
+            Holiday("h2", Dates.millis(today.plusYears(1).withMonth(1).withDayOfMonth(26)), "Republic Day"),
+        )
+    )
+    private val notifications = MutableStateFlow(
+        listOf(
+            AppNotification("n1", "p1", "Report ready", "Your ${ServiceType.BONE_SCAN.label} report is ready to view.", at(-8, 15), false),
+            AppNotification("n2", "", "Department notice", "The department is closed on Christmas (25 Dec).", now() - 3_600_000L, false),
+        )
+    )
+
+    // ---------- Auth ----------
+    override suspend fun signIn(email: String, password: String): Result<UserProfile> {
+        val user = users.value.firstOrNull { it.email.equals(email.trim(), ignoreCase = true) }
+            ?: return Result.failure(IllegalArgumentException("Demo accounts: patient@demo or staff@demo (any password)"))
+        _currentUser.value = user
+        return Result.success(user)
+    }
+
+    override suspend fun registerPatient(name: String, email: String, password: String, phone: String, hospitalId: String): Result<UserProfile> {
+        if (users.value.any { it.email.equals(email, true) }) return Result.failure(IllegalArgumentException("Email already registered"))
+        val user = UserProfile(id(), name, email.trim(), phone, Role.PATIENT, hospitalId)
+        users.update { it + user }
+        _currentUser.value = user
+        return Result.success(user)
+    }
+
+    override suspend fun signOut() { _currentUser.value = null }
+
+    // ---------- Reads ----------
+    private fun <T> scoped(flow: Flow<List<T>>, user: UserProfile, owner: (T) -> String): Flow<List<T>> =
+        flow.map { list -> if (user.role == Role.STAFF) list else list.filter { owner(it) == user.uid } }
+
+    override fun appointments(user: UserProfile) = scoped(appointments, user) { it.patientId }.map { l -> l.sortedBy { it.dateTime } }
+    override fun changeRequests(user: UserProfile) = scoped(requests, user) { it.patientId }.map { l -> l.sortedByDescending { it.createdAt } }
+    override fun reports(user: UserProfile) = scoped(reports, user) { it.patientId }.map { l -> l.sortedByDescending { it.readyAt } }
+    override fun documents(user: UserProfile) = scoped(documents, user) { it.patientId }.map { l -> l.sortedByDescending { it.uploadedAt } }
+    override fun notifications(user: UserProfile): Flow<List<AppNotification>> =
+        notifications.map { l -> l.filter { it.userId.isEmpty() || it.userId == user.uid }.sortedByDescending { it.createdAt } }
+    override fun doctors(): Flow<List<Doctor>> = doctors
+    override fun holidays(): Flow<List<Holiday>> = holidays.map { l -> l.sortedBy { it.date } }
+    override fun patients(): Flow<List<UserProfile>> = users.map { l -> l.filter { it.role == Role.PATIENT } }
+
+    // ---------- Patient actions ----------
+    override suspend fun requestAppointment(user: UserProfile, type: ServiceType, dateTime: Long, notes: String): Result<Unit> {
+        Rules.validateDate(dateTime, holidays.value)?.let { return Result.failure(IllegalArgumentException(it)) }
+        appointments.update { it + Appointment(id(), user.uid, user.name, type, dateTime, "", AppointmentStatus.REQUESTED, notes, 0, now()) }
+        return Result.success(Unit)
+    }
+
+    override suspend fun submitChangeRequest(user: UserProfile, appointment: Appointment, kind: RequestKind, preferredDate: Long, reason: String): Result<Unit> {
+        requests.update { it + ChangeRequest(id(), appointment.id, user.uid, user.name, appointment.type.label, kind, preferredDate, reason, RequestStatus.PENDING, "", now()) }
+        return Result.success(Unit)
+    }
+
+    override suspend fun uploadDocument(user: UserProfile, kind: DocKind, uri: Uri, fileName: String, note: String): Result<Unit> {
+        // Demo mode does not copy the file anywhere; it only records that it was sent.
+        documents.update { it + PatientDocument(id(), user.uid, user.name, kind, fileName, "", note, now(), false) }
+        return Result.success(Unit)
+    }
+
+    override suspend fun markNotificationRead(id: String) {
+        notifications.update { l -> l.map { if (it.id == id) it.copy(read = true) else it } }
+    }
+
+    // ---------- Staff actions ----------
+    private fun notify(userId: String, title: String, body: String) {
+        notifications.update { it + AppNotification(id(), userId, title, body, now(), false) }
+    }
+
+    override suspend fun scheduleAppointment(patient: UserProfile, type: ServiceType, dateTime: Long, doctorName: String, notes: String): Result<Unit> {
+        Rules.validateDate(dateTime, holidays.value)?.let { return Result.failure(IllegalArgumentException(it)) }
+        appointments.update { it + Appointment(id(), patient.uid, patient.name, type, dateTime, doctorName, AppointmentStatus.CONFIRMED, notes, 0, now()) }
+        notify(patient.uid, Messages.scheduledTitle(type), Messages.scheduledBody(type, dateTime))
+        return Result.success(Unit)
+    }
+
+    override suspend fun updateAppointmentStatus(appointment: Appointment, status: AppointmentStatus, queueNumber: Int): Result<Unit> {
+        appointments.update { l -> l.map { if (it.id == appointment.id) it.copy(status = status, queueNumber = queueNumber) else it } }
+        Messages.statusMessage(appointment.copy(queueNumber = queueNumber), status)?.let { (t, b) -> notify(appointment.patientId, t, b) }
+        return Result.success(Unit)
+    }
+
+    override suspend fun resolveChangeRequest(request: ChangeRequest, approve: Boolean, staffNote: String): Result<Unit> {
+        requests.update { l -> l.map { if (it.id == request.id) it.copy(status = if (approve) RequestStatus.APPROVED else RequestStatus.DECLINED, staffNote = staffNote) else it } }
+        if (approve) {
+            appointments.update { l ->
+                l.map { a ->
+                    if (a.id != request.appointmentId) a
+                    else Rules.applyApprovedRequest(a, request)
+                }
+            }
+        }
+        val (t, b) = Messages.requestResolved(request, approve, staffNote)
+        notify(request.patientId, t, b)
+        return Result.success(Unit)
+    }
+
+    override suspend fun publishReport(appointment: Appointment, summary: String, fileUri: Uri?): Result<Unit> {
+        reports.update { it + Report(id(), appointment.patientId, appointment.id, appointment.type.label, summary, "", now()) }
+        return updateAppointmentStatus(appointment, AppointmentStatus.REPORT_READY)
+    }
+
+    override suspend fun markDocumentReviewed(document: PatientDocument): Result<Unit> {
+        documents.update { l -> l.map { if (it.id == document.id) it.copy(reviewed = true) else it } }
+        notify(document.patientId, "Document received", "The department has reviewed your ${document.kind.label.lowercase()} (${document.fileName}).")
+        return Result.success(Unit)
+    }
+
+    override suspend fun saveDoctor(doctor: Doctor): Result<Unit> {
+        doctors.update { l -> if (l.any { it.id == doctor.id }) l.map { if (it.id == doctor.id) doctor else it } else l + doctor.copy(id = id()) }
+        return Result.success(Unit)
+    }
+
+    override suspend fun addHoliday(date: Long, name: String): Result<Unit> {
+        holidays.update { it + Holiday(id(), Dates.startOfDay(date), name) }
+        notify("", "Department holiday", "The department is closed on ${Dates.date(date)} ($name).")
+        return Result.success(Unit)
+    }
+
+    override suspend fun removeHoliday(id: String): Result<Unit> {
+        holidays.update { l -> l.filterNot { it.id == id } }
+        return Result.success(Unit)
+    }
+}
+
+/** Booking rules shared by both backends. */
+object Rules {
+    /** Returns an error message, or null when the date can be booked. */
+    fun validateDate(dateTime: Long, holidays: List<Holiday>): String? {
+        val d = Dates.toLocalDate(dateTime)
+        if (d.isBefore(Dates.today())) return "Please choose a future date."
+        if (d.dayOfWeek == DayOfWeek.SUNDAY) return "The department is closed on Sundays."
+        holidays.firstOrNull { Dates.toLocalDate(it.date) == d }?.let { return "The department is closed on ${Dates.date(it.date)} (${it.name})." }
+        return null
+    }
+
+    fun applyApprovedRequest(a: Appointment, r: ChangeRequest): Appointment = when (r.kind) {
+        RequestKind.RESCHEDULE -> {
+            val oldTime = Dates.toLocalDateTime(a.dateTime).toLocalTime()
+            val newTime = if (r.preferredDate > 0) Dates.millis(Dates.toLocalDate(r.preferredDate), oldTime) else a.dateTime
+            a.copy(dateTime = newTime, status = AppointmentStatus.CONFIRMED)
+        }
+        RequestKind.UNABLE_TO_COME, RequestKind.CANCEL -> a.copy(status = AppointmentStatus.CANCELLED)
+    }
+}
+
+/** Text of notifications sent to patients. */
+object Messages {
+    fun scheduledTitle(type: ServiceType) = if (type.category == ServiceCategory.THERAPY) "Therapy scheduled" else "Appointment scheduled"
+    fun scheduledBody(type: ServiceType, dateTime: Long) =
+        "${type.label} on ${Dates.dateTime(dateTime)}. Open the app for preparation instructions."
+
+    fun statusMessage(a: Appointment, status: AppointmentStatus): Pair<String, String>? = when (status) {
+        AppointmentStatus.CONFIRMED -> "Appointment confirmed" to "${a.type.label} on ${Dates.dateTime(a.dateTime)} is confirmed."
+        AppointmentStatus.CHECKED_IN -> "Checked in" to "You are checked in for ${a.type.label}. Your token number is ${a.queueNumber}."
+        AppointmentStatus.REPORT_READY -> "Report ready" to "Your ${a.type.label} report is ready. Open Reports to view or download it."
+        AppointmentStatus.CANCELLED -> "Appointment cancelled" to "${a.type.label} on ${Dates.date(a.dateTime)} has been cancelled."
+        else -> null
+    }
+
+    fun requestResolved(r: ChangeRequest, approve: Boolean, note: String): Pair<String, String> {
+        val verb = if (approve) "approved" else "declined"
+        val extra = if (note.isNotBlank()) " Note from the department: $note" else ""
+        return "Request $verb" to "Your ${r.kind.label.lowercase()} request for ${r.appointmentLabel} was $verb.$extra"
+    }
+}
