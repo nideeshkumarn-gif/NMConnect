@@ -1,0 +1,259 @@
+package com.nmconnect.data
+
+import android.net.Uri
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
+import com.google.firebase.storage.FirebaseStorage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+
+/**
+ * Live backend on Firebase. Collections:
+ *   users, appointments, changeRequests, reports, documents, doctors, holidays, notifications.
+ * Access control is enforced server-side by firestore.rules and storage.rules in the repo root;
+ * the filters here only keep queries within what those rules allow.
+ *
+ * Staff accounts are not self-registered: create the user in Firebase Auth, then set
+ * users/{uid}.role = "STAFF" from the Firebase console.
+ */
+class FirebaseRepository : Repository {
+    override val isDemo = false
+
+    private val auth = FirebaseAuth.getInstance()
+    private val db = FirebaseFirestore.getInstance()
+    private val storage = FirebaseStorage.getInstance()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    private val _currentUser = MutableStateFlow<UserProfile?>(null)
+    override val currentUser: StateFlow<UserProfile?> = _currentUser.asStateFlow()
+
+    init {
+        auth.currentUser?.uid?.let { uid ->
+            scope.launch { _currentUser.value = runCatching { loadProfile(uid) }.getOrNull() }
+        }
+    }
+
+    private fun now() = System.currentTimeMillis()
+    private fun col(name: String) = db.collection(name)
+
+    // ---------- Auth ----------
+    private suspend fun loadProfile(uid: String): UserProfile {
+        val doc = col("users").document(uid).get().await()
+        if (!doc.exists()) error("Profile not found. Please contact the department.")
+        return doc.toUser()
+    }
+
+    override suspend fun signIn(email: String, password: String): Result<UserProfile> = runCatching {
+        val res = auth.signInWithEmailAndPassword(email.trim(), password).await()
+        val profile = loadProfile(res.user!!.uid)
+        _currentUser.value = profile
+        profile
+    }
+
+    override suspend fun registerPatient(name: String, email: String, password: String, phone: String, hospitalId: String): Result<UserProfile> = runCatching {
+        val res = auth.createUserWithEmailAndPassword(email.trim(), password).await()
+        val profile = UserProfile(res.user!!.uid, name, email.trim(), phone, Role.PATIENT, hospitalId)
+        col("users").document(profile.uid).set(profile.toMap()).await()
+        _currentUser.value = profile
+        profile
+    }
+
+    override suspend fun signOut() {
+        auth.signOut()
+        _currentUser.value = null
+    }
+
+    // ---------- Reads ----------
+    private fun <T : Any> listen(query: Query, mapper: (DocumentSnapshot) -> T): Flow<List<T>> = callbackFlow {
+        val reg = query.addSnapshotListener { snap, err ->
+            if (err != null) {
+                trySend(emptyList())
+                return@addSnapshotListener
+            }
+            trySend(snap?.documents?.mapNotNull { runCatching { mapper(it) }.getOrNull() } ?: emptyList())
+        }
+        awaitClose { reg.remove() }
+    }
+
+    private fun scoped(collection: String, user: UserProfile): Query =
+        if (user.role == Role.STAFF) col(collection) else col(collection).whereEqualTo("patientId", user.uid)
+
+    override fun appointments(user: UserProfile) = listen(scoped("appointments", user)) { it.toAppointment() }.map { l -> l.sortedBy { it.dateTime } }
+    override fun changeRequests(user: UserProfile) = listen(scoped("changeRequests", user)) { it.toRequest() }.map { l -> l.sortedByDescending { it.createdAt } }
+    override fun reports(user: UserProfile) = listen(scoped("reports", user)) { it.toReport() }.map { l -> l.sortedByDescending { it.readyAt } }
+    override fun documents(user: UserProfile) = listen(scoped("documents", user)) { it.toDocument() }.map { l -> l.sortedByDescending { it.uploadedAt } }
+    override fun notifications(user: UserProfile) =
+        listen(col("notifications").whereIn("userId", listOf(user.uid, ""))) { it.toNotification() }.map { l -> l.sortedByDescending { it.createdAt } }
+    override fun doctors() = listen(col("doctors")) { it.toDoctor() }.map { l -> l.sortedBy { it.name } }
+    override fun holidays() = listen(col("holidays")) { it.toHoliday() }.map { l -> l.sortedBy { it.date } }
+    override fun patients() = listen(col("users").whereEqualTo("role", Role.PATIENT.name)) { it.toUser() }.map { l -> l.sortedBy { it.name } }
+
+    // ---------- Patient actions ----------
+    override suspend fun requestAppointment(user: UserProfile, type: ServiceType, dateTime: Long, notes: String): Result<Unit> = runCatching {
+        Rules.validateDate(dateTime, holidays().first())?.let { error(it) }
+        val ref = col("appointments").document()
+        ref.set(Appointment(ref.id, user.uid, user.name, type, dateTime, "", AppointmentStatus.REQUESTED, notes, 0, now()).toMap()).await()
+    }
+
+    override suspend fun submitChangeRequest(user: UserProfile, appointment: Appointment, kind: RequestKind, preferredDate: Long, reason: String): Result<Unit> = runCatching {
+        val ref = col("changeRequests").document()
+        ref.set(ChangeRequest(ref.id, appointment.id, user.uid, user.name, appointment.type.label, kind, preferredDate, reason, RequestStatus.PENDING, "", now()).toMap()).await()
+    }
+
+    override suspend fun uploadDocument(user: UserProfile, kind: DocKind, uri: Uri, fileName: String, note: String): Result<Unit> = runCatching {
+        val ref = col("documents").document()
+        val file = storage.reference.child("patient-uploads/${user.uid}/${ref.id}_${fileName.replace("/", "_")}")
+        file.putFile(uri).await()
+        val url = file.downloadUrl.await().toString()
+        ref.set(PatientDocument(ref.id, user.uid, user.name, kind, fileName, url, note, now(), false).toMap()).await()
+    }
+
+    override suspend fun markNotificationRead(id: String) {
+        runCatching { col("notifications").document(id).update("read", true).await() }
+    }
+
+    // ---------- Staff actions ----------
+    private suspend fun notify(userId: String, title: String, body: String) {
+        val ref = col("notifications").document()
+        ref.set(AppNotification(ref.id, userId, title, body, now(), false).toMap()).await()
+    }
+
+    override suspend fun scheduleAppointment(patient: UserProfile, type: ServiceType, dateTime: Long, doctorName: String, notes: String): Result<Unit> = runCatching {
+        Rules.validateDate(dateTime, holidays().first())?.let { error(it) }
+        val ref = col("appointments").document()
+        ref.set(Appointment(ref.id, patient.uid, patient.name, type, dateTime, doctorName, AppointmentStatus.CONFIRMED, notes, 0, now()).toMap()).await()
+        notify(patient.uid, Messages.scheduledTitle(type), Messages.scheduledBody(type, dateTime))
+    }
+
+    override suspend fun updateAppointmentStatus(appointment: Appointment, status: AppointmentStatus, queueNumber: Int): Result<Unit> = runCatching {
+        col("appointments").document(appointment.id).update(mapOf("status" to status.name, "queueNumber" to queueNumber)).await()
+        Messages.statusMessage(appointment.copy(queueNumber = queueNumber), status)?.let { (t, b) -> notify(appointment.patientId, t, b) }
+    }
+
+    override suspend fun resolveChangeRequest(request: ChangeRequest, approve: Boolean, staffNote: String): Result<Unit> = runCatching {
+        col("changeRequests").document(request.id).update(
+            mapOf("status" to (if (approve) RequestStatus.APPROVED else RequestStatus.DECLINED).name, "staffNote" to staffNote)
+        ).await()
+        if (approve) {
+            val apptRef = col("appointments").document(request.appointmentId)
+            val appt = apptRef.get().await().toAppointment()
+            apptRef.set(Rules.applyApprovedRequest(appt, request).toMap(), SetOptions.merge()).await()
+        }
+        val (t, b) = Messages.requestResolved(request, approve, staffNote)
+        notify(request.patientId, t, b)
+    }
+
+    override suspend fun publishReport(appointment: Appointment, summary: String, fileUri: Uri?): Result<Unit> = runCatching {
+        val ref = col("reports").document()
+        var url = ""
+        if (fileUri != null) {
+            val file = storage.reference.child("reports/${appointment.patientId}/${ref.id}.pdf")
+            file.putFile(fileUri).await()
+            url = file.downloadUrl.await().toString()
+        }
+        ref.set(Report(ref.id, appointment.patientId, appointment.id, appointment.type.label, summary, url, now()).toMap()).await()
+        updateAppointmentStatus(appointment, AppointmentStatus.REPORT_READY).getOrThrow()
+    }
+
+    override suspend fun markDocumentReviewed(document: PatientDocument): Result<Unit> = runCatching {
+        col("documents").document(document.id).update("reviewed", true).await()
+        notify(document.patientId, "Thank you, we have it", "We've looked at your ${document.kind.label.lowercase()} (${document.fileName}).")
+    }
+
+    override suspend fun saveDoctor(doctor: Doctor): Result<Unit> = runCatching {
+        val ref = if (doctor.id.isBlank()) col("doctors").document() else col("doctors").document(doctor.id)
+        ref.set(doctor.copy(id = ref.id).toMap()).await()
+    }
+
+    override suspend fun addHoliday(date: Long, name: String): Result<Unit> = runCatching {
+        val ref = col("holidays").document()
+        ref.set(Holiday(ref.id, Dates.startOfDay(date), name).toMap()).await()
+        notify("", "A small heads-up", "We're closed on ${Dates.date(date)} ($name).")
+    }
+
+    override suspend fun removeHoliday(id: String): Result<Unit> = runCatching {
+        col("holidays").document(id).delete().await()
+    }
+}
+
+// ---------- Firestore mapping ----------
+
+private inline fun <reified E : Enum<E>> enumOr(value: String?, default: E): E =
+    value?.let { v -> enumValues<E>().firstOrNull { it.name == v } } ?: default
+
+private fun DocumentSnapshot.str(key: String) = getString(key) ?: ""
+private fun DocumentSnapshot.long(key: String) = getLong(key) ?: 0L
+
+private fun UserProfile.toMap() = mapOf(
+    "uid" to uid, "name" to name, "email" to email, "phone" to phone, "role" to role.name, "hospitalId" to hospitalId,
+)
+private fun DocumentSnapshot.toUser() = UserProfile(
+    id, str("name"), str("email"), str("phone"), enumOr(getString("role"), Role.PATIENT), str("hospitalId"),
+)
+
+private fun Appointment.toMap() = mapOf(
+    "patientId" to patientId, "patientName" to patientName, "type" to type.name, "dateTime" to dateTime,
+    "doctorName" to doctorName, "status" to status.name, "notes" to notes, "queueNumber" to queueNumber, "createdAt" to createdAt,
+)
+private fun DocumentSnapshot.toAppointment() = Appointment(
+    id, str("patientId"), str("patientName"), enumOr(getString("type"), ServiceType.OPD_CONSULT), long("dateTime"),
+    str("doctorName"), enumOr(getString("status"), AppointmentStatus.REQUESTED), str("notes"), long("queueNumber").toInt(), long("createdAt"),
+)
+
+private fun ChangeRequest.toMap() = mapOf(
+    "appointmentId" to appointmentId, "patientId" to patientId, "patientName" to patientName, "appointmentLabel" to appointmentLabel,
+    "kind" to kind.name, "preferredDate" to preferredDate, "reason" to reason, "status" to status.name, "staffNote" to staffNote, "createdAt" to createdAt,
+)
+private fun DocumentSnapshot.toRequest() = ChangeRequest(
+    id, str("appointmentId"), str("patientId"), str("patientName"), str("appointmentLabel"), enumOr(getString("kind"), RequestKind.RESCHEDULE),
+    long("preferredDate"), str("reason"), enumOr(getString("status"), RequestStatus.PENDING), str("staffNote"), long("createdAt"),
+)
+
+private fun Report.toMap() = mapOf(
+    "patientId" to patientId, "appointmentId" to appointmentId, "title" to title, "summary" to summary, "fileUrl" to fileUrl, "readyAt" to readyAt,
+)
+private fun DocumentSnapshot.toReport() = Report(
+    id, str("patientId"), str("appointmentId"), str("title"), str("summary"), str("fileUrl"), long("readyAt"),
+)
+
+private fun PatientDocument.toMap() = mapOf(
+    "patientId" to patientId, "patientName" to patientName, "kind" to kind.name, "fileName" to fileName, "fileUrl" to fileUrl,
+    "note" to note, "uploadedAt" to uploadedAt, "reviewed" to reviewed,
+)
+private fun DocumentSnapshot.toDocument() = PatientDocument(
+    id, str("patientId"), str("patientName"), enumOr(getString("kind"), DocKind.OTHER), str("fileName"), str("fileUrl"),
+    str("note"), long("uploadedAt"), getBoolean("reviewed") ?: false,
+)
+
+private fun Doctor.toMap() = mapOf(
+    "name" to name, "designation" to designation, "opdDays" to opdDays, "hours" to hours, "availableToday" to availableToday, "note" to note,
+)
+private fun DocumentSnapshot.toDoctor(): Doctor {
+    @Suppress("UNCHECKED_CAST")
+    val days = (get("opdDays") as? List<Number>)?.map { it.toInt() } ?: emptyList()
+    return Doctor(id, str("name"), str("designation"), days, str("hours"), getBoolean("availableToday") ?: true, str("note"))
+}
+
+private fun Holiday.toMap() = mapOf("date" to date, "name" to name)
+private fun DocumentSnapshot.toHoliday() = Holiday(id, long("date"), str("name"))
+
+private fun AppNotification.toMap() = mapOf(
+    "userId" to userId, "title" to title, "body" to body, "createdAt" to createdAt, "read" to read,
+)
+private fun DocumentSnapshot.toNotification() = AppNotification(
+    id, str("userId"), str("title"), str("body"), long("createdAt"), getBoolean("read") ?: false,
+)

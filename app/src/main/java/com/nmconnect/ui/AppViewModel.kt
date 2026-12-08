@@ -1,0 +1,90 @@
+package com.nmconnect.ui
+
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.nmconnect.NMConnectApp
+import com.nmconnect.data.Appointment
+import com.nmconnect.data.AppointmentStatus
+import com.nmconnect.data.ChangeRequest
+import com.nmconnect.data.DocKind
+import com.nmconnect.data.Doctor
+import com.nmconnect.data.PatientDocument
+import com.nmconnect.data.Repository
+import com.nmconnect.data.RequestKind
+import com.nmconnect.data.ServiceType
+import com.nmconnect.data.UserProfile
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AppViewModel : ViewModel() {
+    val repo: Repository = NMConnectApp.repository
+    val user: StateFlow<UserProfile?> = repo.currentUser
+
+    private fun <T> perUser(source: (UserProfile) -> Flow<List<T>>): StateFlow<List<T>> =
+        user.flatMapLatest { u -> if (u == null) flowOf(emptyList()) else source(u) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val appointments = perUser { repo.appointments(it) }
+    val requests = perUser { repo.changeRequests(it) }
+    val reports = perUser { repo.reports(it) }
+    val documents = perUser { repo.documents(it) }
+    val notifications = perUser { repo.notifications(it) }
+    val doctors = perUser { repo.doctors() }
+    val holidays = perUser { repo.holidays() }
+    val patients = perUser { if (it.role == com.nmconnect.data.Role.STAFF) repo.patients() else flowOf(emptyList()) }
+
+    private val _busy = MutableStateFlow(false)
+    val busy = _busy.asStateFlow()
+    private val _message = MutableStateFlow<String?>(null)
+    val message = _message.asStateFlow()
+    fun clearMessage() { _message.value = null }
+
+    /** Runs a repository call, shows [success] or the error, then calls [onDone] on success. */
+    private fun act(success: String?, onDone: () -> Unit = {}, block: suspend () -> Result<*>) {
+        viewModelScope.launch {
+            _busy.value = true
+            val r = block()
+            _busy.value = false
+            r.onSuccess { success?.let { _message.value = it }; onDone() }
+                .onFailure { _message.value = it.message ?: "Something went wrong" }
+        }
+    }
+
+    private fun me(): UserProfile = user.value ?: error("Not signed in")
+
+    fun signIn(email: String, password: String) = act(null) { repo.signIn(email, password) }
+    fun register(name: String, email: String, password: String, phone: String, hospitalId: String) =
+        act("Welcome to NMConnect") { repo.registerPatient(name, email, password, phone, hospitalId) }
+    fun signOut() = viewModelScope.launch { repo.signOut() }
+
+    fun requestAppointment(type: ServiceType, dateTime: Long, notes: String, onDone: () -> Unit) =
+        act("Request sent. You will be notified when it is confirmed.", onDone) { repo.requestAppointment(me(), type, dateTime, notes) }
+    fun submitChange(a: Appointment, kind: RequestKind, preferredDate: Long, reason: String, onDone: () -> Unit) =
+        act("${kind.label} request sent to the department.", onDone) { repo.submitChangeRequest(me(), a, kind, preferredDate, reason) }
+    fun upload(kind: DocKind, uri: Uri, fileName: String, note: String, onDone: () -> Unit) =
+        act("$fileName sent to the department.", onDone) { repo.uploadDocument(me(), kind, uri, fileName, note) }
+    fun markRead(id: String) = viewModelScope.launch { repo.markNotificationRead(id) }
+
+    fun schedule(patient: UserProfile, type: ServiceType, dateTime: Long, doctor: String, notes: String, onDone: () -> Unit) =
+        act("Scheduled and patient notified.", onDone) { repo.scheduleAppointment(patient, type, dateTime, doctor, notes) }
+    fun setStatus(a: Appointment, status: AppointmentStatus, queue: Int = a.queueNumber) =
+        act("${a.patientName}: ${status.label}") { repo.updateAppointmentStatus(a, status, queue) }
+    fun resolve(r: ChangeRequest, approve: Boolean, note: String) =
+        act(if (approve) "Request approved" else "Request declined") { repo.resolveChangeRequest(r, approve, note) }
+    fun publishReport(a: Appointment, summary: String, file: Uri?, onDone: () -> Unit) =
+        act("Report published and patient notified.", onDone) { repo.publishReport(a, summary, file) }
+    fun reviewed(d: PatientDocument) = act("Marked as reviewed") { repo.markDocumentReviewed(d) }
+    fun saveDoctor(d: Doctor) = act("Saved") { repo.saveDoctor(d) }
+    fun addHoliday(date: Long, name: String) = act("Holiday added and patients notified.") { repo.addHoliday(date, name) }
+    fun removeHoliday(id: String) = act("Holiday removed") { repo.removeHoliday(id) }
+}
