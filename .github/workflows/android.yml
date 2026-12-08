@@ -34,11 +34,19 @@ jobs:
             echo "Building in Demo mode"
           fi
 
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --stacktrace
+      - name: Build debug APKs (patient and staff)
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+        run: ./gradlew assemblePatientDebug assembleStaffDebug --stacktrace
 
       - uses: actions/upload-artifact@v4
         with:
-          name: NMConnect-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: NMConnect-patient-debug-apk
+          path: app/build/outputs/apk/patient/debug/*.apk
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NMConnect-staff-debug-apk
+          path: app/build/outputs/apk/staff/debug/*.apk
           retention-days: 14

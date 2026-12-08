@@ -29,13 +29,19 @@ so what staff do (confirm, reschedule, publish a report) shows up for the patien
 - **Schedule therapy** or scans for a patient
 - Set **doctor availability** and notes, add or remove **holidays** (patients are notified)
 
+## Two apps
+- **NMConnect** for patients (patient login only), shared by QR code: see [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md)
+- **NMConnect Staff** for department phones (staff login only)
+
+Both use the same backend, so every staff member and the patient see changes straight away.
+
 ## Try it now (Demo mode)
 
-Every push builds an APK on GitHub Actions.
+Every push builds APKs on GitHub Actions.
 
-1. Open the **Actions** tab → latest **Build Android APK** run → download **NMConnect-debug-apk**.
+1. Open the **Actions** tab → latest **Build Android APK** run → download **NMConnect-patient-debug-apk** or **NMConnect-staff-debug-apk**.
 2. Unzip and install the `.apk` on an Android phone (allow "install from unknown sources").
-3. Sign in as `patient@demo` or `staff@demo` with any password.
+3. Sign in as `patient@demo` (patient app) or `staff@demo` (staff app) with any password.
 
 Demo mode uses sample data kept only on the phone, and it resets when the app closes.
 **Never enter real patient information in Demo mode.**

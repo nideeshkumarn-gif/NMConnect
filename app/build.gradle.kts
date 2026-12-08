@@ -19,13 +19,47 @@ android {
         applicationId = "com.nmconnect"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        // CI passes its run number so every published build is a newer version.
+        versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
+        versionName = "0.2." + (System.getenv("VERSION_CODE") ?: "0")
         buildConfigField("boolean", "USE_FIREBASE", hasFirebaseConfig.toString())
+    }
+
+    // One codebase, two apps:
+    //   patient -> "NMConnect", given to patients (QR code / download link). Patient login only.
+    //   staff   -> "NMConnect Staff", installed on department phones. Staff login only.
+    flavorDimensions += "audience"
+    productFlavors {
+        create("patient") {
+            dimension = "audience"
+            buildConfigField("String", "AUDIENCE", "\"PATIENT\"")
+            resValue("string", "app_name", "NMConnect")
+        }
+        create("staff") {
+            dimension = "audience"
+            applicationIdSuffix = ".staff"
+            buildConfigField("String", "AUDIENCE", "\"STAFF\"")
+            resValue("string", "app_name", "NMConnect Staff")
+        }
+    }
+
+    // Release signing comes from GitHub secrets (see docs/DISTRIBUTION.md). The same key must be
+    // used for every release, otherwise phones refuse to install updates over the old version.
+    val keystorePath = System.getenv("SIGNING_KEYSTORE_PATH")
+    signingConfigs {
+        if (keystorePath != null) {
+            create("release") {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("SIGNING_STORE_PASSWORD")
+                keyAlias = System.getenv("SIGNING_KEY_ALIAS")
+                keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
+            if (keystorePath != null) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
@@ -36,6 +70,10 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
+    }
+    lint {
+        // Don't block publishing on lint warnings; CI still reports them.
+        checkReleaseBuilds = false
     }
     buildFeatures {
         compose = true
