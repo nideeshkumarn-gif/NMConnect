@@ -92,7 +92,18 @@ class AppViewModel : ViewModel() {
             val r = block()
             _busy.value = false
             r.onSuccess { success?.let { _message.value = it }; onDone() }
-                .onFailure { _message.value = it.message ?: "Something went wrong" }
+                .onFailure { _message.value = friendly(it) }
+        }
+    }
+
+    /** Plain-language error text. A permission error usually means the database rules need re-publishing. */
+    private fun friendly(e: Throwable): String {
+        val m = e.message.orEmpty()
+        return when {
+            "PERMISSION_DENIED" in m -> "Sorry, this isn't available yet. The department is finishing an update; please try again later or call us."
+            "UNAVAILABLE" in m || "network" in m.lowercase() -> "We couldn't reach the server. Please check your internet and try again."
+            m.isBlank() -> "Something went wrong"
+            else -> m
         }
     }
 
@@ -217,7 +228,7 @@ class AppViewModel : ViewModel() {
             }
             _busy.value = false
             r.onSuccess { _message.value = "Sent to ${doctor.name}. You'll get a message here when they reply."; onDone(it) }
-                .onFailure { _message.value = it.message ?: "Something went wrong" }
+                .onFailure { _message.value = friendly(it) }
         }
 
     fun sendText(c: com.nmconnect.data.Consult, text: String, onDone: () -> Unit) =
@@ -241,7 +252,7 @@ class AppViewModel : ViewModel() {
         val r = repo.switchConsultDoctor(me(), c, d)
         _busy.value = false
         r.onSuccess { _message.value = "Moved to ${d.name}. Your question and reports went with it."; onDone(it) }
-            .onFailure { _message.value = it.message ?: "Something went wrong" }
+            .onFailure { _message.value = friendly(it) }
     }
 
     fun linkDoctor(d: Doctor) = act("Linked. Teleconsultations for ${d.name} now come to this login.") { repo.linkDoctor(me(), d) }
