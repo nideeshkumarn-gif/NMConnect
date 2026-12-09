@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { useApp, useCollection } from "../data";
-import { Appointment, Dates, FollowUp, isScan, serviceLabel } from "../model";
-import { Card, Chips, Empty, Modal, Muted } from "../ui";
+import { useApp, useCollection, useReplies } from "../data";
+import { Appointment, Dates, FollowUp, FollowUpRequest, Messages, isScan, serviceLabel } from "../model";
+import { Card, Chips, Empty, Modal, Muted, OpenFileButton, readFile } from "../ui";
 
 /** Scans done this long ago without any follow-up record are suggested for a first follow-up. */
 const FIRST_AFTER_DAYS = 7;
@@ -25,10 +25,13 @@ export function useFollowUpsDue() {
 }
 
 export function FollowUps() {
-  const { staff, run, busy } = useApp();
+  const { busy } = useApp();
   const { due, fus, appts } = useFollowUpsDue();
-  const [tab, setTab] = useState<"due" | "open" | "closed">("due");
+  const [tab, setTab] = useState<"due" | "open" | "closed" | "asked">("due");
   const [editing, setEditing] = useState<Row | null>(null);
+  const [asking, setAsking] = useState<Appointment | null>(null);
+  const { rows: requests } = useCollection("followUpRequests");
+  const answered = requests.filter((q) => q.status === "ANSWERED").length;
 
   const withAppt = (f: FollowUp): Row => ({ a: appts.find((x) => x.id === f.appointmentId), f, key: f.id });
   const rows: Row[] = tab === "due" ? due
@@ -42,10 +45,12 @@ export function FollowUps() {
           <button className={tab === "due" ? "on" : ""} onClick={() => setTab("due")}>Due now ({due.length})</button>
           <button className={tab === "open" ? "on" : ""} onClick={() => setTab("open")}>Open</button>
           <button className={tab === "closed" ? "on" : ""} onClick={() => setTab("closed")}>Closed</button>
+          <button className={tab === "asked" ? "on" : ""} onClick={() => setTab("asked")}>Asked in app{answered ? ` (${answered} new)` : ""}</button>
         </div>
       </div>
+      {tab === "asked" ? <Requests requests={requests} /> : <>
       <p className="muted" style={{ marginTop: -8, marginBottom: 18 }}>
-        Track histopathology, other investigations and how scanned patients are doing. Scans from the last {LOOK_BACK_DAYS} days appear here {FIRST_AFTER_DAYS} days after the scan.
+        Histopathology, investigations and how patients are doing. Scans appear here {FIRST_AFTER_DAYS} days after the scan.
       </p>
       <Card>
         {rows.length === 0 ? <Empty>{tab === "due" ? "Nothing due. Well done." : "None."}</Empty> : (
@@ -65,7 +70,7 @@ export function FollowUps() {
                     <td className="nowrap">{r.f?.nextDate ? Dates.date(r.f.nextDate) : r.f ? "" : <span className="chip chip-requested">First follow-up</span>}</td>
                     <td className="actions">
                       {r.a && (
-                        <button className="btn-outline" disabled={busy} onClick={() => run(() => staff.askForFollowUp(r.a!), `Asked ${name} for an update in the app.`)}>Ask patient</button>
+                        <button className="btn-outline" disabled={busy} onClick={() => setAsking(r.a!)}>Ask patient</button>
                       )}
                       <button onClick={() => setEditing(r)}>Update</button>
                     </td>
@@ -76,7 +81,9 @@ export function FollowUps() {
           </table>
         )}
       </Card>
+      </>}
       {editing && <Editor row={editing} onClose={() => setEditing(null)} />}
+      {asking && <AskPatient a={asking} onClose={() => setAsking(null)} onSent={() => { setAsking(null); setTab("asked"); }} />}
     </>
   );
 }
@@ -121,6 +128,102 @@ function Editor({ row, onClose }: { row: Row; onClose: () => void }) {
         >
           Save
         </button>
+      </div>
+    </Modal>
+  );
+}
+
+function AskPatient({ a, onClose, onSent }: { a: Appointment; onClose: () => void; onSent: () => void }) {
+  const { staff, run, busy, user } = useApp();
+  const [msg, setMsg] = useState(Messages.followUpQuestion());
+  return (
+    <Modal title={`Ask ${a.patientName}`} onClose={onClose}>
+      <Muted>{serviceLabel(a.type)}{a.dateTime ? ` · ${Dates.date(a.dateTime)}` : ""}. The patient sees this in the app and can reply or send documents.</Muted>
+      <label className="field"><span>Message</span><textarea rows={3} value={msg} onChange={(e) => setMsg(e.target.value)} /></label>
+      <Chips
+        options={["Please send your histopathology report and tell us how you are.", "Please send your latest blood test results.", "How are you feeling now?"]}
+        value={msg} label={(x) => x} onChange={setMsg}
+      />
+      <div className="modal-actions">
+        <button className="btn-outline" onClick={onClose}>Cancel</button>
+        <button disabled={busy || !msg.trim()} onClick={async () => { if (await run(() => staff.askForFollowUp(a, msg, user.name || user.email), `Sent to ${a.patientName}.`)) onSent(); }}>Send</button>
+      </div>
+    </Modal>
+  );
+}
+
+const REQ_ORDER = { ANSWERED: 0, OPEN: 1, CLOSED: 2 } as const;
+const REQ_CHIP = { ANSWERED: ["chip-confirmed", "Replied"], OPEN: ["chip-requested", "Waiting"], CLOSED: ["", "Closed"] } as const;
+
+function Requests({ requests }: { requests: FollowUpRequest[] }) {
+  const [open, setOpen] = useState<FollowUpRequest | null>(null);
+  const list = [...requests].sort((x, y) => REQ_ORDER[x.status] - REQ_ORDER[y.status] || Math.max(y.lastReplyAt, y.createdAt) - Math.max(x.lastReplyAt, x.createdAt));
+  const current = open && requests.find((q) => q.id === open.id);
+  return (
+    <Card>
+      {list.length === 0 ? <Empty>No questions sent to patients yet. Use Ask patient, or send one from the reporting apps.</Empty> : (
+        <table className="table">
+          <thead><tr><th>Patient</th><th>Scan</th><th>Asked</th><th>Status</th><th /></tr></thead>
+          <tbody>
+            {list.map((q) => (
+              <tr key={q.id}>
+                <td><b>{q.patientName}</b><Muted>{q.createdBy} · {Dates.date(q.createdAt)}</Muted></td>
+                <td>{serviceLabel(q.type)}</td>
+                <td style={{ maxWidth: 360 }}>{q.message}</td>
+                <td className="nowrap">
+                  <span className={`chip ${REQ_CHIP[q.status][0]}`}>{REQ_CHIP[q.status][1]}</span>
+                  {q.lastReplyAt > 0 && <Muted>{Dates.date(q.lastReplyAt)}</Muted>}
+                </td>
+                <td className="actions"><button onClick={() => setOpen(q)}>Open</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {current && <RequestThread q={current} onClose={() => setOpen(null)} />}
+    </Card>
+  );
+}
+
+function RequestThread({ q, onClose }: { q: FollowUpRequest; onClose: () => void }) {
+  const { staff, run, busy, user } = useApp();
+  const replies = useReplies(q.id);
+  const [text, setText] = useState("");
+  const from = { uid: user.uid, name: user.name || user.email };
+  return (
+    <Modal title={`Follow-up: ${q.patientName}`} onClose={onClose}>
+      <div className="card card-soft"><b>{serviceLabel(q.type)}</b><div>{q.message}</div><Muted>{q.createdBy} · {Dates.dateTime(q.createdAt)}</Muted></div>
+      <div className="tc-msgs" style={{ maxHeight: 340 }}>
+        {replies.length === 0 && <Muted>No reply yet.</Muted>}
+        {replies.map((m) => (
+          <div key={m.id} className={`bubble ${m.fromStaff ? "me" : ""}`}>
+            <div className="bubble-meta">{m.fromName} · {Dates.dateTime(m.createdAt)}</div>
+            {m.text && <div className="bubble-text">{m.text}</div>}
+            {m.fileUrl && <div className="row" style={{ marginTop: 4 }}><OpenFileButton fileRef={m.fileUrl} label={`Open ${m.fileName || "file"}`} /></div>}
+          </div>
+        ))}
+      </div>
+      {q.status !== "CLOSED" && (
+        <>
+          <label className="field"><span>Reply</span><textarea rows={2} value={text} onChange={(e) => setText(e.target.value)} /></label>
+          <div className="row">
+            <button disabled={busy || !text.trim()} onClick={async () => { if (await run(() => staff.replyFollowUp(q, from, text), "Reply sent.")) setText(""); }}>Send</button>
+            <label className="btn-like">
+              Attach file
+              <input type="file" hidden accept="application/pdf,image/*" onChange={async (e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) await run(async () => staff.replyFollowUp(q, from, text, await readFile(f)), "File sent.");
+              }} />
+            </label>
+          </div>
+        </>
+      )}
+      <div className="modal-actions">
+        {q.status === "CLOSED"
+          ? <button className="btn-outline" disabled={busy} onClick={() => run(() => staff.setFollowUpRequestStatus(q, "OPEN"), "Reopened.")}>Reopen</button>
+          : <button className="btn-outline" disabled={busy} onClick={() => run(() => staff.setFollowUpRequestStatus(q, "CLOSED"), "Closed.")}>Close follow-up</button>}
+        <button onClick={onClose}>Done</button>
       </div>
     </Modal>
   );

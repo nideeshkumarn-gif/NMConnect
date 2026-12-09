@@ -22,6 +22,9 @@ export class DemoDriver implements Driver {
       { id: "m3", fromUid: "s1", fromName: "Dr. K. Rao", fromDoctor: true, kind: "TEXT", text: "Thank you. A small rise after cycle 2 can be a flare. Do you have bone pain or difficulty passing urine?", fileUrl: "", fileName: "", mime: "", durationSec: 0, advice: null, createdAt: t0 - 5_000_000 },
       { id: "m4", fromUid: "p2", fromName: "Rahul Menon", fromDoctor: false, kind: "VOICE", text: "", fileUrl: "fs://demo-voice", fileName: "voice.m4a", mime: "audio/mp4", durationSec: 24, advice: null, createdAt: t0 - 1_800_000 },
     ]);
+    this.messages.set("fur:fr1", [
+      { id: "r1", fromUid: "p2", fromName: "Rahul Menon", fromStaff: false, text: "Biopsy report attached. I'm feeling better, mild cough only.", fileUrl: "fs://demo-psa", fileName: "Histopath_report.pdf", mime: "application/pdf", createdAt: t0 - 86_400_000 },
+    ]);
     this.messages.set("c2", [
       { id: "m5", fromUid: "s1", fromName: "Dr. K. Rao", fromDoctor: true, kind: "ADVICE", text: "", fileUrl: "", fileName: "", mime: "", durationSec: 0, createdAt: t0 - 2 * 86_400_000,
         advice: { investigations: "S. Calcium\nALP", medicines: [{ name: "Paracetamol 650 mg", dose: "1 tab", frequency: "SOS", duration: "5 days" }], advice: "The scan dose does not cause pain. Keep active and drink water.", followUp: "Review in OPD with reports" } },
@@ -98,6 +101,10 @@ export class DemoDriver implements Driver {
       followUps: [
         { id: "f1", appointmentId: "a14", patientId: "p2", personId: "pp2", patientName: p2, type: "PET_CT_FDG", histopathStatus: "Biopsy done, report awaited", investigations: "CECT chest done", presentCondition: "Stable, mild cough", notes: "", nextDate: at(5, 0), status: "OPEN", updatedAt: at(-6, 12), updatedBy: "Dept. Front Desk" },
       ],
+      followUpRequests: [
+        { id: "fr1", patientId: "p2", personId: "pp2", patientName: p2, appointmentId: "a14", reportId: "", type: "PET_CT_FDG", message: "Please send your histopathology report and tell us how you are.", createdBy: "PET/CT reporting app", createdAt: at(-3, 11), status: "ANSWERED", lastReplyAt: at(-1, 18), lastReplyBy: "p2" },
+        { id: "fr2", patientId: "p1", personId: "pp1", patientName: p1, appointmentId: "a1", reportId: "", type: "BONE_SCAN", message: "Please send your latest PSA value.", createdBy: "Dept. Front Desk", createdAt: at(-1, 10), status: "OPEN", lastReplyAt: 0, lastReplyBy: "" },
+      ],
       openSlots: [
         { id: "s1", type: "PET_CT_PSMA", dateTime: at(2, 9, 30), doctorName: "Dr. K. Rao", sourceAppointmentId: "x", status: "CLAIMED", claimedBy: "p3", claimedByName: "Lakshmi Nair", claimedAppointmentId: "a13", createdAt: now },
         { id: "s2", type: "BONE_SCAN", dateTime: at(4, 10, 30), doctorName: "Dr. S. Iyer", sourceAppointmentId: "y", status: "OPEN", claimedBy: "", claimedByName: "", claimedAppointmentId: "", createdAt: now },
@@ -155,6 +162,14 @@ export class DemoDriver implements Driver {
     this.messages.set(consultId, [...(this.messages.get(consultId) ?? []), { ...data, id }]);
     this.msgListeners.get(consultId)?.forEach((cb) => cb([...(this.messages.get(consultId) ?? [])]));
     return id;
+  }
+
+  listenReplies(requestId: string, cb: (rows: Row[]) => void) {
+    return this.listenMessages("fur:" + requestId, cb);
+  }
+
+  addReply(requestId: string, data: Record<string, unknown>) {
+    return this.addMessage("fur:" + requestId, data);
   }
 
   async get(col: Collection, id: string) {

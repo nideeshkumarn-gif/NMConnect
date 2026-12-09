@@ -1,10 +1,10 @@
 import {
   Appointment, AppointmentStatus, ChangeRequest, Dates, Doctor, LocalFile, MAX_FILE_BYTES, Messages,
-  PatientDocument, Rules, ServiceType, Holiday, UserProfile, serviceLabel, OpenSlot, isScan, Person, Report, ScanDay, FollowUp, Source, Consult, ConsultMessage, Cycle, TherapyPlan,
+  PatientDocument, Rules, ServiceType, Holiday, UserProfile, serviceLabel, OpenSlot, isScan, Person, Report, ScanDay, FollowUp, Source, Consult, ConsultMessage, Cycle, TherapyPlan, FollowUpRequest,
 } from "./model";
 
 export type Collection =
-  | "users" | "appointments" | "changeRequests" | "reports" | "documents" | "doctors" | "holidays" | "notifications" | "openSlots" | "people" | "scanDays" | "followUps" | "consults" | "therapyPlans";
+  | "users" | "appointments" | "changeRequests" | "reports" | "documents" | "doctors" | "holidays" | "notifications" | "openSlots" | "people" | "scanDays" | "followUps" | "consults" | "therapyPlans" | "followUpRequests";
 
 export type Row = Record<string, unknown> & { id: string };
 
@@ -24,6 +24,9 @@ export interface Driver {
   /** consults/{id}/messages, live. */
   listenMessages(consultId: string, cb: (rows: Row[]) => void, onError: (e: Error) => void): () => void;
   addMessage(consultId: string, data: Record<string, unknown>): Promise<string>;
+  /** followUpRequests/{id}/replies, live. */
+  listenReplies(requestId: string, cb: (rows: Row[]) => void, onError: (e: Error) => void): () => void;
+  addReply(requestId: string, data: Record<string, unknown>): Promise<string>;
   get(col: Collection, id: string): Promise<Row | null>;
   add(col: Collection, data: Record<string, unknown>): Promise<string>;
   update(col: Collection, id: string, patch: Record<string, unknown>): Promise<void>;
@@ -114,6 +117,16 @@ export class Staff {
     await this.notify(a.patientId, [Messages.scheduledTitle(a.type), Messages.scheduledBody(a.type, dateTime)]);
   }
 
+  /** Moves a planned appointment to another day/time; the patient is told, with the reason if given. */
+  async moveAppointment(a: Appointment, dateTime: number, reason: string, holidays: Holiday[]) {
+    const err = Rules.validateDate(dateTime, holidays);
+    if (err) throw new Error(err);
+    if (dateTime === a.dateTime) throw new Error("That's the same date and time.");
+    await this.d.update("appointments", a.id, { dateTime, patientConfirmedAt: 0 });
+    if (isScan(a.type) && a.dateTime > Date.now()) await this.openSlot(a);
+    await this.notify(a.patientId, Messages.appointmentMoved(a, dateTime, reason));
+  }
+
   /** Confirms a patient's claim on a freed slot: their waiting request gets that time. */
   async fillSlot(slot: OpenSlot) {
     const row = await this.d.get("appointments", slot.claimedAppointmentId);
@@ -171,8 +184,31 @@ export class Staff {
   }
 
   /** Asks the patient, in their app, for histopathology / test results and how they are. */
-  askForFollowUp(a: Appointment) {
-    return this.notify(a.patientId, Messages.followUpRequest(a.type));
+  /** Creates a follow-up request the patient sees in the app and can answer, with documents. */
+  async askForFollowUp(a: Appointment, message: string, createdBy: string) {
+    if (!message.trim()) throw new Error("Please write what you'd like to ask.");
+    const req: Omit<FollowUpRequest, "id"> = {
+      patientId: a.patientId, personId: a.personId, patientName: a.patientName, appointmentId: a.id, reportId: "",
+      type: a.type, message: message.trim(), createdBy, createdAt: Date.now(), status: "OPEN", lastReplyAt: 0, lastReplyBy: "",
+    };
+    await this.d.add("followUpRequests", req);
+    await this.notify(a.patientId, Messages.followUpRequestCreated(message));
+  }
+
+  async replyFollowUp(r: FollowUpRequest, from: { uid: string; name: string }, text: string, file?: LocalFile) {
+    if (!text.trim() && !file) throw new Error("Write a reply or attach a file.");
+    const fileUrl = file ? await this.d.saveFile(r.patientId, file) : "";
+    const now = Date.now();
+    await this.d.addReply(r.id, {
+      fromUid: from.uid, fromName: from.name, fromStaff: true, text: text.trim(),
+      fileUrl, fileName: file?.name ?? "", mime: file?.mime ?? "", createdAt: now,
+    });
+    await this.d.update("followUpRequests", r.id, { lastReplyAt: now, lastReplyBy: from.uid });
+    await this.notify(r.patientId, ["A reply from the department", `${text.trim() || "We've sent you a file."} You can see it in the app under Follow-up.`]);
+  }
+
+  setFollowUpRequestStatus(r: FollowUpRequest, status: FollowUpRequest["status"]) {
+    return this.d.update("followUpRequests", r.id, { status });
   }
 
   // ---------- Teleconsultation ----------

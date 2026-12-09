@@ -94,6 +94,18 @@ export class FirebaseDriver implements Driver {
     return (await addDoc(collection(this.db, "consults", consultId, "messages"), data)).id;
   }
 
+  listenReplies(requestId: string, cb: (rows: Row[]) => void, onError: (e: Error) => void) {
+    return onSnapshot(
+      query(collection(this.db, "followUpRequests", requestId, "replies"), orderBy("createdAt")),
+      (snap) => cb(snap.docs.map((d) => ({ ...d.data(), id: d.id }))),
+      onError,
+    );
+  }
+
+  async addReply(requestId: string, data: Record<string, unknown>) {
+    return (await addDoc(collection(this.db, "followUpRequests", requestId, "replies"), data)).id;
+  }
+
   async get(col: Collection, id: string) {
     const snap = await getDoc(doc(this.db, col, id));
     return snap.exists() ? { ...snap.data(), id: snap.id } : null;

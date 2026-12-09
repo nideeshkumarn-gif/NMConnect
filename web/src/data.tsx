@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState } from "react";
 import type { Collection, Driver, Row } from "./backend";
 import { Staff } from "./backend";
 import type {
-  Appointment, ChangeRequest, Consult, ConsultMessage, Doctor, FollowUp, TherapyPlan, Holiday, OpenSlot, PatientDocument, Person, Report, ScanDay, UserProfile,
+  Appointment, ChangeRequest, Consult, ConsultMessage, Doctor, FollowUp, FollowUpReply, FollowUpRequest, TherapyPlan, Holiday, OpenSlot, PatientDocument, Person, Report, ScanDay, UserProfile,
 } from "./model";
 
 const s = (v: unknown) => (typeof v === "string" ? v : "");
@@ -74,6 +74,12 @@ export const mappers = {
     presentCondition: s(r.presentCondition), notes: s(r.notes), nextDate: n(r.nextDate),
     status: s(r.status) === "CLOSED" ? "CLOSED" : "OPEN", updatedAt: n(r.updatedAt), updatedBy: s(r.updatedBy),
   }),
+  followUpRequests: (r: Row): FollowUpRequest => ({
+    id: r.id, patientId: s(r.patientId), personId: s(r.personId), patientName: s(r.patientName), appointmentId: s(r.appointmentId),
+    reportId: s(r.reportId), type: (s(r.type) || "OTHER_GAMMA") as FollowUpRequest["type"], message: s(r.message), createdBy: s(r.createdBy),
+    createdAt: n(r.createdAt), status: (["ANSWERED", "CLOSED"].includes(s(r.status)) ? s(r.status) : "OPEN") as FollowUpRequest["status"],
+    lastReplyAt: n(r.lastReplyAt), lastReplyBy: s(r.lastReplyBy),
+  }),
   openSlots: (r: Row): OpenSlot => ({
     id: r.id, type: (s(r.type) || "BONE_SCAN") as OpenSlot["type"], dateTime: n(r.dateTime), doctorName: s(r.doctorName),
     sourceAppointmentId: s(r.sourceAppointmentId), status: (s(r.status) || "OPEN") as OpenSlot["status"],
@@ -126,6 +132,19 @@ export function useMessages(consultId: string) {
     setRows([]);
     return driver.listenMessages(consultId, (r) => setRows(r.map(toMessage).sort((a, b) => a.createdAt - b.createdAt)), () => setRows([]));
   }, [driver, consultId]);
+  return rows;
+}
+
+export function useReplies(requestId: string) {
+  const { driver } = useApp();
+  const [rows, setRows] = useState<FollowUpReply[]>([]);
+  useEffect(() => {
+    setRows([]);
+    return driver.listenReplies(requestId, (r) => setRows(r.map((x): FollowUpReply => ({
+      id: x.id, fromUid: s(x.fromUid), fromName: s(x.fromName), fromStaff: x.fromStaff === true, text: s(x.text),
+      fileUrl: s(x.fileUrl), fileName: s(x.fileName), mime: s(x.mime), createdAt: n(x.createdAt),
+    })).sort((a, b) => a.createdAt - b.createdAt)), () => setRows([]));
+  }, [driver, requestId]);
   return rows;
 }
 

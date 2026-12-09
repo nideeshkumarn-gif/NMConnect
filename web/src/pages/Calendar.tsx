@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useApp, useCollection } from "../data";
 import {
-  Appointment, DAY_NAMES, Dates, SERVICE_TYPES, ServiceType, dayKind, isScan, scanDayFor, serviceLabel,
+  Appointment, DAY_NAMES, Dates, Messages, SERVICE_TYPES, ServiceType, dayKind, isScan, scanDayFor, serviceLabel,
 } from "../model";
-import { Card, Muted, OpenFileButton, PriorityTag, StatusChip } from "../ui";
+import { Card, Modal, Muted, OpenFileButton, PriorityTag, StatusChip } from "../ui";
+import { downloadText, worklistCsv, worklistFileName } from "../worklist";
 import { isFor, servingLine, usePeople } from "./Patients";
 
 export const SCAN_TYPES = (Object.keys(SERVICE_TYPES) as ServiceType[]).filter(isScan);
@@ -23,6 +24,8 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
   const { people } = usePeople();
   const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).getTime(); });
   const [picked, setPicked] = useState<number | null>(null);
+  const [moving, setMoving] = useState<Appointment | null>(null);
+  const personOf = (a: Appointment) => people.find((p) => isFor(a, p));
 
   const sd = scanDayFor(type, scanDays);
   const booked = appts.filter((a) => a.type === type && counted(a));
@@ -97,6 +100,9 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
                 {pickedKind === "extra" && <button className="btn-outline" disabled={busy} onClick={() => save({ extraDates: sd.extraDates.filter((d) => !Dates.sameDay(d, picked)) }, "Extra day removed.")}>Remove extra day</button>}
                 {pickedKind === "regular" && <button className="btn-outline" disabled={busy} onClick={() => save({ closedDates: [...sd.closedDates, picked] }, "Day closed for this scan.")}>Close this day</button>}
                 {pickedKind === "closed" && <button className="btn-outline" disabled={busy} onClick={() => save({ closedDates: sd.closedDates.filter((d) => !Dates.sameDay(d, picked)) }, "Day reopened.")}>Reopen</button>}
+                {pickedList.length > 0 && (
+                  <button className="btn-outline" onClick={() => downloadText(worklistFileName(type, picked), worklistCsv(type, pickedList, personOf))}>Export worklist</button>
+                )}
                 {(pickedKind === "regular" || pickedKind === "extra") && waiting > 0 && (
                   <button onClick={() => onPlanOn(picked)}>Plan {waiting} waiting on this day</button>
                 )}
@@ -111,11 +117,12 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
                     <td className="nowrap">{Dates.time(a.dateTime)}</td>
                     <td>
                       <b>{a.patientName}</b><PriorityTag a={a} />
-                      {servingLine(people.find((p) => isFor(a, p))) && <Muted>{servingLine(people.find((p) => isFor(a, p)))}</Muted>}
+                      {servingLine(personOf(a)) && <Muted>{servingLine(personOf(a))}</Muted>}
                     </td>
                     <td>{a.doctorName}</td>
                     <td><StatusChip status={a.status} /></td>
                     <td className="nowrap">{a.requisitionUrl ? <OpenFileButton fileRef={a.requisitionUrl} label="Requisition" /> : <span className="muted">No form</span>}</td>
+                    <td className="nowrap">{a.dateTime >= Date.now() && a.status === "CONFIRMED" && <button className="btn-outline" onClick={() => setMoving(a)}>Move</button>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -124,6 +131,7 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
         </div>
       )}
 
+      {moving && <MoveDialog a={moving} onClose={() => setMoving(null)} />}
       <WeeklySettings key={type} type={type} />
     </Card>
   );
@@ -162,5 +170,44 @@ function WeeklySettings({ type }: { type: ServiceType }) {
         Save
       </button>
     </div>
+  );
+}
+
+/** Moves one planned patient to another day; the patient is told gently, with the reason if given. */
+function MoveDialog({ a, onClose }: { a: Appointment; onClose: () => void }) {
+  const { staff, run, busy } = useApp();
+  const { rows: holidays } = useCollection("holidays");
+  const { rows: scanDays } = useCollection("scanDays");
+  const sd = scanDayFor(a.type, scanDays);
+  const old = new Date(a.dateTime);
+  const p = (n: number) => String(n).padStart(2, "0");
+  const [day, setDay] = useState("");
+  const [time, setTime] = useState(`${p(old.getHours())}:${p(old.getMinutes())}`);
+  const [reason, setReason] = useState("");
+  const dayMs = day ? Dates.fromInput(day) : 0;
+  const kind = dayMs ? dayKind(sd, dayMs) : null;
+  const [hh, mm] = time.split(":").map(Number);
+  const newAt = dayMs ? Dates.at(dayMs, hh || 0, mm || 0) : 0;
+  return (
+    <Modal title={`Move ${a.patientName}`} onClose={onClose}>
+      <Muted>{serviceLabel(a.type)} · now {Dates.dateTime(a.dateTime)}</Muted>
+      <div className="row">
+        <label className="field" style={{ margin: 0 }}><span>New date</span>
+          <input type="date" min={Dates.toInput(Date.now())} value={day} onChange={(e) => setDay(e.target.value)} />
+        </label>
+        <label className="field" style={{ margin: 0 }}><span>Time</span>
+          <input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+        </label>
+      </div>
+      {kind && kind !== "regular" && kind !== "extra" && <div className="notice" style={{ marginTop: 10 }}>{kind === "closed" ? "This day is closed for this scan." : `Not a usual ${serviceLabel(a.type)} day.`}</div>}
+      <label className="field"><span>Reason (optional, shown to the patient)</span>
+        <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. tracer delivery delayed" />
+      </label>
+      {newAt > 0 && <Muted>The patient will be told: “{Messages.appointmentMoved(a, newAt, reason)[1]}”</Muted>}
+      <div className="modal-actions">
+        <button className="btn-outline" onClick={onClose}>Cancel</button>
+        <button disabled={busy || !newAt} onClick={async () => { if (await run(() => staff.moveAppointment(a, newAt, reason, holidays), `Moved. ${a.patientName} has been told.`)) onClose(); }}>Move and tell patient</button>
+      </div>
+    </Modal>
   );
 }
