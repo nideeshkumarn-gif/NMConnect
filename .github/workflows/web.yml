@@ -32,7 +32,7 @@ jobs:
       - name: Add Firebase web config if provided
         id: config
         env:
-          FIREBASE_WEB_CONFIG: ${{ secrets.FIREBASE_WEB_CONFIG }}
+          FIREBASE_WEB_CONFIG: ${{ secrets.FIREBASE_WEB_CONFIG || vars.FIREBASE_WEB_CONFIG }}
         run: node scripts/write-env.mjs
 
       - run: npm run build
