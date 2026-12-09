@@ -1,4 +1,10 @@
-# NMConnect Staff (web dashboard)
+# NMConnect on the web: staff dashboard and patient app
+
+One build, two pages on the same Firebase Hosting site:
+- **`/`** the staff dashboard (below).
+- **`/patient/`** the patient web app, for iPhone users (and anyone without the Android app). See "Patient web app" at the end.
+
+## Staff dashboard
 
 A browser version of the Staff app for department desktops. It uses the **same Firebase project and data**
 as the Android apps, so a booking confirmed here shows up in the patient's app straight away, and the patient
@@ -60,3 +66,31 @@ To use the live project locally, copy `.env.example` to `.env.local` and fill in
 
 Code map: `src/model.ts` (types, booking rules and patient message wording, kept identical to the Android
 app), `src/backend.ts` (staff actions), `src/firebaseDriver.ts` / `src/demoDriver.ts` (data), `src/pages/*`.
+
+
+## Patient web app (`/patient/`, for iPhone)
+
+Live address once merged: `https://<project-id>.web.app/patient/` (e.g. https://nmconnect-a2726.web.app/patient/).
+The code is in `web/patient/index.html`, `web/src/patient/` and `web/public/patient/` (icons, manifest, service worker).
+
+It mirrors the Android patient app and writes exactly the same Firestore fields (see `/mnt/project-files/schema/`
+and `firestore.rules`): email sign-in and sign-up with patient details and consent; family members under one login;
+PET / gamma **scan requests** with a photo or PDF of the requisition form and **no date choice** (staff plan it);
+freed slots offered to patients waiting for the same scan ("Yes, I'd like this time"); **OPD** with the doctor and one
+of their OPD days; reschedule / unable to come / cancel / see another doctor; "Can you make it?" confirmations;
+reports (in-app PDF / photo viewer, Save or share) and hard-copy reminders; documents and "How I'm feeling";
+**teleconsultation** with text, photos / PDFs and **voice notes** (recorded as audio/mp4 on iPhone, same as Android),
+switch doctor, close, prescriptions; **therapy cycles**; preparation and radiation-safety guides; contact; messages.
+
+- **Install**: in Safari, Share → Add to Home Screen. It then opens full screen, stays signed in, works offline for
+  what was already loaded, and shows a badge with the number of unread messages (iOS 16.4+).
+- **Appearance**: only in More → Settings: appearance (Phone default / Light / Dark, five colour themes, same as the
+  app). Nothing is asked at start-up.
+- **Reminders**: confirmed visits have **Add to Calendar** (alerts the day before and 2 hours before, from the
+  phone's own Calendar, free and reliable). Pop-up push messages to a closed web app on iPhone need a sender
+  server; Cloud Functions need the paid Blaze plan, so that's not set up.
+- **Demo**: without a Firebase config, or with `?demo`, it uses sample data: sign in as `patient@demo`.
+- **Previews**: every pull request from this repository gets a temporary preview site (7 days); the link is
+  commented on the pull request.
+- Sign-in is kept separate from the staff dashboard (its own Firebase app name), so both can be used in one browser.
+- Department details and guide text are in `src/patient/guides.ts` (copied from the app's `Guides.kt`; keep them in step).

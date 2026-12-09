@@ -1,0 +1,43 @@
+import { Dates, SERVICE_TYPES, serviceLabel } from "../../model";
+import { useApp } from "../store";
+import { Card, Empty, Muted, SectionTitle, Title, useFileViewer } from "../ui";
+
+export function ReportsScreen() {
+  const { reports, appointments, loaded } = useApp();
+  const files = useFileViewer();
+  const inProgress = appointments.filter((a) => a.status === "COMPLETED");
+  return (
+    <div className="screen">
+      {inProgress.length > 0 && (
+        <>
+          <SectionTitle>Being reported</SectionTitle>
+          {inProgress.map((a) => (
+            <Card key={a.id}>
+              <Title>{serviceLabel(a.type)}</Title>
+              <Muted>Your scan on {Dates.date(a.dateTime)} was completed successfully. Your report will be uploaded here as soon as it's ready.</Muted>
+            </Card>
+          ))}
+        </>
+      )}
+      <SectionTitle>Ready</SectionTitle>
+      {loaded && !reports.length && <Empty>No reports yet. We'll let you know the moment one is ready.</Empty>}
+      {reports.map((r) => {
+        const gamma = r.type && SERVICE_TYPES[r.type]?.category === "GAMMA";
+        return (
+          <Card key={r.id} highlight={r.collectedAt === 0}>
+            <Title>{r.title}</Title>
+            {r.patientName && <Muted>For {r.patientName}</Muted>}
+            <Muted>Ready on {Dates.date(r.readyAt)}</Muted>
+            {r.summary && <p className="prewrap">{r.summary}</p>}
+            {r.fileUrl && <button className="btn" onClick={() => files.open(r.fileUrl)}>Open report</button>}
+            {r.collectedAt === 0
+              ? <p className="strong">Please collect the ink-signed hard copy of this report{gamma ? ", with the scan images," : ""} from the department. The copy in the app is for your convenience.</p>
+              : <p className="accent-text">Hard copy collected on {Dates.date(r.collectedAt)}{r.collectedBy && r.collectedBy !== "Self" ? ` by ${r.collectedBy}` : ""}</p>}
+          </Card>
+        );
+      })}
+      <Muted>Reports can be hard to read. Please go over yours with your doctor, or visit our OPD, and we'll gladly explain.</Muted>
+      {files.view}
+    </div>
+  );
+}

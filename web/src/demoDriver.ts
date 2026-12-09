@@ -7,12 +7,12 @@ import { Dates, LocalFile, UserProfile } from "./model";
  */
 export class DemoDriver implements Driver {
   readonly isDemo = true;
-  private user: UserProfile | null = null;
-  private authCbs = new Set<(u: UserProfile | null) => void>();
+  protected user: UserProfile | null = null;
+  protected authCbs = new Set<(u: UserProfile | null) => void>();
   private listeners = new Map<Collection, Set<(rows: Row[]) => void>>();
   private files = new Map<string, LocalFile>();
-  private data: Record<Collection, Row[]>;
-  private seq = 0;
+  protected data: Record<Collection, Row[]>;
+  protected seq = 0;
 
   constructor() {
     const t0 = Date.now();
@@ -105,7 +105,7 @@ export class DemoDriver implements Driver {
     };
   }
 
-  private emit(col: Collection) {
+  protected emit(col: Collection) {
     const rows = this.data[col].map((r) => ({ ...r }));
     this.listeners.get(col)?.forEach((cb) => cb(rows));
   }

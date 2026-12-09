@@ -1,4 +1,4 @@
-name: Staff web dashboard
+name: Staff web dashboard and patient web app
 
 on:
   push:
@@ -13,6 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pull-requests: write # to comment the preview link on a pull request
     defaults:
       run:
         working-directory: web
@@ -61,3 +62,17 @@ jobs:
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           projectId: ${{ steps.config.outputs.project_id }}
           channelId: live
+
+      # A pull request from this repository gets its own temporary preview site (expires after 7 days),
+      # so the staff dashboard and the patient app at /patient/ can be tried on a phone before merging.
+      # The live site is not touched.
+      - name: Deploy a preview for this pull request
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.config.outputs.project_id != ''
+        id: preview
+        continue-on-error: true
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          projectId: ${{ steps.config.outputs.project_id }}
+          expires: 7d

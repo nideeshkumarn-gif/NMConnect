@@ -1,0 +1,81 @@
+import { useState } from "react";
+import {
+  MOBILITY_LABEL, Mobility, Person, PersonCategory, RELATION_LABEL, Relation, SEX_LABEL, Sex,
+} from "../model";
+import { Chips, Field } from "./ui";
+
+const SEXES = Object.keys(SEX_LABEL) as Sex[];
+const MOBILITIES = Object.keys(MOBILITY_LABEL) as Mobility[];
+const CATEGORIES: PersonCategory[] = ["SERVICE", "VETERAN", "CIVIL"];
+const RELATIONS = Object.keys(RELATION_LABEL) as Relation[];
+const CATEGORY_TEXT: Record<PersonCategory, string> = { SERVICE: "Serving / family", VETERAN: "Veteran / family", CIVIL: "Civil" };
+
+export const emptyPerson = (over: Partial<Person> = {}): Person => ({
+  id: "", accountId: "", name: "", sex: "MALE", age: 0, mobility: "WALKING", category: "SERVICE", servingName: "", servingRank: "",
+  relation: "SELF", mobile: "", hospitalId: "", createdAt: 0, serviceNumber: "", unit: "", ...over,
+});
+
+/** Editable copy of a person, with the same checks as PersonFormState in the app. */
+export function usePersonForm(initial: Person) {
+  const [p, setP] = useState(initial);
+  const [age, setAge] = useState(initial.age > 0 ? String(initial.age) : "");
+  const military = p.category !== "CIVIL";
+  const ageN = Number(age);
+  const valid = !!p.name.trim() && age !== "" && ageN >= 0 && ageN <= 120 && (p.mobile.match(/\d/g)?.length ?? 0) >= 10 && (!military || !!p.servingName.trim());
+  const build = (): Person => ({
+    ...p, name: p.name.trim(), age: ageN || 0, mobile: p.mobile.trim(), hospitalId: p.hospitalId.trim(),
+    servingName: military ? p.servingName.trim() : "", servingRank: military ? p.servingRank.trim() : "",
+    serviceNumber: military ? p.serviceNumber.trim() : "", unit: military ? p.unit.trim() : "",
+  });
+  const set = <K extends keyof Person>(k: K, v: Person[K]) => setP((x) => ({ ...x, [k]: v }));
+  return { p, set, age, setAge, military, valid, build };
+}
+
+export function PersonFields({ f, askRelation = true }: { f: ReturnType<typeof usePersonForm>; askRelation?: boolean }) {
+  const { p, set } = f;
+  return (
+    <div className="stack">
+      <Field label="Patient's name">
+        <input value={p.name} onChange={(e) => set("name", e.target.value)} autoComplete="name" />
+      </Field>
+      <div className="two">
+        <Field label="Age">
+          <input inputMode="numeric" value={f.age} onChange={(e) => f.setAge(e.target.value.replace(/\D/g, "").slice(0, 3))} />
+        </Field>
+        <Field label="Mobile number">
+          <input type="tel" inputMode="tel" autoComplete="tel" value={p.mobile} onChange={(e) => set("mobile", e.target.value.replace(/[^\d+ ]/g, "").slice(0, 16))} />
+        </Field>
+      </div>
+      <span className="field-label">Sex</span>
+      <Chips options={SEXES} value={p.sex} label={(s) => SEX_LABEL[s]} onChange={(v) => set("sex", v)} />
+      <span className="field-label">Present condition</span>
+      <Chips options={MOBILITIES} value={p.mobility} label={(s) => MOBILITY_LABEL[s]} onChange={(v) => set("mobility", v)} />
+      <span className="field-label">Patient is</span>
+      <Chips options={CATEGORIES} value={p.category} label={(s) => CATEGORY_TEXT[s]} onChange={(v) => set("category", v)} />
+      {f.military && (
+        <>
+          <Field label="Name of serving person / veteran">
+            <input value={p.servingName} onChange={(e) => set("servingName", e.target.value)} />
+          </Field>
+          <div className="two">
+            <Field label="Rank"><input value={p.servingRank} onChange={(e) => set("servingRank", e.target.value)} /></Field>
+            <Field label="Service number"><input value={p.serviceNumber} autoCapitalize="characters" onChange={(e) => set("serviceNumber", e.target.value.toUpperCase())} /></Field>
+          </div>
+          <Field label="Unit"><input value={p.unit} onChange={(e) => set("unit", e.target.value)} /></Field>
+        </>
+      )}
+      {askRelation && (
+        <>
+          <span className="field-label">{f.military ? "Patient's relation to them" : "Who is this patient to you?"}</span>
+          <Chips options={RELATIONS} value={p.relation} label={(s) => RELATION_LABEL[s]} onChange={(v) => set("relation", v)} />
+        </>
+      )}
+      <Field label="Hospital ID / UHID (if you have one)">
+        <input value={p.hospitalId} onChange={(e) => set("hospitalId", e.target.value)} />
+      </Field>
+    </div>
+  );
+}
+
+export const personFormHint = (military: boolean) =>
+  `Please fill in the name, age, a 10-digit mobile number${military ? ", and the serving person's name." : "."}`;
