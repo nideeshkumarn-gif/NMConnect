@@ -1,0 +1,151 @@
+import { useState } from "react";
+import { useApp, useCollection } from "../data";
+import {
+  Appointment, CATEGORY_LABEL, Dates, MOBILITY_LABEL, PERSON_CATEGORY_LABEL, Person, RELATION_LABEL, Rules, SERVICE_TYPES,
+  SEX_LABEL, ServiceCategory, ServiceType, Source, serviceLabel,
+} from "../model";
+import { Card, Chips, Empty, Modal, Muted, PriorityFields, StatusChip } from "../ui";
+
+/** Patient profiles, plus older accounts that have no profile yet. */
+export function usePeople() {
+  const { rows: people, loading } = useCollection("people");
+  const { rows: users } = useCollection("users");
+  const withProfile = new Set(people.map((p) => p.accountId));
+  const legacy: Person[] = users.filter((u) => !withProfile.has(u.uid)).map((u) => ({
+    id: "", accountId: u.uid, name: u.name, sex: "OTHER", age: 0, mobility: "WALKING", category: "CIVIL",
+    servingName: "", servingRank: "", relation: "SELF", mobile: u.phone, hospitalId: u.hospitalId, createdAt: 0, serviceNumber: "", unit: "",
+  }));
+  return { people: [...people, ...legacy], loading };
+}
+
+export const personKey = (p: Person) => p.id || "acct:" + p.accountId;
+/** Appointments belonging to a profile (older ones without personId match by account). */
+export const isFor = (a: Appointment, p: Person) => (a.personId ? a.personId === p.id : a.patientId === p.accountId && (!p.id || p.relation === "SELF"));
+
+export function MobilityChip({ m }: { m: Person["mobility"] }) {
+  if (m === "WALKING") return <span className="muted">Walking</span>;
+  return <span className={`chip ${m === "BEDRIDDEN" ? "chip-cancelled" : "chip-requested"}`}>{MOBILITY_LABEL[m]}</span>;
+}
+
+export function Patients() {
+  const { people, loading } = usePeople();
+  const { rows: appts } = useCollection("appointments");
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState<string | null>(null);
+  const [scheduleFor, setScheduleFor] = useState<Person | null>(null);
+
+  const q = query.trim().toLowerCase();
+  const shown = [...people]
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .filter((p) => !q || [p.name, p.hospitalId, p.mobile, p.servingName, p.servingRank, p.serviceNumber, p.unit].some((x) => x.toLowerCase().includes(q)));
+
+  return (
+    <>
+      <h1>Patients</h1>
+      <input className="search" placeholder="Search name, hospital ID, mobile, or serving person" value={query} onChange={(e) => setQuery(e.target.value)} autoFocus />
+      <Card>
+        {loading ? <Empty>Loading…</Empty> : shown.length === 0 ? <Empty>No patients found.</Empty> : (
+          <table className="table">
+            <thead><tr><th>Name</th><th>Sex / age</th><th>Mobility</th><th>Category</th><th>Mobile</th><th>Hospital ID</th><th>Visits</th><th /></tr></thead>
+            <tbody>
+              {shown.map((p) => {
+                const k = personKey(p);
+                const history = appts.filter((a) => isFor(a, p)).sort((a, b) => (b.dateTime || Infinity) - (a.dateTime || Infinity));
+                return [
+                  <tr key={k}>
+                    <td><b>{p.name}</b>{p.relation !== "SELF" && <Muted>{RELATION_LABEL[p.relation]} of {p.servingName || "account holder"}</Muted>}</td>
+                    <td className="nowrap">{p.sex !== "OTHER" ? SEX_LABEL[p.sex] : ""}{p.age ? ` · ${p.age}` : ""}</td>
+                    <td><MobilityChip m={p.mobility} /></td>
+                    <td>
+                      {PERSON_CATEGORY_LABEL[p.category]}{p.servingRank && <Muted>{p.servingRank} {p.servingName}</Muted>}
+                      {(p.serviceNumber || p.unit) && <Muted>{[p.serviceNumber && `No. ${p.serviceNumber}`, p.unit].filter(Boolean).join(" · ")}</Muted>}
+                    </td>
+                    <td className="nowrap">{p.mobile}</td>
+                    <td>{p.hospitalId}</td>
+                    <td>
+                      <button className="btn-text" onClick={() => setOpen(open === k ? null : k)}>
+                        {history.length} {open === k ? "▴" : "▾"}
+                      </button>
+                    </td>
+                    <td className="actions"><button onClick={() => setScheduleFor(p)}>Schedule</button></td>
+                  </tr>,
+                  open === k && (
+                    <tr key={k + "h"} className="row-sub">
+                      <td colSpan={8}>
+                        {history.length === 0 ? <Muted>No appointments yet.</Muted> : history.map((a) => (
+                          <div key={a.id} className="hist">
+                            <span className="nowrap">{a.dateTime ? Dates.dateTime(a.dateTime) : "Date not planned yet"}</span>
+                            <span>{serviceLabel(a.type)}</span>
+                            <StatusChip status={a.status} />
+                          </div>
+                        ))}
+                      </td>
+                    </tr>
+                  ),
+                ];
+              })}
+            </tbody>
+          </table>
+        )}
+      </Card>
+      {scheduleFor && <Schedule patient={scheduleFor} onClose={() => setScheduleFor(null)} />}
+    </>
+  );
+}
+
+function Schedule({ patient, onClose }: { patient: Person; onClose: () => void }) {
+  const { staff, run, busy } = useApp();
+  const { rows: doctors } = useCollection("doctors");
+  const { rows: holidays } = useCollection("holidays");
+  const [category, setCategory] = useState<ServiceCategory>("THERAPY");
+  const [type, setType] = useState<ServiceType | null>(null);
+  const [date, setDate] = useState("");
+  const [slot, setSlot] = useState<[number, number] | null>(null);
+  const [doctor, setDoctor] = useState<string | null>(null);
+  const [notes, setNotes] = useState("");
+  const [source, setSource] = useState<Source>("OPD");
+  const [reason, setReason] = useState("");
+
+  const types = (Object.keys(SERVICE_TYPES) as ServiceType[]).filter((t) => SERVICE_TYPES[t].category === category);
+  const dateError = date ? Rules.validateDate(Dates.fromInput(date), holidays) : null;
+
+  return (
+    <Modal title={`Schedule for ${patient.name}`} onClose={onClose}>
+      <div className="field"><span>Category</span>
+        <Chips options={Object.keys(CATEGORY_LABEL) as ServiceCategory[]} value={category} label={(c) => CATEGORY_LABEL[c]} onChange={(c) => { setCategory(c); setType(null); }} />
+      </div>
+      <div className="field"><span>Service</span>
+        <Chips options={types} value={type} label={serviceLabel} onChange={setType} />
+      </div>
+      <label className="field"><span>Date</span>
+        <input type="date" min={Dates.toInput(Date.now())} value={date} onChange={(e) => setDate(e.target.value)} />
+      </label>
+      {dateError && <div className="error">{dateError}</div>}
+      <div className="field"><span>Time</span>
+        <Chips options={Dates.slots} value={slot} label={Dates.slotLabel} onChange={setSlot} />
+      </div>
+      {doctors.length > 0 && (
+        <div className="field"><span>Doctor (optional)</span>
+          <Chips options={[...doctors].sort((a, b) => a.name.localeCompare(b.name)).map((d) => d.name)} value={doctor} label={(d) => d} onChange={(d) => setDoctor(d === doctor ? null : d)} />
+        </div>
+      )}
+      <PriorityFields source={source} reason={reason} onSource={setSource} onReason={setReason} />
+      <label className="field"><span>Instructions for patient (e.g. admission, isolation, dose)</span>
+        <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
+      </label>
+      <div className="modal-actions">
+        <button className="btn-outline" onClick={onClose}>Cancel</button>
+        <button
+          disabled={busy || !type || !date || !slot || !!dateError}
+          onClick={async () => {
+            if (!type || !slot) return;
+            const when = Dates.at(Dates.fromInput(date), slot[0], slot[1]);
+            if (await run(() => staff.schedule(patient, type, when, doctor ?? "", notes.trim(), holidays, source, reason.trim()), "Scheduled. The patient has been told.")) onClose();
+          }}
+        >
+          Schedule and notify patient
+        </button>
+      </div>
+    </Modal>
+  );
+}

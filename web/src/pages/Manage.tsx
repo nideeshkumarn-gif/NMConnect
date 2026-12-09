@@ -1,0 +1,145 @@
+import { useState } from "react";
+import { useApp, useCollection } from "../data";
+import { DAY_NAMES, Dates, Doctor } from "../model";
+import { Card, Empty, Muted, Section } from "../ui";
+
+export function Manage() {
+  const { staff, run, busy } = useApp();
+  const { rows: doctors } = useCollection("doctors");
+  const { rows: holidays } = useCollection("holidays");
+  const [hDate, setHDate] = useState("");
+  const [hName, setHName] = useState("");
+  const upcoming = [...holidays].filter((h) => h.date >= Dates.today()).sort((a, b) => a.date - b.date);
+  const past = holidays.length - upcoming.length;
+
+  return (
+    <>
+      <h1>Doctors & holidays</h1>
+      <div className="two-col">
+        <Section title="Doctor availability">
+          {doctors.length === 0 && <Empty>No doctors yet. Add them below so patients can see who is in.</Empty>}
+          {[...doctors].sort((a, b) => a.name.localeCompare(b.name)).map((d, _i, all) => <DoctorCard key={d.id} d={d} all={all} />)}
+          <DoctorForm title="Add a doctor" onSave={(d) => run(() => staff.saveDoctor(d), "Doctor added.")} />
+        </Section>
+
+        <Section title="Holidays">
+          <Card>
+            <b>Add a holiday</b>
+            <div className="row">
+              <input type="date" min={Dates.toInput(Date.now())} value={hDate} onChange={(e) => setHDate(e.target.value)} aria-label="Holiday date" />
+              <input placeholder="Name, e.g. Onam" value={hName} onChange={(e) => setHName(e.target.value)} style={{ flex: 1 }} />
+            </div>
+            <Muted>Every patient gets a short heads-up when you add one.</Muted>
+            <div className="row">
+              <button
+                disabled={busy || !hDate || !hName.trim()}
+                onClick={async () => {
+                  if (await run(() => staff.addHoliday(Dates.fromInput(hDate), hName.trim()), "Holiday added and patients told.")) { setHDate(""); setHName(""); }
+                }}
+              >
+                Add and notify patients
+              </button>
+            </div>
+          </Card>
+          <Card>
+            {upcoming.length === 0 ? <Empty>No upcoming holidays.</Empty> : (
+              <table className="table">
+                <tbody>
+                  {upcoming.map((h) => (
+                    <tr key={h.id}>
+                      <td className="nowrap">{Dates.date(h.date)}</td>
+                      <td>{h.name}</td>
+                      <td className="actions">
+                        <button className="btn-text" disabled={busy} onClick={() => confirm(`Remove ${h.name}?`) && run(() => staff.removeHoliday(h.id), "Holiday removed.")}>Remove</button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {past > 0 && <Muted>{past} past holiday{past > 1 ? "s" : ""} hidden.</Muted>}
+          </Card>
+        </Section>
+      </div>
+    </>
+  );
+}
+
+function DoctorCard({ d, all }: { d: Doctor; all: Doctor[] }) {
+  const { staff, run, busy, user } = useApp();
+  const [note, setNote] = useState(d.note);
+  const [editing, setEditing] = useState(false);
+  if (editing) {
+    return <DoctorForm title={`Edit ${d.name}`} initial={d} onCancel={() => setEditing(false)} onSave={async (x) => { if (await run(() => staff.saveDoctor(x), "Saved.")) setEditing(false); return true; }} />;
+  }
+  return (
+    <Card highlight={!d.availableToday}>
+      <div className="row between">
+        <div>
+          <b>{d.name}</b>
+          <Muted>{[d.designation, `${d.opdDays.slice().sort().map((n) => DAY_NAMES[n - 1]).join(", ")} · ${d.hours}`].filter(Boolean).join(" · ")}</Muted>
+        </div>
+        <label className="switch" title="Available today">
+          <input type="checkbox" checked={d.availableToday} disabled={busy} onChange={(e) => run(() => staff.saveDoctor({ ...d, availableToday: e.target.checked, note }))} />
+          <span>{d.availableToday ? "Available" : "Not available"}</span>
+        </label>
+      </div>
+      <div className="row">
+        <input placeholder="Note shown to patients (e.g. on leave till Monday)" value={note} onChange={(e) => setNote(e.target.value)} style={{ flex: 1 }} />
+        <button className="btn-outline" disabled={busy || note === d.note} onClick={() => run(() => staff.saveDoctor({ ...d, note: note.trim() }), "Note saved.")}>Save note</button>
+      </div>
+      <div className="row">
+        {d.uid === user.uid
+          ? <span className="chip chip-completed" title="Teleconsultations with this doctor come to your login">Linked to your login</span>
+          : d.uid ? <span className="chip" title="Teleconsultations with this doctor go to another staff login">Linked to a login</span> : null}
+        {d.uid !== user.uid && <button className="btn-text" disabled={busy} onClick={() => confirm(`Link ${d.name} to your login (${user.email})? Their teleconsultations will come to you.`) && run(() => staff.linkDoctor(d, user.uid, all), "Linked. Teleconsultations with this doctor now come to you.")}>This is me</button>}
+        {d.uid === user.uid && <button className="btn-text" disabled={busy} onClick={() => run(() => staff.linkDoctor(d, "", all), "Unlinked.")}>Unlink</button>}
+        <button className="btn-text" onClick={() => setEditing(true)}>Edit details</button>
+        <button className="btn-text" disabled={busy} onClick={() => confirm(`Remove ${d.name} from the list patients see?`) && run(() => staff.removeDoctor(d.id), "Doctor removed.")}>Remove</button>
+      </div>
+    </Card>
+  );
+}
+
+function DoctorForm({ title, initial, onSave, onCancel }: {
+  title: string; initial?: Doctor; onSave: (d: Doctor) => Promise<boolean>; onCancel?: () => void;
+}) {
+  const { busy } = useApp();
+  const [name, setName] = useState(initial?.name ?? "");
+  const [designation, setDesignation] = useState(initial?.designation ?? "");
+  const [hours, setHours] = useState(initial?.hours ?? "9:00 AM – 1:00 PM");
+  const [days, setDays] = useState<number[]>(initial?.opdDays ?? []);
+  return (
+    <Card>
+      <b>{title}</b>
+      <div className="row">
+        <input placeholder="Name (e.g. Dr. A. Kumar)" value={name} onChange={(e) => setName(e.target.value)} style={{ flex: 1 }} />
+        <input placeholder="Designation" value={designation} onChange={(e) => setDesignation(e.target.value)} style={{ flex: 1 }} />
+      </div>
+      <div className="row">
+        <input placeholder="OPD hours" value={hours} onChange={(e) => setHours(e.target.value)} style={{ flex: 1 }} />
+      </div>
+      <div className="chips">
+        <Muted>OPD days</Muted>
+        {DAY_NAMES.map((label, i) => (
+          <button type="button" key={label} className={`choice ${days.includes(i + 1) ? "on" : ""}`} onClick={() => setDays(days.includes(i + 1) ? days.filter((x) => x !== i + 1) : [...days, i + 1])}>{label}</button>
+        ))}
+      </div>
+      <div className="row">
+        {onCancel && <button className="btn-outline" onClick={onCancel}>Cancel</button>}
+        <button
+          disabled={busy || !name.trim() || days.length === 0}
+          onClick={async () => {
+            const ok = await onSave({
+              id: initial?.id ?? "", name: name.trim(), designation: designation.trim(), opdDays: [...days].sort(),
+              hours: hours.trim(), availableToday: initial?.availableToday ?? true, note: initial?.note ?? "", uid: initial?.uid ?? "",
+            });
+            if (ok && !initial) { setName(""); setDesignation(""); setDays([]); }
+          }}
+        >
+          {initial ? "Save" : "Add doctor"}
+        </button>
+      </div>
+    </Card>
+  );
+}
