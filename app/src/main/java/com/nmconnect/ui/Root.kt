@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.width
 import android.app.Activity
 import android.content.Context
@@ -23,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -70,11 +73,14 @@ import com.nmconnect.ui.staff.StaffApp
 fun NMConnectRoot(vm: AppViewModel = viewModel()) {
     val user by vm.user.collectAsStateWithLifecycle()
     val role = user?.role
+    // A full-screen surface so text and backgrounds always use the chosen light / dark colours.
+    androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
     when {
         role == null -> AuthScreen(vm)
         role != appAudience -> WrongAppScreen(vm, role)
         role == Role.PATIENT -> PatientApp(vm)
         else -> StaffApp(vm)
+    }
     }
 }
 
@@ -181,12 +187,10 @@ private fun AuthScreen(vm: AppViewModel) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.height(24.dp))
-        androidx.compose.foundation.Image(
-            androidx.compose.ui.res.painterResource(com.nmconnect.R.drawable.illus_care), null, Modifier.size(132.dp),
-        )
+        com.nmconnect.ui.common.CareIllustration(Modifier.size(132.dp))
         val (title, subtitle) = when {
             !isPatientApp -> "NMConnect Staff" to "Department of Nuclear Medicine"
-            registering || step == AppViewModel.PhoneStep.PROFILE -> "Lovely to meet you" to "Just tell us your name, and you're all set. Your details stay with our care team."
+            registering || step == AppViewModel.PhoneStep.PROFILE -> "Lovely to meet you" to "A few details help us plan your care. They stay with our care team."
             else -> "Welcome, we're glad you're here" to
                 "Your Nuclear Medicine care team, right in your pocket. Appointments, reports and answers, all in one gentle place."
         }
@@ -286,20 +290,17 @@ private fun PatientPhoneSignIn(vm: AppViewModel, step: AppViewModel.PhoneStep, b
 @Composable
 private fun PatientEmailSignIn(vm: AppViewModel, busy: Boolean) {
     val registering by vm.registering.collectAsStateWithLifecycle()
-    var name by rememberSaveable { mutableStateOf("") }
+    val person = com.nmconnect.ui.common.rememberPersonForm(com.nmconnect.data.Person(), "register")
     var email by rememberSaveable { mutableStateOf(if (vm.repo.isDemo) "patient@demo" else "") }
     var password by rememberSaveable { mutableStateOf("") }
-    var phone by rememberSaveable { mutableStateOf("") }
-    var hospitalId by rememberSaveable { mutableStateOf("") }
     var consent by rememberSaveable { mutableStateOf(false) }
     var showReset by rememberSaveable { mutableStateOf(false) }
 
     if (registering) {
-        OutlinedTextField(name, { name = it }, label = { Text("Your name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        OutlinedTextField(phone, { phone = it }, label = { Text("Mobile number (so we can call you)") }, modifier = Modifier.fillMaxWidth(),
-            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
-        OutlinedTextField(hospitalId, { hospitalId = it }, label = { Text("Hospital ID / UHID (if you have one)") },
-            modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Text("Patient details", style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth())
+        com.nmconnect.ui.common.PersonFields(person)
+        Muted("You can add family members (spouse, parents, children) after signing in, all under this one login.")
+        Text("Your login", style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth())
     }
     OutlinedTextField(email, { email = it }, label = { Text("Email") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
@@ -314,8 +315,8 @@ private fun PatientEmailSignIn(vm: AppViewModel, busy: Boolean) {
                 style = MaterialTheme.typography.bodySmall)
         }
         Button(
-            onClick = { vm.register(name.trim(), email, password, phone.trim(), hospitalId.trim()) },
-            enabled = !busy && consent && name.isNotBlank() && email.isNotBlank() && password.length >= 6,
+            onClick = { vm.register(email, password, person.build()) },
+            enabled = !busy && consent && person.isValid && email.isNotBlank() && password.length >= 6,
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Create my account") }
         TextButton(onClick = { vm.setRegistering(false) }) { Text("I already have an account") }
@@ -370,5 +371,41 @@ fun NotificationsScreen(vm: AppViewModel, padding: PaddingValues) {
                 Muted(com.nmconnect.data.Dates.dateTime(n.createdAt))
             }
         }
+    }
+}
+
+@Composable
+fun AppearanceScreen(padding: PaddingValues) {
+    val mode by com.nmconnect.ui.common.ThemeSettings.mode.collectAsStateWithLifecycle()
+    val palette by com.nmconnect.ui.common.ThemeSettings.palette.collectAsStateWithLifecycle()
+    androidx.compose.foundation.lazy.LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.padding(padding),
+    ) {
+        item { com.nmconnect.ui.common.SectionTitle("Light or dark") }
+        item {
+            com.nmconnect.ui.common.ChoiceChips(com.nmconnect.ui.common.ThemeMode.entries, mode, { it.label }) {
+                com.nmconnect.ui.common.ThemeSettings.setMode(it)
+            }
+        }
+        item { com.nmconnect.ui.common.SectionTitle("Colour theme") }
+        items(com.nmconnect.ui.common.Palette.entries) { p ->
+            InfoCard(highlight = p == palette, onClick = { com.nmconnect.ui.common.ThemeSettings.setPalette(p) }) {
+                androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                    listOf(p.primary, p.secondary, p.primaryContainer).forEach { c ->
+                        androidx.compose.foundation.layout.Box(
+                            Modifier.padding(end = 6.dp).size(28.dp)
+                                .then(Modifier.clip(androidx.compose.foundation.shape.CircleShape))
+                                .then(Modifier.background(c))
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(p.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    if (p == palette) Text("✓", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleLarge)
+                }
+            }
+        }
+        item { Muted("Your choice is saved on this phone.") }
     }
 }

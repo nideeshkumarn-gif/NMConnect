@@ -2,6 +2,7 @@ package com.nmconnect.ui.staff
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Today
@@ -54,6 +56,7 @@ import com.nmconnect.data.RequestKind
 import com.nmconnect.data.RequestStatus
 import com.nmconnect.data.ServiceCategory
 import com.nmconnect.data.ServiceType
+import com.nmconnect.data.SlotStatus
 import com.nmconnect.ui.AppFrame
 import com.nmconnect.ui.AppViewModel
 import com.nmconnect.ui.NotificationsScreen
@@ -69,6 +72,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 private val tabs = listOf(
+    Tab("home", "Home", Icons.Filled.Dashboard),
     Tab("today", "Day list", Icons.Filled.Today),
     Tab("requests", "Requests", Icons.Filled.Inbox),
     Tab("patients", "Patients", Icons.Filled.Groups),
@@ -76,23 +80,48 @@ private val tabs = listOf(
 )
 
 private val titles = mapOf(
-    "today" to "Day list", "requests" to "Requests", "patients" to "Patients & documents", "manage" to "Doctors & holidays",
-    "report" to "Publish report", "schedule" to "Schedule for patient", "notifications" to "Notifications",
+    "home" to "Dashboard", "calendar" to "Planning calendar", "collect" to "Report collection",
+    "followups" to "Follow-ups", "followup" to "Follow-up", "unconfirmed" to "Next 2 days",
+    "consults" to "Teleconsultations", "consult" to "Teleconsultation", "advice" to "Advice & prescription",
+    "therapy" to "Therapy planning", "therapyplan" to "Therapy plan",
+    "today" to "Day list", "requests" to "Requests", "patients" to "Patients & documents", "manage" to "Manage & settings",
+    "report" to "Publish report", "schedule" to "Schedule for patient", "notifications" to "Notifications", "appearance" to "Appearance",
 )
 
 @Composable
 fun StaffApp(vm: AppViewModel) {
     val nav = rememberNavController()
     val notifications by vm.notifications.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.checkReminders(context) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) askPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        else vm.checkReminders(context)
+    }
     AppFrame(vm, nav, tabs, titles, notifications.count { !it.read }, onNotifications = { nav.navigate("notifications") }) { padding ->
-        NavHost(nav, startDestination = "today") {
+        NavHost(nav, startDestination = "home") {
+            composable("home") { DashboardScreen(vm, nav, padding) }
+            composable("calendar") { PlanningCalendarScreen(vm, padding) }
+            composable("collect") { CollectionScreen(vm, padding) }
+            composable("followups") { FollowUpsScreen(vm, nav, padding) }
+            composable("followup/{id}") { e -> FollowUpScreen(vm, nav, padding, e.arguments?.getString("id").orEmpty()) }
+            composable("unconfirmed") { UnconfirmedScreen(vm, padding) }
+            composable("consults") { StaffConsultsScreen(vm, nav, padding) }
+            composable("consult/{id}") { e -> com.nmconnect.ui.common.ConsultChat(vm, nav, padding, e.arguments?.getString("id").orEmpty(), asDoctor = true) }
+            composable("advice/{id}") { e -> com.nmconnect.ui.common.AdviceScreen(vm, nav, padding, e.arguments?.getString("id").orEmpty()) }
+            composable("therapy") { TherapyPlansScreen(vm, nav, padding) }
+            composable("therapyplan/{id}") { e -> TherapyPlanEditor(vm, nav, padding, e.arguments?.getString("id").orEmpty()) }
             composable("today") { DayListScreen(vm, nav, padding) }
             composable("requests") { RequestsScreen(vm, padding) }
             composable("patients") { PatientsScreen(vm, nav, padding) }
-            composable("manage") { ManageScreen(vm, padding) }
+            composable("manage") { ManageScreen(vm, nav, padding) }
             composable("report/{id}") { e -> PublishReportScreen(vm, nav, padding, e.arguments?.getString("id").orEmpty()) }
             composable("schedule/{uid}") { e -> ScheduleScreen(vm, nav, padding, e.arguments?.getString("uid").orEmpty()) }
             composable("notifications") { NotificationsScreen(vm, padding) }
+            composable("appearance") { com.nmconnect.ui.AppearanceScreen(padding) }
         }
     }
 }
@@ -112,6 +141,7 @@ private fun Screen(padding: PaddingValues, content: LazyListScope.() -> Unit) {
 @Composable
 private fun DayListScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues) {
     val appts by vm.appointments.collectAsStateWithLifecycle()
+    val people by vm.people.collectAsStateWithLifecycle()
     var day by rememberSaveable { mutableStateOf(Dates.today().toEpochDay()) }
     val date = LocalDate.ofEpochDay(day)
     val list = appts.filter { Dates.toLocalDate(it.dateTime) == date && it.status != AppointmentStatus.CANCELLED }
@@ -136,6 +166,8 @@ private fun DayListScreen(vm: AppViewModel, nav: NavHostController, padding: Pad
             InfoCard(highlight = a.status == AppointmentStatus.CHECKED_IN) {
                 Text("${Dates.time(a.dateTime)} · ${a.patientName}", fontWeight = FontWeight.SemiBold)
                 Text(a.type.label)
+                PriorityTag(a, people.firstOrNull { it.id == a.personId })
+                if (a.status == AppointmentStatus.CONFIRMED) Muted(if (a.patientConfirmedAt > 0) "Patient confirmed ✓" else "Patient has not confirmed yet")
                 if (a.notes.isNotBlank()) Muted(a.notes)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     StatusChip(a.status)
@@ -182,15 +214,47 @@ private fun StatusActions(vm: AppViewModel, nav: NavHostController, a: Appointme
 private fun RequestsScreen(vm: AppViewModel, padding: PaddingValues) {
     val appts by vm.appointments.collectAsStateWithLifecycle()
     val requests by vm.requests.collectAsStateWithLifecycle()
-    val newBookings = appts.filter { it.status == AppointmentStatus.REQUESTED }
+    val slots by vm.openSlots.collectAsStateWithLifecycle()
+    val toPlan = appts.filter { it.isScan && !it.isPlanned && it.status == AppointmentStatus.REQUESTED }
+    val groups = toPlan.groupBy { it.type }.toList()
+        .sortedWith(compareBy({ g -> g.second.minOf { it.priorityRank } }, { g -> -g.second.size }))
+    val newBookings = appts.filter { it.isPlanned && it.status == AppointmentStatus.REQUESTED }
     val (pending, resolved) = requests.partition { it.status == RequestStatus.PENDING }
+    val now = System.currentTimeMillis()
+    val liveSlots = slots.filter { it.dateTime > now && (it.status == SlotStatus.OPEN || it.status == SlotStatus.CLAIMED) }
     Screen(padding) {
-        item { SectionTitle("New appointment requests (${newBookings.size})") }
+        item { SectionTitle("Scan requests to plan (${toPlan.size})") }
+        item { Muted("Grouped by scan, most urgent first (ICU, ward, then OPD). Tick the patients, then plan a date on a scan day, or use the planning calendar.") }
+        emptyState(toPlan.isEmpty(), "No scan requests waiting.")
+        items(groups, key = { "g" + it.first.name }) { (type, list) -> PlanGroupCard(vm, type, planningOrder(list)) }
+
+        if (liveSlots.isNotEmpty()) {
+            item { SectionTitle("Freed slots (${liveSlots.size})") }
+            item { Muted("Created when a planned scan is cancelled. Patients waiting for the same scan can ask for them.") }
+            items(liveSlots, key = { "s" + it.id }) { slot ->
+                InfoCard(highlight = slot.status == SlotStatus.CLAIMED) {
+                    Text("${slot.type.label} · ${Dates.dateTime(slot.dateTime)}", fontWeight = FontWeight.SemiBold)
+                    if (slot.status == SlotStatus.CLAIMED) {
+                        Text("${slot.claimedByName} would like this time")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { vm.resolveSlot(slot, true) }) { Text("Confirm") }
+                            OutlinedButton(onClick = { vm.resolveSlot(slot, false) }) { Text("Release") }
+                        }
+                    } else {
+                        val waitingCount = toPlan.count { it.type == slot.type }
+                        Muted(if (waitingCount > 0) "Offered to $waitingCount waiting patient(s)" else "No one is waiting for this scan yet")
+                        TextButton(onClick = { vm.withdrawSlot(slot) }) { Text("Remove slot") }
+                    }
+                }
+            }
+        }
+
+        item { SectionTitle("OPD requests (${newBookings.size})") }
         emptyState(newBookings.isEmpty(), "None.")
         items(newBookings, key = { it.id }) { a ->
             InfoCard {
                 Text("${a.patientName} · ${a.type.label}", fontWeight = FontWeight.SemiBold)
-                Text("Preferred: ${Dates.dateTime(a.dateTime)}")
+                Text("Asked for: ${Dates.dateTime(a.dateTime)}" + if (a.doctorName.isNotBlank()) " with ${a.doctorName}" else "")
                 if (a.notes.isNotBlank()) Muted(a.notes)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { vm.setStatus(a, AppointmentStatus.CONFIRMED) }) { Text("Confirm") }
@@ -213,6 +277,65 @@ private fun RequestsScreen(vm: AppViewModel, padding: PaddingValues) {
     }
 }
 
+/** Waiting requests for one scan type, with tick boxes and a "plan date" form. */
+@Composable
+private fun PlanGroupCard(vm: AppViewModel, type: ServiceType, list: List<Appointment>) {
+    val context = LocalContext.current
+    val doctors by vm.doctors.collectAsStateWithLifecycle()
+    val people by vm.people.collectAsStateWithLifecycle()
+    val scanDays by vm.scanDays.collectAsStateWithLifecycle()
+    val holidays by vm.holidays.collectAsStateWithLifecycle()
+    val config = scanDays.firstOrNull { it.type == type } ?: com.nmconnect.data.ScanDays.default(type)
+    val holidayDates = holidays.map { Dates.toLocalDate(it.date) }.toSet()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    var selected by rememberSaveable(type.name) { mutableStateOf(listOf<String>()) }
+    var planning by rememberSaveable(type.name) { mutableStateOf(false) }
+    var date by remember { mutableStateOf<LocalDate?>(null) }
+    var slot by remember { mutableStateOf<LocalTime?>(null) }
+    var doctor by rememberSaveable(type.name) { mutableStateOf<String?>(null) }
+    InfoCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(type.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text("${list.size} waiting", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+        }
+        list.forEach { a ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Checkbox(a.id in selected, { on -> selected = if (on) selected + a.id else selected - a.id })
+                Column(Modifier.weight(1f)) {
+                    val p = people.firstOrNull { it.id == a.personId }
+                    Text(a.patientName)
+                    PriorityTag(a, p)
+                    personLine(p)?.let { Muted(it) }
+                    Muted("Requested ${Dates.date(a.createdAt)}" + if (a.notes.isNotBlank()) " · ${a.notes}" else "")
+                }
+                if (a.requisitionUrl.isNotBlank()) TextButton(onClick = { vm.openFile(context, a.requisitionUrl) }) { Text("Form") }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { selected = if (selected.size == list.size) emptyList() else list.map { it.id } }) {
+                Text(if (selected.size == list.size) "Clear" else "Select all")
+            }
+            Button(onClick = { planning = !planning }, enabled = selected.isNotEmpty()) { Text("Plan ${selected.size} on a date") }
+        }
+        if (planning && selected.isNotEmpty()) {
+            DateField("Date", date, { date = it }, selectable = { !it.isBefore(Dates.today()) && config.isScanDay(it) && it !in holidayDates })
+            Muted("Only ${type.label} days can be picked (" + config.weekdays.sorted().joinToString { listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[it - 1] } +
+                " and any extra days). Open an extra day in the planning calendar.")
+            ChoiceChips(Dates.slots, slot, { Dates.slotLabel(it) }) { slot = it }
+            ChoiceChips(doctors.map { it.name }, doctor, { it }) { doctor = it }
+            val d = date; val t = slot
+            Button(
+                enabled = !busy && d != null && t != null,
+                onClick = {
+                    if (d != null && t != null) vm.plan(list.filter { it.id in selected }, Dates.millis(d, t), doctor.orEmpty()) {
+                        selected = emptyList(); planning = false
+                    }
+                },
+            ) { Text("Plan and notify ${selected.size} patient(s)") }
+        }
+    }
+}
+
 @Composable
 private fun ChangeRequestCard(vm: AppViewModel, r: ChangeRequest) {
     var note by rememberSaveable(r.id) { mutableStateOf("") }
@@ -220,6 +343,7 @@ private fun ChangeRequestCard(vm: AppViewModel, r: ChangeRequest) {
         Text("${r.patientName}: ${r.kind.label}", fontWeight = FontWeight.SemiBold)
         Text(r.appointmentLabel)
         if (r.kind == RequestKind.RESCHEDULE && r.preferredDate > 0) Text("Preferred new date: ${Dates.date(r.preferredDate)}")
+        if (r.kind == RequestKind.CHANGE_DOCTOR) Text("Would like to see: ${r.newDoctorName}", fontWeight = FontWeight.SemiBold)
         if (r.reason.isNotBlank()) Muted("Reason: ${r.reason}")
         Muted("Sent ${Dates.dateTime(r.createdAt)}")
         OutlinedTextField(note, { note = it }, label = { Text("Note to patient (optional)") }, modifier = Modifier.fillMaxWidth())
@@ -235,12 +359,14 @@ private fun ChangeRequestCard(vm: AppViewModel, r: ChangeRequest) {
 @Composable
 private fun PatientsScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues) {
     val patients by vm.patients.collectAsStateWithLifecycle()
+    val people by vm.people.collectAsStateWithLifecycle()
     val docs by vm.documents.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
     val unreviewed = docs.filter { !it.reviewed }
     val shown = patients.filter {
-        query.isBlank() || it.name.contains(query, true) || it.hospitalId.contains(query, true) || it.phone.contains(query)
+        query.isBlank() || it.name.contains(query, true) || it.hospitalId.contains(query, true) || it.phone.contains(query) ||
+            people.any { p -> p.accountId == it.uid && (p.name.contains(query, true) || p.servingName.contains(query, true) || p.mobile.contains(query)) }
     }
     Screen(padding) {
         item { SectionTitle("Documents from patients (${unreviewed.size} new)") }
@@ -265,6 +391,9 @@ private fun PatientsScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
             InfoCard {
                 Text(p.name, fontWeight = FontWeight.SemiBold)
                 Muted(listOf(p.hospitalId, p.phone).filter { it.isNotBlank() }.joinToString(" · "))
+                people.filter { it.accountId == p.uid }.forEach { person ->
+                    Text("• ${person.name}: ${person.summary}", style = MaterialTheme.typography.bodySmall)
+                }
                 TextButton(onClick = { nav.navigate("schedule/${p.uid}") }) { Text("Schedule scan / therapy") }
             }
         }
@@ -347,15 +476,17 @@ private fun PublishReportScreen(vm: AppViewModel, nav: NavHostController, paddin
 // ---------------- Manage doctors & holidays ----------------
 
 @Composable
-private fun ManageScreen(vm: AppViewModel, padding: PaddingValues) {
+private fun ManageScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues) {
     val doctors by vm.doctors.collectAsStateWithLifecycle()
     val holidays by vm.holidays.collectAsStateWithLifecycle()
+    val user by vm.user.collectAsStateWithLifecycle()
     var holidayDate by remember { mutableStateOf<LocalDate?>(null) }
     var holidayName by rememberSaveable { mutableStateOf("") }
     val dayNames = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
     Screen(padding) {
         item { SectionTitle("Doctor availability") }
+
         items(doctors, key = { it.id }) { d ->
             var note by rememberSaveable(d.id) { mutableStateOf(d.note) }
             InfoCard {
@@ -367,8 +498,32 @@ private fun ManageScreen(vm: AppViewModel, padding: PaddingValues) {
                     Switch(checked = d.availableToday, onCheckedChange = { vm.saveDoctor(d.copy(availableToday = it, note = note)) })
                 }
                 Muted(if (d.availableToday) "Available" else "Not available")
+                Muted(
+                    when {
+                        d.uid.isNotBlank() && d.uid == user?.uid -> "Teleconsultation: linked to this login"
+                        d.uid.isNotBlank() -> "Teleconsultation: linked to the doctor's login"
+                        else -> "Teleconsultation: off (the doctor signs in and taps \"This is me\")"
+                    }
+                )
                 OutlinedTextField(note, { note = it }, label = { Text("Note shown to patients (e.g. on leave till Monday)") }, modifier = Modifier.fillMaxWidth())
-                TextButton(onClick = { vm.saveDoctor(d.copy(note = note.trim())) }) { Text("Save note") }
+                var editing by rememberSaveable(d.id) { mutableStateOf(false) }
+                var confirmRemove by remember { mutableStateOf(false) }
+                Row {
+                    TextButton(onClick = { vm.saveDoctor(d.copy(note = note.trim())) }) { Text("Save note") }
+                    TextButton(onClick = { editing = !editing }) { Text(if (editing) "Close" else "Edit details") }
+                    TextButton(onClick = { confirmRemove = true }) { Text("Remove") }
+                    if (d.uid != user?.uid) TextButton(onClick = { vm.linkDoctor(d) }) { Text("This is me") }
+                }
+                if (editing) DoctorForm(vm, d) { editing = false }
+                if (confirmRemove) {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { confirmRemove = false },
+                        title = { Text("Remove ${d.name}?") },
+                        text = { Text("Patients will no longer see this doctor when booking OPD. Existing appointments are not changed.") },
+                        confirmButton = { TextButton(onClick = { vm.deleteDoctor(d.id); confirmRemove = false }) { Text("Remove") } },
+                        dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Cancel") } },
+                    )
+                }
             }
         }
         item { AddDoctorCard(vm) }
@@ -395,18 +550,35 @@ private fun ManageScreen(vm: AppViewModel, padding: PaddingValues) {
                 ) { Text("Add and notify patients") }
             }
         }
+        item { SectionTitle("Settings") }
+        item {
+            androidx.compose.material3.ListItem(
+                headlineContent = { Text("Appearance") },
+                supportingContent = { Text("Light or dark, and colour theme") },
+                modifier = Modifier.clickable { nav.navigate("appearance") },
+            )
+        }
     }
 }
 
 @Composable
 private fun AddDoctorCard(vm: AppViewModel) {
-    var name by rememberSaveable { mutableStateOf("") }
-    var designation by rememberSaveable { mutableStateOf("") }
-    var hours by rememberSaveable { mutableStateOf("9:00 AM – 1:00 PM") }
-    var days by rememberSaveable { mutableStateOf(listOf<Int>()) }
-    val dayNames = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
     InfoCard {
         Text("Add a doctor", fontWeight = FontWeight.SemiBold)
+        DoctorForm(vm, null) {}
+    }
+}
+
+/** Add a new doctor ([existing] = null) or edit an existing one. */
+@Composable
+private fun DoctorForm(vm: AppViewModel, existing: com.nmconnect.data.Doctor?, onSaved: () -> Unit) {
+    val key = existing?.id ?: "new"
+    var name by rememberSaveable(key) { mutableStateOf(existing?.name.orEmpty()) }
+    var designation by rememberSaveable(key) { mutableStateOf(existing?.designation.orEmpty()) }
+    var hours by rememberSaveable(key) { mutableStateOf(existing?.hours ?: "9:00 AM – 1:00 PM") }
+    var days by rememberSaveable(key) { mutableStateOf(existing?.opdDays ?: listOf<Int>()) }
+    val dayNames = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         OutlinedTextField(name, { name = it }, label = { Text("Name (e.g. Dr. A. Kumar)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(designation, { designation = it }, label = { Text("Designation") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(hours, { hours = it }, label = { Text("OPD hours") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
@@ -424,9 +596,11 @@ private fun AddDoctorCard(vm: AppViewModel) {
         Button(
             enabled = name.isNotBlank() && days.isNotEmpty(),
             onClick = {
-                vm.saveDoctor(com.nmconnect.data.Doctor("", name.trim(), designation.trim(), days.sorted(), hours.trim(), true, ""))
-                name = ""; designation = ""; days = emptyList()
+                val base = existing ?: com.nmconnect.data.Doctor(availableToday = true)
+                vm.saveDoctor(base.copy(name = name.trim(), designation = designation.trim(), hours = hours.trim(), opdDays = days.sorted()))
+                if (existing == null) { name = ""; designation = ""; days = emptyList() }
+                onSaved()
             },
-        ) { Text("Add doctor") }
+        ) { Text(if (existing == null) "Add doctor" else "Save changes") }
     }
 }

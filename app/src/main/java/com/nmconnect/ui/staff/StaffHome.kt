@@ -1,0 +1,647 @@
+package com.nmconnect.ui.staff
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavHostController
+import com.nmconnect.data.Appointment
+import com.nmconnect.data.AppointmentStatus
+import com.nmconnect.data.Dates
+import com.nmconnect.data.FollowUp
+import com.nmconnect.data.FollowUpStatus
+import com.nmconnect.data.PatientSource
+import com.nmconnect.data.Person
+import com.nmconnect.data.Report
+import com.nmconnect.data.RequestStatus
+import com.nmconnect.data.ScanDays
+import com.nmconnect.data.ServiceCategory
+import com.nmconnect.data.ServiceType
+import com.nmconnect.data.SlotStatus
+import com.nmconnect.ui.AppViewModel
+import com.nmconnect.ui.common.ChoiceChips
+import com.nmconnect.ui.common.DateField
+import com.nmconnect.ui.common.InfoCard
+import com.nmconnect.ui.common.Muted
+import com.nmconnect.ui.common.SectionTitle
+import com.nmconnect.ui.common.emptyState
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.YearMonth
+import java.time.format.TextStyle
+import java.util.Locale
+
+private const val DAY = 86_400_000L
+
+@Composable
+private fun Screen(padding: PaddingValues, content: LazyListScope.() -> Unit) {
+    LazyColumn(
+        modifier = Modifier.padding(padding),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        content = content,
+    )
+}
+
+private val dayNames = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+/** Waiting scan requests in planning order: ICU, ward, OPD; a stated reason first; then oldest first. */
+fun planningOrder(list: List<Appointment>): List<Appointment> = list.sortedWith(compareBy({ it.priorityRank }, { it.createdAt }))
+
+/** "ICU · reason" tag shown on a request. */
+@Composable
+fun PriorityTag(a: Appointment, person: Person?) {
+    val parts = listOfNotNull(
+        a.source.takeIf { it != PatientSource.OPD }?.label,
+        person?.mobility?.takeIf { it != com.nmconnect.data.Mobility.WALKING }?.label,
+        a.priorityReason.takeIf { it.isNotBlank() },
+    )
+    if (parts.isEmpty()) return
+    val urgent = a.source != PatientSource.OPD || a.priorityReason.isNotBlank()
+    Text(
+        parts.joinToString(" · "),
+        style = MaterialTheme.typography.labelLarge,
+        color = if (urgent) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        fontWeight = FontWeight.SemiBold,
+    )
+}
+
+fun personLine(p: Person?): String? = p?.takeIf { it.id.isNotEmpty() }?.summary
+
+// ---------------- Dashboard ----------------
+
+@Composable
+private fun StatTile(label: String, value: String, modifier: Modifier, hint: String? = null, alert: Boolean = false, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        modifier = modifier,
+        colors = CardDefaults.cardColors(
+            containerColor = if (alert) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
+        ),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold,
+                color = if (alert) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.primary)
+            Text(label, style = MaterialTheme.typography.titleSmall)
+            hint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+    }
+}
+
+@Composable
+fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues) {
+    val user by vm.user.collectAsStateWithLifecycle()
+    val appts by vm.appointments.collectAsStateWithLifecycle()
+    val requests by vm.requests.collectAsStateWithLifecycle()
+    val reports by vm.reports.collectAsStateWithLifecycle()
+    val docs by vm.documents.collectAsStateWithLifecycle()
+    val slots by vm.openSlots.collectAsStateWithLifecycle()
+    val followUps by vm.followUps.collectAsStateWithLifecycle()
+    val scanDays by vm.scanDays.collectAsStateWithLifecycle()
+    val consults by vm.consults.collectAsStateWithLifecycle()
+    val plans by vm.therapyPlans.collectAsStateWithLifecycle()
+    val today = Dates.today()
+    val now = System.currentTimeMillis()
+    val consultWaiting = consults.count { it.isOpen && it.lastMessageBy == it.patientId }
+    val therapySoon = plans.count { p -> p.active && p.nextCycle?.let { !Dates.toLocalDate(it.date).isAfter(today.plusDays(14)) } == true }
+
+    val todayList = appts.filter { it.isPlanned && Dates.toLocalDate(it.dateTime) == today && it.status != AppointmentStatus.CANCELLED }
+    val waiting = appts.filter { it.isScan && !it.isPlanned && it.status == AppointmentStatus.REQUESTED }
+    val urgent = waiting.count { it.source != PatientSource.OPD || it.priorityReason.isNotBlank() }
+    val petWaiting = waiting.count { it.type.category == ServiceCategory.PET }
+    val gammaWaiting = waiting.count { it.type.category == ServiceCategory.GAMMA }
+    val opdRequests = appts.count { it.isPlanned && it.status == AppointmentStatus.REQUESTED }
+    val changes = requests.count { it.status == RequestStatus.PENDING }
+    val claimed = slots.count { it.status == SlotStatus.CLAIMED }
+    val toReport = appts.count { it.status == AppointmentStatus.COMPLETED }
+    val toCollect = reports.count { it.collectedAt == 0L }
+    val newDocs = docs.count { !it.reviewed }
+    val unconfirmed = appts.filter {
+        it.isActive && it.isPlanned && it.patientConfirmedAt == 0L && it.dateTime > now &&
+            !Dates.toLocalDate(it.dateTime).isAfter(today.plusDays(2))
+    }
+    val followDue = followUps.count { it.status == FollowUpStatus.OPEN && it.nextDate in 1..(Dates.millis(today.plusDays(1))) }
+    val needFollowUp = scannedForFollowUp(appts).count { a -> followUps.none { it.appointmentId == a.id } }
+
+    Screen(padding) {
+        item {
+            Column(Modifier.padding(vertical = 4.dp)) {
+                Text(Dates.date(Dates.millis(today)), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Hello, ${user?.name?.substringBefore(" ").orEmpty()}", style = MaterialTheme.typography.headlineMedium)
+            }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    listOf(Nav("Day list", "today"), Nav("Scan requests", "requests"), Nav("Planning calendar", "calendar")),
+                    listOf(Nav("Teleconsult" + if (consultWaiting > 0) " ($consultWaiting)" else "", "consults"), Nav("OPD bookings", "requests"), Nav("Therapy planning", "therapy")),
+                    listOf(Nav("Reports", "collect"), Nav("Follow-ups", "followups"), Nav("Patients & docs", "patients")),
+                ).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { n ->
+                            Card(onClick = { nav.navigate(n.route) { launchSingleTop = true } }, modifier = Modifier.weight(1f),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                                Text(n.label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp, horizontal = 6.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            val done = todayList.count { it.status == AppointmentStatus.COMPLETED || it.status == AppointmentStatus.REPORT_READY }
+            val inDept = todayList.count { it.status == AppointmentStatus.CHECKED_IN }
+            InfoCard(highlight = true, onClick = { nav.navigate("today") }) {
+                Text("Today", style = MaterialTheme.typography.titleMedium)
+                Text("${todayList.size} booked · $inDept in the department · $done done", style = MaterialTheme.typography.bodyLarge)
+                val byType = todayList.groupBy { it.type }.entries.joinToString(" · ") { "${it.key.label} ${it.value.size}" }
+                if (byType.isNotBlank()) Muted(byType)
+            }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StatTile("Scan requests", "${waiting.size}", Modifier.weight(1f), "PET $petWaiting · Gamma $gammaWaiting", false) { nav.navigate("requests") }
+                    StatTile("Ward / ICU / urgent", "$urgent", Modifier.weight(1f), "Waiting to be planned", urgent > 0) { nav.navigate("requests") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StatTile("Not yet confirmed", "${unconfirmed.size}", Modifier.weight(1f), "Visits in the next 2 days") { nav.navigate("unconfirmed") }
+                    StatTile("Change requests", "${changes + opdRequests + claimed}", Modifier.weight(1f),
+                        "$changes change · $opdRequests OPD · $claimed slot", changes + claimed > 0) { nav.navigate("requests") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StatTile("Reports to publish", "$toReport", Modifier.weight(1f), "Scans done, report pending") { nav.navigate("today") }
+                    StatTile("Hard copies to collect", "$toCollect", Modifier.weight(1f), "Signed report not yet collected") { nav.navigate("collect") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StatTile("Teleconsults waiting", "$consultWaiting", Modifier.weight(1f), "Your patients' messages", consultWaiting > 0) { nav.navigate("consults") }
+                    StatTile("Therapy in 2 weeks", "$therapySoon", Modifier.weight(1f), "Cycles coming up") { nav.navigate("therapy") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StatTile("Follow-ups due", "$followDue", Modifier.weight(1f), "$needFollowUp scanned, not followed up") { nav.navigate("followups") }
+                    StatTile("New documents", "$newDocs", Modifier.weight(1f), "From patients") { nav.navigate("patients") }
+                }
+            }
+        }
+        item { SectionTitle("Coming scan days") }
+        item { NextScanDays(appts, scanDays) { nav.navigate("calendar") } }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { nav.navigate("calendar") }, modifier = Modifier.weight(1f)) { Text("Planning calendar") }
+                OutlinedButton(onClick = { nav.navigate("followups") }, modifier = Modifier.weight(1f)) { Text("Follow-ups") }
+            }
+        }
+    }
+}
+
+/** The next few PET / gamma scan days with how many patients are planned on each. */
+@Composable
+private fun NextScanDays(appts: List<Appointment>, scanDays: List<ScanDays>, onClick: () -> Unit) {
+    val fdg = scanDays.firstOrNull { it.type == ServiceType.PET_CT_FDG } ?: ScanDays.default(ServiceType.PET_CT_FDG)
+    val days = generateSequence(Dates.today()) { it.plusDays(1) }.take(21).filter { fdg.isScanDay(it) }.take(4).toList()
+    InfoCard(onClick = onClick) {
+        Text("FDG PET-CT", fontWeight = FontWeight.SemiBold)
+        days.forEach { d ->
+            val n = appts.count { it.type == ServiceType.PET_CT_FDG && it.isPlanned && it.status != AppointmentStatus.CANCELLED && Dates.toLocalDate(it.dateTime) == d }
+            val cap = if (fdg.capacity > 0) " of ${fdg.capacity}" else ""
+            Text("${Dates.date(Dates.millis(d))}: $n planned$cap")
+        }
+        val gamma = appts.filter { it.type.category == ServiceCategory.GAMMA && it.isPlanned && it.isActive && it.dateTime > System.currentTimeMillis() }
+        if (gamma.isNotEmpty()) {
+            Text("Gamma", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+            gamma.groupBy { Dates.toLocalDate(it.dateTime) }.toSortedMap().entries.take(4).forEach { (d, l) ->
+                Text("${Dates.date(Dates.millis(d))}: " + l.groupBy { it.type }.entries.joinToString { "${it.key.label} ${it.value.size}" })
+            }
+        }
+    }
+}
+
+@Composable
+fun UnconfirmedScreen(vm: AppViewModel, padding: PaddingValues) {
+    val appts by vm.appointments.collectAsStateWithLifecycle()
+    val people by vm.people.collectAsStateWithLifecycle()
+    val today = Dates.today()
+    val list = appts.filter { it.isActive && it.isPlanned && it.dateTime > System.currentTimeMillis() && !Dates.toLocalDate(it.dateTime).isAfter(today.plusDays(2)) }
+    Screen(padding) {
+        item { Muted("Patients get a reminder 2 days before asking them to confirm, and another the day before. You may want to call those who haven't confirmed.") }
+        emptyState(list.isEmpty(), "No visits in the next 2 days.")
+        items(list, key = { it.id }) { a ->
+            val p = people.firstOrNull { it.id == a.personId }
+            InfoCard(highlight = a.patientConfirmedAt == 0L) {
+                Text("${a.patientName} · ${a.type.label}", fontWeight = FontWeight.SemiBold)
+                Text(Dates.dateTime(a.dateTime))
+                p?.mobile?.takeIf { it.isNotBlank() }?.let { Muted("Mobile: $it") }
+                Text(
+                    if (a.patientConfirmedAt > 0) "Confirmed on ${Dates.dateTime(a.patientConfirmedAt)}" else "Not confirmed yet",
+                    color = if (a.patientConfirmedAt > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+    }
+}
+
+// ---------------- Planning calendar ----------------
+
+private val scanTypes = ServiceType.entries.filter { it.category == ServiceCategory.PET || it.category == ServiceCategory.GAMMA }
+
+@Composable
+fun PlanningCalendarScreen(vm: AppViewModel, padding: PaddingValues) {
+    val appts by vm.appointments.collectAsStateWithLifecycle()
+    val scanDays by vm.scanDays.collectAsStateWithLifecycle()
+    val holidays by vm.holidays.collectAsStateWithLifecycle()
+    val people by vm.people.collectAsStateWithLifecycle()
+    val doctors by vm.doctors.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    var category by rememberSaveable { mutableStateOf(ServiceCategory.PET) }
+    var type by rememberSaveable { mutableStateOf(ServiceType.PET_CT_FDG) }
+    var month by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
+    var selectedDay by rememberSaveable { mutableStateOf<Long?>(null) }
+    var editPattern by rememberSaveable { mutableStateOf(false) }
+    val ym = YearMonth.parse(month)
+    val config = scanDays.firstOrNull { it.type == type } ?: ScanDays.default(type)
+    val holidayDates = holidays.map { Dates.toLocalDate(it.date) }.toSet()
+    val planned = appts.filter { it.type == type && it.isPlanned && it.status != AppointmentStatus.CANCELLED && it.status != AppointmentStatus.NO_SHOW }
+    val countByDay = planned.groupingBy { Dates.toLocalDate(it.dateTime) }.eachCount()
+    val waiting = planningOrder(appts.filter { it.type == type && !it.isPlanned && it.status == AppointmentStatus.REQUESTED })
+    val day = selectedDay?.let { LocalDate.ofEpochDay(it) }
+
+    Screen(padding) {
+        item { ChoiceChips(listOf(ServiceCategory.PET, ServiceCategory.GAMMA), category, { it.label }) { category = it; type = scanTypes.first { t -> t.category == it }; selectedDay = null } }
+        item { ChoiceChips(scanTypes.filter { it.category == category }, type, { it.label }) { type = it; selectedDay = null } }
+        item {
+            InfoCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Usual days: " + config.weekdays.sorted().joinToString { dayNames[it - 1] }.ifBlank { "none set" }, fontWeight = FontWeight.SemiBold)
+                        Muted("${waiting.size} waiting to be planned" + if (config.capacity > 0) " · up to ${config.capacity} a day" else "")
+                    }
+                    TextButton(onClick = { editPattern = !editPattern }) { Text(if (editPattern) "Close" else "Change") }
+                }
+                if (editPattern) ScanPatternEditor(vm, config) { editPattern = false }
+            }
+        }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { month = ym.minusMonths(1).toString() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Previous month") }
+                Text("${ym.month.getDisplayName(TextStyle.FULL, Locale.getDefault())} ${ym.year}",
+                    style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
+                IconButton(onClick = { month = ym.plusMonths(1).toString() }) { Icon(Icons.AutoMirrored.Filled.ArrowForward, "Next month") }
+            }
+        }
+        item {
+            MonthGrid(ym, day, isScanDay = { config.isScanDay(it) && it !in holidayDates }, isClosed = { it in holidayDates || it.dayOfWeek.value == 7 },
+                count = { countByDay[it] ?: 0 }, capacity = config.capacity) { selectedDay = it.toEpochDay() }
+        }
+        item { Muted("Shaded days are ${type.label} days. The number is how many patients are planned. Tap a day to plan patients or open an extra day.") }
+        if (day != null) {
+            item { DayPlanner(vm, type, day, config, planned.filter { Dates.toLocalDate(it.dateTime) == day }, waiting, people, doctors.map { it.name }, busy, day in holidayDates) }
+        }
+    }
+}
+
+@Composable
+private fun MonthGrid(
+    ym: YearMonth, selected: LocalDate?, isScanDay: (LocalDate) -> Boolean, isClosed: (LocalDate) -> Boolean,
+    count: (LocalDate) -> Int, capacity: Int, onPick: (LocalDate) -> Unit,
+) {
+    val first = ym.atDay(1)
+    val lead = first.dayOfWeek.value - 1
+    val cells = List(lead) { null } + (1..ym.lengthOfMonth()).map { ym.atDay(it) }
+    val today = Dates.today()
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row { dayNames.forEach { Text(it.take(2), Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium) } }
+        cells.chunked(7).forEach { week ->
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                (0 until 7).forEach { i ->
+                    val d = week.getOrNull(i)
+                    Box(Modifier.weight(1f).aspectRatio(0.9f)) {
+                        if (d != null) {
+                            val scan = isScanDay(d)
+                            val n = count(d)
+                            val full = capacity in 1..n
+                            val bg = when {
+                                isClosed(d) -> Color.Transparent
+                                scan -> if (full) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer
+                                else -> MaterialTheme.colorScheme.surfaceContainer
+                            }
+                            Column(
+                                Modifier.fillMaxWidth().aspectRatio(0.9f).clip(RoundedCornerShape(10.dp)).background(bg)
+                                    .then(if (d == selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp)) else Modifier)
+                                    .clickable { onPick(d) },
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                Text("${d.dayOfMonth}", fontWeight = if (d == today) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (isClosed(d)) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface)
+                                if (n > 0) Text("$n", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayPlanner(
+    vm: AppViewModel, type: ServiceType, day: LocalDate, config: ScanDays, plannedToday: List<Appointment>,
+    waiting: List<Appointment>, people: List<Person>, doctorNames: List<String>, busy: Boolean, isHoliday: Boolean,
+) {
+    val scanDay = config.isScanDay(day) && !isHoliday
+    val isExtra = config.extraDates.any { Dates.toLocalDate(it) == day }
+    val isClosed = config.closedDates.any { Dates.toLocalDate(it) == day }
+    var selected by rememberSaveable(day.toEpochDay(), type.name) { mutableStateOf(listOf<String>()) }
+    var slot by remember(day, type) { mutableStateOf<LocalTime?>(null) }
+    var doctor by rememberSaveable(type.name) { mutableStateOf<String?>(null) }
+    val past = day.isBefore(Dates.today())
+    InfoCard(highlight = true) {
+        Text(Dates.date(Dates.millis(day)), style = MaterialTheme.typography.titleMedium)
+        Text(
+            when {
+                isHoliday -> "Department holiday"
+                scanDay && isExtra -> "Extra ${type.label} day"
+                scanDay -> "${type.label} day"
+                isClosed -> "${type.label} closed on this day"
+                else -> "Not a ${type.label} day"
+            },
+            color = MaterialTheme.colorScheme.primary,
+        )
+        if (!past && !isHoliday) Row {
+            if (!scanDay) TextButton(onClick = {
+                vm.saveScanDays(config.copy(extraDates = config.extraDates + Dates.millis(day), closedDates = config.closedDates.filterNot { Dates.toLocalDate(it) == day }))
+            }) { Text("Open as an extra day") }
+            else TextButton(onClick = {
+                vm.saveScanDays(
+                    if (isExtra) config.copy(extraDates = config.extraDates.filterNot { Dates.toLocalDate(it) == day })
+                    else config.copy(closedDates = config.closedDates + Dates.millis(day))
+                )
+            }) { Text(if (isExtra) "Remove extra day" else "Close this day") }
+        }
+        SectionTitle("Planned (${plannedToday.size}${if (config.capacity > 0) " of ${config.capacity}" else ""})")
+        if (plannedToday.isEmpty()) Muted("No one yet.")
+        plannedToday.sortedBy { it.dateTime }.forEach { a ->
+            Text("${Dates.time(a.dateTime)} · ${a.patientName}" + if (a.patientConfirmedAt > 0) " ✓" else "")
+        }
+        if (scanDay && !past) {
+            SectionTitle("Waiting (${waiting.size}), most urgent first")
+            if (waiting.isEmpty()) Muted("No requests waiting for this scan.")
+            waiting.forEach { a ->
+                val p = people.firstOrNull { it.id == a.personId }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(a.id in selected, { on -> selected = if (on) selected + a.id else selected - a.id })
+                    Column(Modifier.weight(1f)) {
+                        Text(a.patientName)
+                        PriorityTag(a, p)
+                        Muted("Requested ${Dates.date(a.createdAt)}" + (personLine(p)?.let { " · $it" } ?: ""))
+                    }
+                }
+            }
+            if (selected.isNotEmpty()) {
+                ChoiceChips(Dates.slots, slot, { Dates.slotLabel(it) }) { slot = it }
+                if (doctorNames.isNotEmpty()) ChoiceChips(doctorNames, doctor, { it }) { doctor = it }
+                val t = slot
+                Button(
+                    enabled = !busy && t != null,
+                    onClick = {
+                        if (t != null) vm.plan(waiting.filter { it.id in selected }, Dates.millis(day, t), doctor.orEmpty()) { selected = emptyList() }
+                    },
+                ) { Text("Plan ${selected.size} and notify") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScanPatternEditor(vm: AppViewModel, config: ScanDays, onDone: () -> Unit) {
+    var days by rememberSaveable(config.type.name) { mutableStateOf(config.weekdays) }
+    var cap by rememberSaveable(config.type.name) { mutableStateOf(if (config.capacity > 0) config.capacity.toString() else "") }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Muted("Days ${config.type.label} is usually done")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            dayNames.forEachIndexed { i, label ->
+                val d = i + 1
+                androidx.compose.material3.FilterChip(selected = d in days, onClick = { days = if (d in days) days - d else days + d },
+                    label = { Text(label.take(2)) })
+            }
+        }
+        OutlinedTextField(cap, { cap = it.filter { c -> c.isDigit() }.take(3) }, label = { Text("Patients per day (optional)") }, singleLine = true)
+        Button(onClick = { vm.saveScanDays(config.copy(weekdays = days.sorted(), capacity = cap.toIntOrNull() ?: 0)); onDone() }) { Text("Save") }
+    }
+}
+
+// ---------------- Report collection ----------------
+
+@Composable
+fun CollectionScreen(vm: AppViewModel, padding: PaddingValues) {
+    val reports by vm.reports.collectAsStateWithLifecycle()
+    var query by rememberSaveable { mutableStateOf("") }
+    var marking by remember { mutableStateOf<Report?>(null) }
+    val match = { r: Report -> query.isBlank() || r.patientName.contains(query, true) || r.title.contains(query, true) }
+    val (waiting, collected) = reports.filter(match).partition { it.collectedAt == 0L }
+    Screen(padding) {
+        item { OutlinedTextField(query, { query = it }, label = { Text("Search patient or scan") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
+        item { SectionTitle("Awaiting collection (${waiting.size})") }
+        emptyState(waiting.isEmpty(), "All signed reports have been collected.")
+        items(waiting, key = { it.id }) { r ->
+            InfoCard {
+                Text("${r.patientName.ifBlank { "Patient" }} · ${r.title}", fontWeight = FontWeight.SemiBold)
+                Muted("Ready ${Dates.date(r.readyAt)}" + if (r.isGamma) " · hand over with images" else "")
+                Button(onClick = { marking = r }) { Text("Mark collected") }
+            }
+        }
+        if (collected.isNotEmpty()) {
+            item { SectionTitle("Collected") }
+            items(collected.sortedByDescending { it.collectedAt }.take(50), key = { "c" + it.id }) { r ->
+                InfoCard {
+                    Text("${r.patientName.ifBlank { "Patient" }} · ${r.title}")
+                    Muted("Collected ${Dates.dateTime(r.collectedAt)} by ${r.collectedBy}" + if (r.collectedByMobile.isNotBlank()) " (${r.collectedByMobile})" else "")
+                }
+            }
+        }
+    }
+    marking?.let { r -> CollectDialog(r, onDismiss = { marking = null }) { by, mobile -> vm.markCollected(r, by, mobile) { marking = null } } }
+}
+
+@Composable
+private fun CollectDialog(r: Report, onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
+    var self by remember { mutableStateOf(true) }
+    var name by remember { mutableStateOf("") }
+    var mobile by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Report collected") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("${r.patientName} · ${r.title}")
+                ChoiceChips(listOf(true, false), self, { if (it) "By the patient" else "By someone else" }) { self = it }
+                if (!self) {
+                    OutlinedTextField(name, { name = it }, label = { Text("Collector's name") }, singleLine = true)
+                    OutlinedTextField(mobile, { mobile = it.filter { c -> c.isDigit() || c == '+' || c == ' ' } }, label = { Text("Collector's mobile") }, singleLine = true)
+                }
+                Muted("Today's date and time are recorded automatically.")
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = self || (name.isNotBlank() && mobile.count { it.isDigit() } >= 10),
+                onClick = { if (self) onSave("Self", "") else onSave(name.trim(), mobile.trim()) }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+// ---------------- Follow-ups ----------------
+
+/** Scans done in the last year: the patients we follow up. */
+fun scannedForFollowUp(appts: List<Appointment>): List<Appointment> {
+    val since = System.currentTimeMillis() - 365 * DAY
+    return appts.filter {
+        it.isScan && it.isPlanned && it.dateTime > since &&
+            (it.status == AppointmentStatus.COMPLETED || it.status == AppointmentStatus.REPORT_READY)
+    }.sortedByDescending { it.dateTime }
+}
+
+private enum class FollowFilter(val label: String) { DUE("Due"), NEW("Not followed up"), OPEN("Open"), CLOSED("Closed") }
+
+@Composable
+fun FollowUpsScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues) {
+    val appts by vm.appointments.collectAsStateWithLifecycle()
+    val followUps by vm.followUps.collectAsStateWithLifecycle()
+    var filter by rememberSaveable { mutableStateOf(FollowFilter.DUE) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val scanned = scannedForFollowUp(appts)
+    val byAppt = followUps.associateBy { it.appointmentId }
+    val tomorrow = Dates.millis(Dates.today().plusDays(1))
+    val list = scanned.filter { a ->
+        val f = byAppt[a.id]
+        when (filter) {
+            FollowFilter.DUE -> f != null && f.status == FollowUpStatus.OPEN && f.nextDate in 1 until tomorrow
+            FollowFilter.NEW -> f == null
+            FollowFilter.OPEN -> f != null && f.status == FollowUpStatus.OPEN
+            FollowFilter.CLOSED -> f != null && f.status == FollowUpStatus.CLOSED
+        } && (query.isBlank() || a.patientName.contains(query, true) || a.type.label.contains(query, true))
+    }
+    Screen(padding) {
+        item { ChoiceChips(FollowFilter.entries, filter, { it.label }) { filter = it } }
+        item { OutlinedTextField(query, { query = it }, label = { Text("Search patient or scan") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
+        emptyState(list.isEmpty(), "No patients here.")
+        items(list, key = { it.id }) { a ->
+            val f = byAppt[a.id]
+            InfoCard(onClick = { nav.navigate("followup/${a.id}") }) {
+                Text("${a.patientName} · ${a.type.label}", fontWeight = FontWeight.SemiBold)
+                Muted("Scanned ${Dates.date(a.dateTime)}")
+                if (f == null) Text("No follow-up yet", color = MaterialTheme.colorScheme.error)
+                else {
+                    if (f.histopathStatus.isNotBlank()) Text("Histopath: ${f.histopathStatus}")
+                    if (f.presentCondition.isNotBlank()) Muted("Condition: ${f.presentCondition}")
+                    Muted((if (f.nextDate > 0) "Next: ${Dates.date(f.nextDate)} · " else "") + "Updated ${Dates.date(f.updatedAt)}" +
+                        if (f.updatedBy.isNotBlank()) " by ${f.updatedBy}" else "")
+                }
+            }
+        }
+    }
+}
+
+private val histopathOptions = listOf("Awaited", "Received", "Not done", "Not applicable")
+
+@Composable
+fun FollowUpScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues, appointmentId: String) {
+    val appts by vm.appointments.collectAsStateWithLifecycle()
+    val followUps by vm.followUps.collectAsStateWithLifecycle()
+    val people by vm.people.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    val a = appts.firstOrNull { it.id == appointmentId }
+    val existing = followUps.firstOrNull { it.appointmentId == appointmentId }
+    val key = appointmentId + (existing?.id ?: "")
+    var histo by rememberSaveable(key) { mutableStateOf(existing?.histopathStatus.orEmpty()) }
+    var investigations by rememberSaveable(key) { mutableStateOf(existing?.investigations.orEmpty()) }
+    var condition by rememberSaveable(key) { mutableStateOf(existing?.presentCondition.orEmpty()) }
+    var notes by rememberSaveable(key) { mutableStateOf(existing?.notes.orEmpty()) }
+    var next by remember(key) { mutableStateOf(existing?.nextDate?.takeIf { it > 0 }?.let { Dates.toLocalDate(it) }) }
+    var closed by rememberSaveable(key) { mutableStateOf(existing?.status == FollowUpStatus.CLOSED) }
+    Screen(padding) {
+        if (a == null) { item { Text("Scan not found.") }; return@Screen }
+        val p = people.firstOrNull { it.id == a.personId }
+        item {
+            InfoCard {
+                Text(a.patientName, style = MaterialTheme.typography.titleMedium)
+                personLine(p)?.let { Muted(it) }
+                p?.mobile?.takeIf { it.isNotBlank() }?.let { Muted("Mobile: $it") }
+                Text("${a.type.label} · ${Dates.date(a.dateTime)}")
+            }
+        }
+        item { SectionTitle("Histopathology report") }
+        item { ChoiceChips(histopathOptions, histo.takeIf { it in histopathOptions }, { it }) { histo = it } }
+        item { OutlinedTextField(histo, { histo = it }, label = { Text("Histopath status / result") }, modifier = Modifier.fillMaxWidth(), minLines = 1) }
+        item { OutlinedTextField(investigations, { investigations = it }, label = { Text("Other investigations (done / not done, results)") }, modifier = Modifier.fillMaxWidth(), minLines = 2) }
+        item { OutlinedTextField(condition, { condition = it }, label = { Text("Present condition") }, modifier = Modifier.fillMaxWidth(), minLines = 2) }
+        item { OutlinedTextField(notes, { notes = it }, label = { Text("Notes / plan") }, modifier = Modifier.fillMaxWidth(), minLines = 2) }
+        item { DateField("Next follow-up", next, { next = it }, selectable = { !it.isBefore(Dates.today()) }) }
+        item { ChoiceChips(listOf(false, true), closed, { if (it) "Closed" else "Open" }) { closed = it } }
+        item {
+            Button(
+                enabled = !busy,
+                onClick = {
+                    vm.saveFollowUp(
+                        (existing ?: FollowUp()).copy(
+                            appointmentId = a.id, patientId = a.patientId, personId = a.personId, patientName = a.patientName, type = a.type,
+                            histopathStatus = histo.trim(), investigations = investigations.trim(), presentCondition = condition.trim(),
+                            notes = notes.trim(), nextDate = next?.let { Dates.millis(it) } ?: 0L,
+                            status = if (closed) FollowUpStatus.CLOSED else FollowUpStatus.OPEN,
+                        )
+                    ) { nav.popBackStack() }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Save follow-up") }
+        }
+        item {
+            OutlinedButton(onClick = { vm.askForFollowUp(a) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                Text("Ask the patient in the app")
+            }
+        }
+        item { Muted("Sends a gentle message asking for the histopathology report or new test results (via Send documents) and how they are feeling.") }
+    }
+}
+
+private data class Nav(val label: String, val route: String)

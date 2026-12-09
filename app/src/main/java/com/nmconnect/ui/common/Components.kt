@@ -19,6 +19,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
@@ -69,76 +71,6 @@ object Warm {
     val Rose = Color(0xFFB4505A)
     val RoseLight = Color(0xFFFBE1E2)
     val Cocoa = Color(0xFF3D2A22)
-}
-
-private val LightColors = lightColorScheme(
-    primary = Warm.Terracotta,
-    onPrimary = Color.White,
-    primaryContainer = Warm.Peach,
-    onPrimaryContainer = Color(0xFF3B1408),
-    secondary = Warm.Sage,
-    onSecondary = Color.White,
-    secondaryContainer = Warm.SageLight,
-    onSecondaryContainer = Color(0xFF14301A),
-    tertiary = Warm.Honey,
-    tertiaryContainer = Warm.HoneyLight,
-    background = Warm.Cream,
-    onBackground = Warm.Cocoa,
-    surface = Warm.Cream,
-    onSurface = Warm.Cocoa,
-    surfaceVariant = Warm.Sand,
-    onSurfaceVariant = Color(0xFF6E5A50),
-    surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFFFFBF7),
-    surfaceContainer = Color(0xFFFDF1E7),
-    surfaceContainerHigh = Color(0xFFF9EBDF),
-    surfaceContainerHighest = Warm.Sand,
-    outline = Color(0xFFD9C3B5),
-    outlineVariant = Color(0xFFEBDACE),
-    error = Warm.Rose,
-    errorContainer = Warm.RoseLight,
-)
-
-private val DarkColors = darkColorScheme(
-    primary = Color(0xFFFFB59E),
-    onPrimary = Color(0xFF5C1A08),
-    primaryContainer = Color(0xFF7A3523),
-    onPrimaryContainer = Warm.Peach,
-    secondary = Color(0xFFB4D3B9),
-    secondaryContainer = Color(0xFF3B5A42),
-    tertiary = Color(0xFFFFCF7A),
-    background = Color(0xFF221A16),
-    surface = Color(0xFF221A16),
-    surfaceVariant = Color(0xFF3A2E28),
-    surfaceContainer = Color(0xFF2C221D),
-    surfaceContainerHigh = Color(0xFF362B25),
-)
-
-private val SoftShapes = Shapes(
-    extraSmall = RoundedCornerShape(10.dp),
-    small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(28.dp),
-    extraLarge = RoundedCornerShape(32.dp),
-)
-
-@Composable
-fun NMTheme(content: @Composable () -> Unit) {
-    val base = Typography()
-    val type = base.copy(
-        headlineLarge = base.headlineLarge.copy(fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold),
-        headlineMedium = base.headlineMedium.copy(fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold),
-        headlineSmall = base.headlineSmall.copy(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Medium),
-        titleLarge = base.titleLarge.copy(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Medium),
-        bodyLarge = base.bodyLarge.copy(lineHeight = 24.sp),
-        bodyMedium = base.bodyMedium.copy(lineHeight = 22.sp),
-    )
-    MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) DarkColors else LightColors,
-        typography = type,
-        shapes = SoftShapes,
-        content = content,
-    )
 }
 
 @Composable
@@ -199,13 +131,24 @@ fun Bullets(items: List<String>) {
 /** A button that opens the Material date picker and reports the chosen local date. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DateField(label: String, value: LocalDate?, onPick: (LocalDate) -> Unit, modifier: Modifier = Modifier) {
+fun DateField(
+    label: String,
+    value: LocalDate?,
+    onPick: (LocalDate) -> Unit,
+    modifier: Modifier = Modifier,
+    selectable: ((LocalDate) -> Boolean)? = null,
+) {
     var open by remember { mutableStateOf(false) }
     OutlinedButton(onClick = { open = true }, modifier = modifier.fillMaxWidth()) {
         Text(if (value == null) label else "$label: ${Dates.date(Dates.millis(value))}")
     }
     if (open) {
-        val state = rememberDatePickerState()
+        val state = rememberDatePickerState(
+            selectableDates = object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean =
+                    selectable?.invoke(Dates.fromPickerUtc(utcTimeMillis)) ?: true
+            }
+        )
         DatePickerDialog(
             onDismissRequest = { open = false },
             confirmButton = {
@@ -239,4 +182,31 @@ fun displayName(context: Context, uri: Uri): String {
 
 fun openUrl(context: Context, url: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
+
+private const val HEART = "M54,60C54,60 40,51 40,43C40,38.5 43.5,35.5 47.5,35.5C50.5,35.5 53,37.5 54,39.5C55,37.5 57.5,35.5 60.5,35.5C64.5,35.5 68,38.5 68,43C68,51 54,60 54,60Z"
+private const val LEFT_HAND = "M28,56C30,54 34,54 36,56L46,66C49,69 52,70 54,70L54,76C48,76 43,74 38,70L28,61C26.5,59.5 26.5,57.5 28,56Z"
+private const val RIGHT_HAND = "M80,56C78,54 74,54 72,56L62,66C59,69 56,70 54,70L54,76C60,76 65,74 70,70L80,61C81.5,59.5 81.5,57.5 80,56Z"
+
+/** The caring-hands-and-heart mark, drawn in the current theme's colours. */
+@Composable
+fun CareIllustration(modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val paths = remember {
+        listOf(HEART, LEFT_HAND, RIGHT_HAND).map {
+            androidx.compose.ui.graphics.vector.PathParser().parsePathString(it).toPath()
+        }
+    }
+    androidx.compose.foundation.Canvas(modifier) {
+        val k = size.minDimension / 108f
+        drawCircle(scheme.primaryContainer, radius = 50f * k, center = androidx.compose.ui.geometry.Offset(54f * k, 54f * k))
+        scale(k, pivot = androidx.compose.ui.geometry.Offset.Zero) {
+            drawPath(paths[1], scheme.primary.copy(alpha = 0.45f))
+            drawPath(paths[2], scheme.primary.copy(alpha = 0.45f))
+            drawPath(paths[0], scheme.primary)
+            listOf(Triple(41f, 30f, 2f), Triple(69.5f, 27.5f, 2.5f), Triple(54f, 28f, 1.5f)).forEach { (x, y, r) ->
+                drawCircle(Warm.Honey, radius = r, center = androidx.compose.ui.geometry.Offset(x, y))
+            }
+        }
+    }
 }

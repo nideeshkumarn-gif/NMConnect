@@ -22,7 +22,30 @@ service cloud.firestore {
     match /appointments/{id} {
       allow read: if isStaff() || ownsExisting();
       allow create: if isStaff() || (ownsNew() && request.resource.data.status == 'REQUESTED');
-      allow update, delete: if isStaff();
+      allow delete: if isStaff();
+      // A patient may only confirm they will come ("Yes, I'll come").
+      allow update: if isStaff() ||
+        (ownsExisting() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['patientConfirmedAt']));
+    }
+
+    // Patient profiles. One login (accountId) can hold several: self, spouse, parents, children.
+    match /people/{id} {
+      allow read: if isStaff() || (signedIn() && resource.data.accountId == request.auth.uid);
+      allow create: if isStaff() || (signedIn() && request.resource.data.accountId == request.auth.uid);
+      allow update: if isStaff() ||
+        (signedIn() && resource.data.accountId == request.auth.uid && request.resource.data.accountId == request.auth.uid);
+      allow delete: if isStaff();
+    }
+
+    // Which days each scan is done (e.g. FDG PET on Mon / Wed / Fri, plus extra days).
+    match /scanDays/{type} {
+      allow read: if signedIn();
+      allow write: if isStaff();
+    }
+
+    // Staff notes when following up scanned patients (histopathology, investigations, condition).
+    match /followUps/{id} {
+      allow read, write: if isStaff();
     }
 
     match /changeRequests/{id} {
@@ -52,6 +75,18 @@ service cloud.firestore {
       allow write: if isStaff();
     }
 
+    // Planned scan times freed by a cancellation. Patients waiting for the same scan may claim one
+    // (OPEN -> CLAIMED with their own uid); staff then confirm it or release it.
+    match /openSlots/{id} {
+      allow read: if signedIn();
+      allow create, delete: if isStaff();
+      allow update: if isStaff() ||
+        (signedIn() && resource.data.status == 'OPEN' && request.resource.data.status == 'CLAIMED' &&
+         request.resource.data.claimedBy == request.auth.uid &&
+         request.resource.data.diff(resource.data).affectedKeys()
+           .hasOnly(['status', 'claimedBy', 'claimedByName', 'claimedAppointmentId']));
+    }
+
     // Files (report PDFs, patient documents) are stored in Firestore in chunks of < 1 MB,
     // so no Cloud Storage / billing account is needed. A patient can read only their own files.
     match /files/{fileId} {
@@ -68,6 +103,34 @@ service cloud.firestore {
         allow create: if isStaff() || (signedIn() && fileOwner() == request.auth.uid);
         allow update, delete: if isStaff();
       }
+    }
+
+    // Teleconsultations: only the patient (patientId) and the chosen doctor (doctorUid) can read them.
+    // Other staff can't. A doctor's staff login is linked via doctors/{id}.uid.
+    function isPatientOf(d) { return signedIn() && d.patientId == request.auth.uid; }
+    function isDoctorOf(d) { return signedIn() && d.doctorUid == request.auth.uid; }
+    match /consults/{consultId} {
+      allow read: if isPatientOf(resource.data) || isDoctorOf(resource.data);
+      allow create: if isPatientOf(request.resource.data) && request.resource.data.status == 'OPEN';
+      allow update: if (isPatientOf(resource.data) || isDoctorOf(resource.data)) &&
+        resource.data.status == 'OPEN' &&
+        request.resource.data.patientId == resource.data.patientId &&
+        request.resource.data.doctorUid == resource.data.doctorUid;
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        function parent() { return get(/databases/$(database)/documents/consults/$(consultId)).data; }
+        allow read: if isPatientOf(parent()) || isDoctorOf(parent());
+        allow create: if (isPatientOf(parent()) || isDoctorOf(parent())) && parent().status == 'OPEN' &&
+          request.resource.data.fromUid == request.auth.uid;
+        allow update, delete: if false;
+      }
+    }
+
+    // Therapy cycles (Lu-177 PSMA / DOTATATE etc.), managed by any staff member.
+    match /therapyPlans/{id} {
+      allow read: if isStaff() || ownsExisting();
+      allow write: if isStaff();
     }
 
     // userId == "" means a notice for everyone.

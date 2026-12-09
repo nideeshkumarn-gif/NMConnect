@@ -1,0 +1,143 @@
+package com.nmconnect.reminders
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.nmconnect.MainActivity
+import com.nmconnect.NMConnectApp
+import com.nmconnect.R
+import com.nmconnect.data.Appointment
+import com.nmconnect.data.AppointmentStatus
+import com.nmconnect.data.Dates
+import com.nmconnect.data.Messages
+import com.nmconnect.data.Role
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import java.time.temporal.ChronoUnit
+import java.util.concurrent.TimeUnit
+
+/**
+ * Phone notifications for patients, worked out on the phone itself (the free Firebase plan has no
+ * server functions). Every couple of hours, and whenever the app opens, we read the patient's own
+ * visits and post:
+ *  - 2 days before: please confirm or reschedule
+ *  - 1 day before: see you tomorrow
+ *  - when a visit is planned, the scan is done, the report is ready, or a visit is cancelled.
+ */
+object Reminders {
+    private const val CHANNEL = "visits"
+    private const val WORK = "nmconnect-reminders"
+
+    fun schedule(context: Context) {
+        val request = PeriodicWorkRequestBuilder<ReminderWorker>(2, TimeUnit.HOURS)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.KEEP, request)
+    }
+
+    suspend fun check(context: Context) {
+        val repo = NMConnectApp.repository
+        val user = withTimeoutOrNull(15_000) { repo.currentUser.filterNotNull().first() } ?: return
+        val prefs = context.getSharedPreferences("reminders_${user.uid}", Context.MODE_PRIVATE)
+        val sent = prefs.getStringSet("sent", emptySet())!!.toMutableSet()
+        val firstRun = !prefs.getBoolean("started", false)
+        val editor = prefs.edit()
+
+        // New teleconsultation messages from the other side (patients and doctors).
+        runCatching { repo.consultsOnce(user) }.getOrNull()?.forEach { c ->
+            val key = "consult_${c.id}"
+            val seen = prefs.getLong(key, 0L)
+            if (c.lastMessageAt > seen) {
+                editor.putLong(key, c.lastMessageAt)
+                if (!firstRun && c.isOpen && c.lastMessageBy.isNotBlank() && c.lastMessageBy != user.uid) {
+                    val title = if (user.role == Role.STAFF) "${c.patientName} sent a message" else "${c.doctorName} replied"
+                    post(context, key.hashCode(), title, c.lastMessagePreview.ifBlank { "Tap to read your teleconsultation." })
+                }
+            }
+        }
+        if (user.role != Role.PATIENT) {
+            editor.putBoolean("started", true).apply()
+            return
+        }
+        val appts = runCatching { repo.appointmentsOnce(user) }.getOrNull() ?: run { editor.apply(); return }
+        val today = Dates.today()
+        for (a in appts) {
+            // Status changes since we last looked (not on the very first run, to avoid old news).
+            val key = "status_${a.id}"
+            val stamp = "${a.status.name}@${a.dateTime}"
+            val before = prefs.getString(key, null)
+            if (before != stamp) {
+                editor.putString(key, stamp)
+                if (!firstRun && (before != null || a.status == AppointmentStatus.CONFIRMED)) statusNews(a)?.let { (t, b) -> post(context, a.id.hashCode() * 31 + a.status.ordinal, t, b) }
+            }
+            if (!a.isActive || !a.isPlanned || a.dateTime < System.currentTimeMillis()) continue
+            val days = ChronoUnit.DAYS.between(today, Dates.toLocalDate(a.dateTime))
+            if (days == 2L && a.patientConfirmedAt == 0L) {
+                val k = "d2_${a.id}_${a.dateTime}"
+                if (sent.add(k)) Messages.reminder2Days(a).let { (t, b) -> post(context, k.hashCode(), t, b) }
+            }
+            if (days == 1L) {
+                val k = "d1_${a.id}_${a.dateTime}"
+                if (sent.add(k)) Messages.reminder1Day(a).let { (t, b) -> post(context, k.hashCode(), t, b) }
+            }
+        }
+        editor.putStringSet("sent", sent.toList().takeLast(200).toSet()).putBoolean("started", true).apply()
+    }
+
+    private fun statusNews(a: Appointment): Pair<String, String>? = when (a.status) {
+        AppointmentStatus.CONFIRMED, AppointmentStatus.COMPLETED, AppointmentStatus.REPORT_READY, AppointmentStatus.CANCELLED ->
+            Messages.statusMessage(a, a.status)
+        else -> null
+    }
+
+    private fun post(context: Context, id: Int, title: String, body: String) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (manager.getNotificationChannel(CHANNEL) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL, "Visits and reports", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = "Reminders before your visit, and news about your scans and reports"
+                }
+            )
+        }
+        val open = PendingIntent.getActivity(
+            context, 0,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val n = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        runCatching { NotificationManagerCompat.from(context).notify(id, n) }
+    }
+}
+
+class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        Reminders.check(applicationContext)
+        return Result.success()
+    }
+}
