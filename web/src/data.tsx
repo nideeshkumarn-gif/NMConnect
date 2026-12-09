@@ -10,7 +10,7 @@ const n = (v: unknown) => (typeof v === "number" ? v : 0);
 const nums = (v: unknown) => (Array.isArray(v) ? v.map(Number).filter((x) => !Number.isNaN(x)) : []);
 
 // Same defaults as the Kotlin mappers, so a half-filled document never breaks the page.
-const mappers = {
+export const mappers = {
   users: (r: Row): UserProfile => ({ uid: r.id, name: s(r.name), email: s(r.email), phone: s(r.phone), role: "PATIENT", hospitalId: s(r.hospitalId) }),
   appointments: (r: Row): Appointment => ({
     id: r.id, patientId: s(r.patientId), patientName: s(r.patientName), type: (s(r.type) || "OPD_CONSULT") as Appointment["type"],
