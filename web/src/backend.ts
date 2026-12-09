@@ -183,7 +183,6 @@ export class Staff {
     return this.d.set("followUps", f.id || null, { ...strip(f), updatedAt: Date.now(), updatedBy: staffName });
   }
 
-  /** Asks the patient, in their app, for histopathology / test results and how they are. */
   /** Creates a follow-up request the patient sees in the app and can answer, with documents. */
   async askForFollowUp(a: Appointment, message: string, createdBy: string) {
     if (!message.trim()) throw new Error("Please write what you'd like to ask.");

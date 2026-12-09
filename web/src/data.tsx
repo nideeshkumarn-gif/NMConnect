@@ -73,6 +73,7 @@ export const mappers = {
     type: (s(r.type) || "OPD_CONSULT") as FollowUp["type"], histopathStatus: s(r.histopathStatus), investigations: s(r.investigations),
     presentCondition: s(r.presentCondition), notes: s(r.notes), nextDate: n(r.nextDate),
     status: s(r.status) === "CLOSED" ? "CLOSED" : "OPEN", updatedAt: n(r.updatedAt), updatedBy: s(r.updatedBy),
+    ...(r.source !== undefined ? { source: s(r.source) } : {}), ...(r.reason !== undefined ? { reason: s(r.reason) } : {}),
   }),
   followUpRequests: (r: Row): FollowUpRequest => ({
     id: r.id, patientId: s(r.patientId), personId: s(r.personId), patientName: s(r.patientName), appointmentId: s(r.appointmentId),

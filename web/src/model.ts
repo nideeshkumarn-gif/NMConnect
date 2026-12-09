@@ -298,6 +298,9 @@ export interface FollowUp {
   status: "OPEN" | "CLOSED";
   updatedAt: number;
   updatedBy: string;
+  /** "REPORTER" when a reporting app created it (round 4 §5); kept on save. */
+  source?: string;
+  reason?: string;
 }
 
 /** PET and gamma scans are requested without a date; staff plan the date later. */

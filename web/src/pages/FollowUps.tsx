@@ -62,7 +62,7 @@ export function FollowUps() {
                 const type = r.f?.type || r.a?.type;
                 return (
                   <tr key={r.key}>
-                    <td><b>{name}</b>{r.f && <Muted>Updated {Dates.date(r.f.updatedAt)}{r.f.updatedBy ? ` by ${r.f.updatedBy}` : ""}</Muted>}</td>
+                    <td><b>{name}</b>{r.f?.reason && <Muted>{r.f.source === "REPORTER" ? "From reporting: " : ""}{r.f.reason}</Muted>}{r.f && <Muted>Updated {Dates.date(r.f.updatedAt)}{r.f.updatedBy ? ` by ${r.f.updatedBy}` : ""}</Muted>}</td>
                     <td>{type ? serviceLabel(type) : ""}{r.a?.dateTime ? <Muted>{Dates.date(r.a.dateTime)}</Muted> : null}</td>
                     <td>{r.f?.histopathStatus || <Muted>—</Muted>}</td>
                     <td>{r.f?.investigations || <Muted>—</Muted>}</td>
