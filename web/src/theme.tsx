@@ -36,6 +36,7 @@ export function ThemePicker() {
   }, [t]);
   return (
     <div className="theme-picker">
+      <span className="theme-label">Mode</span>
       <div className="seg-sm" role="group" aria-label="Appearance">
         {(["system", "light", "dark"] as Mode[]).map((m) => (
           <button type="button" key={m} className={t.mode === m ? "on" : ""} onClick={() => setT({ ...t, mode: m })}>
@@ -43,6 +44,7 @@ export function ThemePicker() {
           </button>
         ))}
       </div>
+      <span className="theme-label">Colour</span>
       <div className="swatches" role="group" aria-label="Colour theme">
         {(Object.keys(ACCENTS) as Accent[]).map((a) => (
           <button

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useApp, useCollection } from "../data";
 import { DAY_NAMES, Dates, Doctor } from "../model";
 import { Card, Empty, Muted, Section } from "../ui";
+import { ThemePicker } from "../theme";
 
 export function Manage() {
   const { staff, run, busy } = useApp();
@@ -14,7 +15,7 @@ export function Manage() {
 
   return (
     <>
-      <h1>Doctors & holidays</h1>
+      <h1>Settings</h1>
       <div className="two-col">
         <Section title="Doctor availability">
           {doctors.length === 0 && <Empty>No doctors yet. Add them below so patients can see who is in.</Empty>}
@@ -61,6 +62,12 @@ export function Manage() {
           </Card>
         </Section>
       </div>
+      <Section title="Appearance">
+        <Card>
+          <ThemePicker />
+          <Muted>Saved on this computer only.</Muted>
+        </Card>
+      </Section>
     </>
   );
 }
