@@ -687,7 +687,7 @@ private fun MoreScreen(nav: NavHostController, padding: PaddingValues) {
         "safety" to ("Radiation safety" to "Precautions after a scan or therapy"),
         "contact" to ("Contact & directions" to "Phone, email, timings, map"),
         "notifications" to ("Notifications" to "Messages from the department"),
-        "appearance" to ("Appearance" to "Light or dark, and colour themes"),
+        "appearance" to ("Settings: appearance" to "Light or dark, colour theme"),
     )
     Screen(padding) {
         items(entries) { (route, text) ->

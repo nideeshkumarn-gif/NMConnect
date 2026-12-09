@@ -141,9 +141,6 @@ fun AppFrame(
                 },
                 actions = {
                     if (busy) CircularProgressIndicator(Modifier.padding(end = 8.dp).size(24.dp))
-                    IconButton(onClick = { nav.navigate("appearance") { launchSingleTop = true } }) {
-                        Icon(Icons.Filled.Palette, "Appearance")
-                    }
                     IconButton(onClick = onNotifications) {
                         BadgedBox(badge = { if (unread > 0) Badge { Text("$unread") } }) {
                             Icon(Icons.Filled.Notifications, "Notifications")

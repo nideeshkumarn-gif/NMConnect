@@ -2,6 +2,7 @@ package com.nmconnect.ui.staff
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -83,7 +84,7 @@ private val titles = mapOf(
     "followups" to "Follow-ups", "followup" to "Follow-up", "unconfirmed" to "Next 2 days",
     "consults" to "Teleconsultations", "consult" to "Teleconsultation", "advice" to "Advice & prescription",
     "therapy" to "Therapy planning", "therapyplan" to "Therapy plan",
-    "today" to "Day list", "requests" to "Requests", "patients" to "Patients & documents", "manage" to "Doctors & holidays",
+    "today" to "Day list", "requests" to "Requests", "patients" to "Patients & documents", "manage" to "Manage & settings",
     "report" to "Publish report", "schedule" to "Schedule for patient", "notifications" to "Notifications", "appearance" to "Appearance",
 )
 
@@ -116,7 +117,7 @@ fun StaffApp(vm: AppViewModel) {
             composable("today") { DayListScreen(vm, nav, padding) }
             composable("requests") { RequestsScreen(vm, padding) }
             composable("patients") { PatientsScreen(vm, nav, padding) }
-            composable("manage") { ManageScreen(vm, padding) }
+            composable("manage") { ManageScreen(vm, nav, padding) }
             composable("report/{id}") { e -> PublishReportScreen(vm, nav, padding, e.arguments?.getString("id").orEmpty()) }
             composable("schedule/{uid}") { e -> ScheduleScreen(vm, nav, padding, e.arguments?.getString("uid").orEmpty()) }
             composable("notifications") { NotificationsScreen(vm, padding) }
@@ -475,7 +476,7 @@ private fun PublishReportScreen(vm: AppViewModel, nav: NavHostController, paddin
 // ---------------- Manage doctors & holidays ----------------
 
 @Composable
-private fun ManageScreen(vm: AppViewModel, padding: PaddingValues) {
+private fun ManageScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues) {
     val doctors by vm.doctors.collectAsStateWithLifecycle()
     val holidays by vm.holidays.collectAsStateWithLifecycle()
     val user by vm.user.collectAsStateWithLifecycle()
@@ -485,6 +486,7 @@ private fun ManageScreen(vm: AppViewModel, padding: PaddingValues) {
 
     Screen(padding) {
         item { SectionTitle("Doctor availability") }
+
         items(doctors, key = { it.id }) { d ->
             var note by rememberSaveable(d.id) { mutableStateOf(d.note) }
             InfoCard {
@@ -547,6 +549,14 @@ private fun ManageScreen(vm: AppViewModel, padding: PaddingValues) {
                     },
                 ) { Text("Add and notify patients") }
             }
+        }
+        item { SectionTitle("Settings") }
+        item {
+            androidx.compose.material3.ListItem(
+                headlineContent = { Text("Appearance") },
+                supportingContent = { Text("Light or dark, and colour theme") },
+                modifier = Modifier.clickable { nav.navigate("appearance") },
+            )
         }
     }
 }
