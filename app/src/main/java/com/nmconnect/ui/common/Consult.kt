@@ -96,12 +96,15 @@ fun ConsultChat(vm: AppViewModel, nav: NavHostController, padding: PaddingValues
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) runCatching { recorder.start { stopAndSend() }; recording = true }
     }
+    val edit = rememberImageEditor { uri -> c?.let { vm.sendFile(context, it, uri) } }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val consult = c
-        if (uri != null && consult != null) vm.sendFile(context, consult, uri)
+        if (uri != null && consult != null) {
+            if (context.contentResolver.getType(uri).orEmpty().startsWith("image/")) edit(uri) else vm.sendFile(context, consult, uri)
+        }
     }
 
-    val camera = rememberCamera { uri -> c?.let { vm.sendFile(context, it, uri) } }
+    val camera = rememberCamera { uri -> edit(uri) }
     if (c == null) {
         Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.Center) { Muted("Loading…") }
         return

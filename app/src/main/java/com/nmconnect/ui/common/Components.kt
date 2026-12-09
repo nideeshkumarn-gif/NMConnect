@@ -5,6 +5,8 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -192,10 +194,114 @@ private const val LEFT_HAND = "M28,56C30,54 34,54 36,56L46,66C49,69 52,70 54,70L
 private const val RIGHT_HAND = "M80,56C78,54 74,54 72,56L62,66C59,69 56,70 54,70L54,76C60,76 65,74 70,70L80,61C81.5,59.5 81.5,57.5 80,56Z"
 
 /** The caring-hands-and-heart mark, drawn in the current theme's colours. */
-/** The app's mark (same design as the launcher icon). */
 @Composable
 fun CareIllustration(modifier: Modifier = Modifier) {
-    androidx.compose.foundation.Image(
-        androidx.compose.ui.res.painterResource(com.nmconnect.R.drawable.brand_mark), contentDescription = null, modifier = modifier,
+    val scheme = MaterialTheme.colorScheme
+    val paths = remember {
+        listOf(HEART, LEFT_HAND, RIGHT_HAND).map {
+            androidx.compose.ui.graphics.vector.PathParser().parsePathString(it).toPath()
+        }
+    }
+    androidx.compose.foundation.Canvas(modifier) {
+        val k = size.minDimension / 108f
+        drawCircle(scheme.primaryContainer, radius = 50f * k, center = androidx.compose.ui.geometry.Offset(54f * k, 54f * k))
+        scale(k, pivot = androidx.compose.ui.geometry.Offset.Zero) {
+            drawPath(paths[1], scheme.primary.copy(alpha = 0.45f))
+            drawPath(paths[2], scheme.primary.copy(alpha = 0.45f))
+            drawPath(paths[0], scheme.primary)
+            listOf(Triple(41f, 30f, 2f), Triple(69.5f, 27.5f, 2.5f), Triple(54f, 28f, 1.5f)).forEach { (x, y, r) ->
+                drawCircle(Warm.Honey, radius = r, center = androidx.compose.ui.geometry.Offset(x, y))
+            }
+        }
+    }
+}
+
+/** A vertical list of choices with radio buttons: clearer than a row of chips. */
+@Composable
+fun <T> OptionList(options: List<T>, selected: T?, label: (T) -> String, sub: (T) -> String? = { null }, onSelect: (T) -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        options.forEachIndexed { i, o ->
+            if (i > 0) androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                Modifier.fillMaxWidth().clickable { onSelect(o) }.padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                androidx.compose.material3.RadioButton(selected = o == selected, onClick = { onSelect(o) })
+                Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                    Text(label(o), style = MaterialTheme.typography.bodyLarge, fontWeight = if (o == selected) FontWeight.SemiBold else FontWeight.Normal)
+                    sub(o)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+            }
+        }
+    }
+}
+
+/** Wrapping chips (for short items such as time slots). */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun <T> WrapChips(options: List<T>, selected: T?, label: (T) -> String, onSelect: (T) -> Unit) {
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { o -> FilterChip(selected = o == selected, onClick = { onSelect(o) }, label = { Text(label(o)) }) }
+    }
+}
+
+/** A big tappable choice card with an icon, used for the main "what do you need?" step. */
+@Composable
+fun ChoiceCard(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, selected: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = if (selected) androidx.compose.ui.graphics.lerp(scheme.surfaceContainerLowest, scheme.primaryContainer, 0.8f) else scheme.surfaceContainerLowest),
+        border = androidx.compose.foundation.BorderStroke(if (selected) 2.dp else 1.dp, if (selected) scheme.primary else scheme.outlineVariant),
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).clip(CircleShape).background(scheme.primaryContainer), contentAlignment = Alignment.Center) {
+                androidx.compose.material3.Icon(icon, null, tint = scheme.primary)
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            }
+            if (selected) Text("✓", color = scheme.primary, style = MaterialTheme.typography.titleLarge)
+        }
+    }
+}
+
+/** A button that opens a searchable list, for long lists such as gamma scans. */
+@Composable
+fun <T> SearchPicker(title: String, options: List<T>, selected: T?, label: (T) -> String, onSelect: (T) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    var q by remember { mutableStateOf("") }
+    OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
+        Text(selected?.let(label) ?: title, modifier = Modifier.weight(1f))
+        Text("▾")
+    }
+    if (open) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text(title) },
+        text = {
+            Column {
+                androidx.compose.material3.OutlinedTextField(q, { q = it }, placeholder = { Text("Search") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.padding(top = 8.dp).height(360.dp)) {
+                    val shown = options.filter { q.isBlank() || label(it).contains(q, true) }
+                    items(shown.size) { i ->
+                        val o = shown[i]
+                        Text(
+                            label(o),
+                            modifier = Modifier.fillMaxWidth().clickable { onSelect(o); open = false; q = "" }.padding(vertical = 12.dp),
+                            fontWeight = if (o == selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (o == selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { open = false }) { Text("Close") } },
     )
 }

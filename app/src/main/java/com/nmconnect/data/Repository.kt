@@ -82,8 +82,16 @@ interface Repository {
     suspend fun markReportCollected(report: Report, collectedBy: String, mobile: String): Result<Unit>
     fun followUps(): Flow<List<FollowUp>>
     suspend fun saveFollowUp(followUp: FollowUp): Result<Unit>
-    /** Sends the patient a gentle request for histopathology / test results and how they are. */
-    suspend fun askForFollowUp(appointment: Appointment): Result<Unit>
+    /** Sends the patient a gentle follow-up request they can answer in the app. */
+    suspend fun askForFollowUp(appointment: Appointment, message: String = Messages.FOLLOW_UP_DEFAULT): Result<Unit>
+    /** Staff: moves a planned appointment to another day and tells the patient gently. */
+    suspend fun moveAppointment(appointment: Appointment, newDateTime: Long, reason: String): Result<Unit>
+
+    // Follow-up requests (patient sees their own; staff see all)
+    fun followUpRequests(user: UserProfile): Flow<List<FollowUpRequest>>
+    fun followUpReplies(requestId: String): Flow<List<FollowUpReply>>
+    suspend fun replyFollowUp(user: UserProfile, request: FollowUpRequest, text: String, file: LocalFile?): Result<Unit>
+    suspend fun setFollowUpStatus(request: FollowUpRequest, status: FollowUpRequestStatus): Result<Unit>
     // Teleconsultation (patient and their doctor only)
     fun consults(user: UserProfile): Flow<List<Consult>>
     suspend fun consultsOnce(user: UserProfile): List<Consult> = consults(user).first()

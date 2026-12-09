@@ -389,9 +389,45 @@ class FirebaseRepository : Repository {
         ref.set(followUp.copy(id = ref.id, updatedAt = now(), updatedBy = _currentUser.value?.name.orEmpty()).toMap()).await()
     }
 
-    override suspend fun askForFollowUp(appointment: Appointment): Result<Unit> = runCatching {
-        val (t, b) = Messages.followUpAsk(appointment)
-        notify(appointment.patientId, t, b)
+    override suspend fun askForFollowUp(appointment: Appointment, message: String): Result<Unit> = runCatching {
+        val ref = col("followUpRequests").document()
+        val r = FollowUpRequest(
+            ref.id, appointment.patientId, appointment.personId, appointment.patientName, appointment.id, "",
+            appointment.type, message.trim(), _currentUser.value?.name.orEmpty(), now(),
+        )
+        ref.set(r.toMap()).await()
+        notify(appointment.patientId, Messages.followUpTitle(), Messages.followUpBody(r.message))
+    }
+
+    override suspend fun moveAppointment(appointment: Appointment, newDateTime: Long, reason: String): Result<Unit> = runCatching {
+        Rules.validateDate(newDateTime, holidays().first())?.let { error(it) }
+        if (appointment.dateTime > now()) openSlotFor(appointment)
+        col("appointments").document(appointment.id).update(mapOf("dateTime" to newDateTime, "patientConfirmedAt" to 0L)).await()
+        notify(appointment.patientId, Messages.movedTitle(), Messages.movedBody(appointment, newDateTime, reason))
+    }
+
+    override fun followUpRequests(user: UserProfile) =
+        listen(scoped("followUpRequests", user)) { it.toFollowUpRequest() }.map { l -> l.sortedByDescending { maxOf(it.createdAt, it.lastReplyAt) } }
+
+    override fun followUpReplies(requestId: String) =
+        listen(col("followUpRequests").document(requestId).collection("replies")) { it.toFollowUpReply() }.map { l -> l.sortedBy { it.createdAt } }
+
+    override suspend fun replyFollowUp(user: UserProfile, request: FollowUpRequest, text: String, file: LocalFile?): Result<Unit> = runCatching {
+        val staff = user.role == Role.STAFF
+        val url = file?.let { saveFile(request.patientId, it) } ?: ""
+        val reqRef = col("followUpRequests").document(request.id)
+        val ref = reqRef.collection("replies").document()
+        val reply = FollowUpReply(ref.id, user.uid, if (staff) user.name else request.patientName.ifBlank { user.name }, staff, text.trim(),
+            url, file?.name.orEmpty(), file?.mime.orEmpty(), now())
+        ref.set(reply.toMap()).await()
+        val update = mutableMapOf<String, Any>("lastReplyAt" to reply.createdAt, "lastReplyBy" to user.uid)
+        if (!staff && request.status == FollowUpRequestStatus.OPEN) update["status"] = FollowUpRequestStatus.ANSWERED.name
+        reqRef.update(update).await()
+        if (staff) notify(request.patientId, Messages.followUpReplyTitle(), Messages.followUpReplyBody(reply.text))
+    }
+
+    override suspend fun setFollowUpStatus(request: FollowUpRequest, status: FollowUpRequestStatus): Result<Unit> = runCatching {
+        col("followUpRequests").document(request.id).update("status", status.name).await()
     }
 
     // ---------- Teleconsultation ----------
@@ -593,12 +629,31 @@ private fun FollowUp.toMap() = mapOf(
     "appointmentId" to appointmentId, "patientId" to patientId, "personId" to personId, "patientName" to patientName,
     "type" to type.name, "histopathStatus" to histopathStatus, "investigations" to investigations,
     "presentCondition" to presentCondition, "notes" to notes, "nextDate" to nextDate, "status" to status.name,
-    "updatedAt" to updatedAt, "updatedBy" to updatedBy,
+    "updatedAt" to updatedAt, "updatedBy" to updatedBy, "source" to source, "reason" to reason,
 )
 private fun DocumentSnapshot.toFollowUp() = FollowUp(
     id, str("appointmentId"), str("patientId"), str("personId"), str("patientName"), enumOr(getString("type"), ServiceType.PET_CT_FDG),
     str("histopathStatus"), str("investigations"), str("presentCondition"), str("notes"), long("nextDate"),
-    enumOr(getString("status"), FollowUpStatus.OPEN), long("updatedAt"), str("updatedBy"),
+    enumOr(getString("status"), FollowUpStatus.OPEN), long("updatedAt"), str("updatedBy"), str("source"), str("reason"),
+)
+
+private fun FollowUpRequest.toMap() = mapOf(
+    "patientId" to patientId, "personId" to personId, "patientName" to patientName, "appointmentId" to appointmentId,
+    "reportId" to reportId, "type" to type.name, "message" to message, "createdBy" to createdBy, "createdAt" to createdAt,
+    "status" to status.name, "lastReplyAt" to lastReplyAt, "lastReplyBy" to lastReplyBy,
+)
+private fun DocumentSnapshot.toFollowUpRequest() = FollowUpRequest(
+    id, str("patientId"), str("personId"), str("patientName"), str("appointmentId"), str("reportId"),
+    enumOr(getString("type"), ServiceType.OTHER_GAMMA), str("message"), str("createdBy"), long("createdAt"),
+    enumOr(getString("status"), FollowUpRequestStatus.OPEN), long("lastReplyAt"), str("lastReplyBy"),
+)
+private fun FollowUpReply.toMap() = mapOf(
+    "fromUid" to fromUid, "fromName" to fromName, "fromStaff" to fromStaff, "text" to text,
+    "fileUrl" to fileUrl, "fileName" to fileName, "mime" to mime, "createdAt" to createdAt,
+)
+private fun DocumentSnapshot.toFollowUpReply() = FollowUpReply(
+    id, str("fromUid"), str("fromName"), getBoolean("fromStaff") ?: false, str("text"),
+    str("fileUrl"), str("fileName"), str("mime"), long("createdAt"),
 )
 
 private fun PatientDocument.toMap() = mapOf(

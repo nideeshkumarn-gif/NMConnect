@@ -105,8 +105,6 @@ internal fun NewConsultScreen(vm: AppViewModel, nav: NavHostController, padding:
     var date by remember { mutableStateOf<LocalDate?>(null) }
     var question by rememberSaveable { mutableStateOf("") }
     val files = remember { mutableStateListOf<android.net.Uri>() }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { if (it != null && files.size < 5) files.add(it) }
-    val camera = com.nmconnect.ui.common.rememberCamera { if (files.size < 5) files.add(it) }
     val person = people.firstOrNull { it.id == personId } ?: people.firstOrNull()
     val available = doctors.filter { it.canTeleconsult }
     val doctor = available.firstOrNull { it.id == doctorId }
@@ -115,7 +113,7 @@ internal fun NewConsultScreen(vm: AppViewModel, nav: NavHostController, padding:
 
     Screen(padding) {
         item { SectionTitle("Who is this for?") }
-        item { ChoiceChips(people, person, { it.name }) { personId = it.id } }
+        item { com.nmconnect.ui.common.OptionList(people, person, { it.name }) { personId = it.id } }
         item { SectionTitle("Which doctor?") }
         if (available.isEmpty()) item { Muted("Not available yet. Please book an OPD visit.") }
         items(available, key = { it.id }) { d ->
@@ -140,11 +138,7 @@ internal fun NewConsultScreen(vm: AppViewModel, nav: NavHostController, padding:
         item { SectionTitle("Latest investigation reports") }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = camera, enabled = files.size < 5) { Text("Camera") }
-                    OutlinedButton(onClick = { picker.launch("image/*") }, enabled = files.size < 5) { Text("Gallery") }
-                    OutlinedButton(onClick = { picker.launch("application/pdf") }, enabled = files.size < 5) { Text("PDF") }
-                }
+                com.nmconnect.ui.common.AttachButtons(enabled = files.size < 5) { if (files.size < 5) files.add(it) }
                 files.forEachIndexed { i, u ->
                     Row {
                         Text("📎 ${displayName(context, u)}", modifier = Modifier.weight(1f).padding(top = 12.dp))

@@ -81,7 +81,7 @@ private val tabs = listOf(
 
 private val titles = mapOf(
     "home" to "Dashboard", "calendar" to "Planning calendar", "collect" to "Report collection",
-    "followups" to "Follow-ups", "followup" to "Follow-up", "unconfirmed" to "Next 2 days",
+    "followups" to "Follow-ups", "followup" to "Follow-up", "fu" to "Follow-up request", "unconfirmed" to "Next 2 days",
     "consults" to "Teleconsultations", "consult" to "Teleconsultation", "advice" to "Advice & prescription",
     "therapy" to "Therapy planning", "therapyplan" to "Therapy plan",
     "today" to "Day list", "requests" to "Requests", "patients" to "Patients & documents", "manage" to "Manage & settings",
@@ -108,6 +108,7 @@ fun StaffApp(vm: AppViewModel) {
             composable("collect") { CollectionScreen(vm, padding) }
             composable("followups") { FollowUpsScreen(vm, nav, padding) }
             composable("followup/{id}") { e -> FollowUpScreen(vm, nav, padding, e.arguments?.getString("id").orEmpty()) }
+            composable("fu/{id}") { e -> com.nmconnect.ui.common.FollowUpThread(vm, padding, e.arguments?.getString("id").orEmpty(), asStaff = true) }
             composable("unconfirmed") { UnconfirmedScreen(vm, padding) }
             composable("consults") { StaffConsultsScreen(vm, nav, padding) }
             composable("consult/{id}") { e -> com.nmconnect.ui.common.ConsultChat(vm, nav, padding, e.arguments?.getString("id").orEmpty(), asDoctor = true) }

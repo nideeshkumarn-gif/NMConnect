@@ -31,6 +31,37 @@ enum class ServiceType(val label: String, val category: ServiceCategory, val pre
     MYOCARDIAL_PERFUSION("Myocardial perfusion scan", ServiceCategory.GAMMA, "mpi"),
     HIDA("Hepatobiliary (HIDA) scan", ServiceCategory.GAMMA, "hida"),
     PARATHYROID("Parathyroid scan", ServiceCategory.GAMMA, "general"),
+    THREE_PHASE_BONE("Three-phase bone scan", ServiceCategory.GAMMA, "bone"),
+    RAIU("Radioiodine uptake (RAIU)", ServiceCategory.GAMMA, "thyroid"),
+    I131_WBS("I-131 whole body scan", ServiceCategory.GAMMA, "thyroid"),
+    PARATHYROID_DUAL("Parathyroid scan (dual isotope)", ServiceCategory.GAMMA, "general"),
+    RENAL_DTPA_ACEI("Renal DTPA with ACE inhibitor", ServiceCategory.GAMMA, "renal"),
+    RENAL_DTPA_DONOR("Renal DTPA (renal donor)", ServiceCategory.GAMMA, "renal"),
+    RENAL_EC("Renal EC (dynamic)", ServiceCategory.GAMMA, "renal"),
+    DRCG("Direct radionuclide cystography (DRCG)", ServiceCategory.GAMMA, "general"),
+    MPI_PHARMA("Myocardial perfusion (pharmacological stress)", ServiceCategory.GAMMA, "mpi"),
+    MPI_REST("Myocardial perfusion (rest / viability)", ServiceCategory.GAMMA, "mpi"),
+    MUGA("MUGA (gated blood pool)", ServiceCategory.GAMMA, "general"),
+    LUNG_VQ("Lung V/Q scan", ServiceCategory.GAMMA, "general"),
+    LUNG_PERFUSION("Lung perfusion scan", ServiceCategory.GAMMA, "general"),
+    MAA_SHUNT("MAA scan (right-to-left shunt)", ServiceCategory.GAMMA, "general"),
+    LIVER_SCAN("Liver scan (HIDA, sulphur colloid, RBC)", ServiceCategory.GAMMA, "hida"),
+    GASTRIC_EMPTYING("Gastric emptying (solid)", ServiceCategory.GAMMA, "general"),
+    GASTRIC_EMPTYING_LIQUID("Gastric emptying (liquid)", ServiceCategory.GAMMA, "general"),
+    GE_REFLUX("GE reflux study", ServiceCategory.GAMMA, "general"),
+    GI_BLEED("GI bleed scan", ServiceCategory.GAMMA, "general"),
+    MECKELS("Meckel's scan", ServiceCategory.GAMMA, "general"),
+    HSA_PROTEIN_LOSS("Tc-99m HSA scan (protein loss)", ServiceCategory.GAMMA, "general"),
+    SALIVARY("Salivary scintigraphy", ServiceCategory.GAMMA, "general"),
+    LYMPHO_LIMBS("Lymphoscintigraphy (limbs)", ServiceCategory.GAMMA, "general"),
+    SENTINEL_NODE("Lymphoscintigraphy / sentinel node", ServiceCategory.GAMMA, "general"),
+    MIBG("MIBG scan", ServiceCategory.GAMMA, "general"),
+    BRAIN_SPECT("Brain perfusion SPECT", ServiceCategory.GAMMA, "general"),
+    DACRYO("Dacryoscintigraphy", ServiceCategory.GAMMA, "general"),
+    HSSG("Hysterosalpingoscintigraphy (HSSG)", ServiceCategory.GAMMA, "general"),
+    TESTICULAR("Testicular scintigraphy", ServiceCategory.GAMMA, "general"),
+    PLEURO_PERITONEAL("Pleuro-peritoneal scan", ServiceCategory.GAMMA, "general"),
+    OTHER_GAMMA("Other gamma scan", ServiceCategory.GAMMA, "general"),
     OPD_CONSULT("OPD consultation", ServiceCategory.OPD, "opd"),
     I131_THERAPY("I-131 therapy (thyroid)", ServiceCategory.THERAPY, "i131"),
     LU177_PSMA("Lu-177 PSMA therapy", ServiceCategory.THERAPY, "lu177"),
@@ -39,13 +70,13 @@ enum class ServiceType(val label: String, val category: ServiceCategory, val pre
 
 /** [label] is for staff; [patientLabel] is the gentler wording patients see. */
 enum class AppointmentStatus(val label: String, val patientLabel: String) {
-    REQUESTED("Requested", "Requested"),
-    CONFIRMED("Confirmed", "Confirmed"),
-    CHECKED_IN("Checked in", "Checked in"),
-    COMPLETED("Completed", "Completed"),
-    REPORT_READY("Report ready", "Report ready"),
+    REQUESTED("Requested", "Request received"),
+    CONFIRMED("Confirmed", "Confirmed, see you soon"),
+    CHECKED_IN("Checked in", "You're with us"),
+    COMPLETED("Completed", "Done, thank you"),
+    REPORT_READY("Report ready", "Your report is ready"),
     CANCELLED("Cancelled", "Cancelled"),
-    NO_SHOW("Did not attend", "Missed"),
+    NO_SHOW("Did not attend", "We missed you"),
 }
 
 data class Appointment(
@@ -198,6 +229,38 @@ data class ScanDays(
 
 enum class FollowUpStatus { OPEN, CLOSED }
 
+enum class FollowUpRequestStatus { OPEN, ANSWERED, CLOSED }
+
+/** A follow-up question the patient can see and answer (from the reporting apps or staff). */
+data class FollowUpRequest(
+    val id: String = "",
+    val patientId: String = "",
+    val personId: String = "",
+    val patientName: String = "",
+    val appointmentId: String = "",
+    val reportId: String = "",
+    val type: ServiceType = ServiceType.PET_CT_FDG,
+    val message: String = "",
+    val createdBy: String = "",
+    val createdAt: Long = 0L,
+    val status: FollowUpRequestStatus = FollowUpRequestStatus.OPEN,
+    val lastReplyAt: Long = 0L,
+    val lastReplyBy: String = "",
+)
+
+data class FollowUpReply(
+    val id: String = "",
+    val fromUid: String = "",
+    val fromName: String = "",
+    val fromStaff: Boolean = false,
+    val text: String = "",
+    /** "fs://id" or "". */
+    val fileUrl: String = "",
+    val fileName: String = "",
+    val mime: String = "",
+    val createdAt: Long = 0L,
+)
+
 /** Staff notes when following up a scanned patient. */
 data class FollowUp(
     val id: String = "",
@@ -214,6 +277,10 @@ data class FollowUp(
     val status: FollowUpStatus = FollowUpStatus.OPEN,
     val updatedAt: Long = 0L,
     val updatedBy: String = "",
+    /** "REPORTER" when added from a reporting app after the report was saved, else "". */
+    val source: String = "",
+    /** Why the reporter wants a follow-up (e.g. "Repeat scan after 3 months"). */
+    val reason: String = "",
 )
 
 enum class DocKind(val label: String) {
@@ -380,6 +447,10 @@ data class TherapyPlan(
     val active: Boolean = true,
     val updatedAt: Long = 0L,
     val updatedBy: String = "",
+    /** "REPORTER" when added from a reporting app after the report was saved, else "". */
+    val source: String = "",
+    /** Why the reporter wants a follow-up (e.g. "Repeat scan after 3 months"). */
+    val reason: String = "",
 ) {
     val nextCycle: TherapyCycle?
         get() = cycles.filter { it.status == CycleStatus.PLANNED && it.date > 0 }.minByOrNull { it.date }

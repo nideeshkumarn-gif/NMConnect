@@ -135,7 +135,7 @@ fun AppFrame(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(titles[route] ?: "NMConnect", style = MaterialTheme.typography.titleLarge) },
+                title = { Text(com.nmconnect.ui.common.tr(titles[route] ?: "NMConnect"), style = MaterialTheme.typography.titleLarge) },
                 colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 navigationIcon = {
                     if (!isTab) IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
@@ -164,7 +164,7 @@ fun AppFrame(
                             }
                         },
                         icon = { Icon(t.icon, null) },
-                        label = { Text(t.label) },
+                        label = { Text(com.nmconnect.ui.common.tr(t.label)) },
                     )
                 }
             }

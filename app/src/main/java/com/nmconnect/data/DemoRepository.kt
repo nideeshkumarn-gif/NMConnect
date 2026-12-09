@@ -366,9 +366,54 @@ class DemoRepository : Repository {
         return Result.success(Unit)
     }
 
-    override suspend fun askForFollowUp(appointment: Appointment): Result<Unit> {
-        val (t, b) = Messages.followUpAsk(appointment)
-        notify(appointment.patientId, t, b)
+    override suspend fun askForFollowUp(appointment: Appointment, message: String): Result<Unit> {
+        val r = FollowUpRequest(id(), appointment.patientId, appointment.personId, appointment.patientName, appointment.id, "",
+            appointment.type, message.trim(), _currentUser.value?.name.orEmpty(), now())
+        followUpRequests.update { it + r }
+        notify(appointment.patientId, Messages.followUpTitle(), Messages.followUpBody(r.message))
+        return Result.success(Unit)
+    }
+
+    override suspend fun moveAppointment(appointment: Appointment, newDateTime: Long, reason: String): Result<Unit> {
+        Rules.validateDate(newDateTime, holidays.value)?.let { return Result.failure(IllegalArgumentException(it)) }
+        if (appointment.dateTime > now()) openSlotFor(appointment)
+        appointments.update { l -> l.map { if (it.id == appointment.id) it.copy(dateTime = newDateTime, patientConfirmedAt = 0L) else it } }
+        notify(appointment.patientId, Messages.movedTitle(), Messages.movedBody(appointment, newDateTime, reason))
+        return Result.success(Unit)
+    }
+
+    private val followUpRequests = MutableStateFlow(
+        listOf(
+            FollowUpRequest("fr1", "p1", "pe1", demoPatient.name, "a2", "", ServiceType.BONE_SCAN,
+                "Please send your latest PSA report and tell us how your back pain is.", "PET/CT reporting app", now() - 3_600_000L),
+        )
+    )
+    private val followUpReplies = mutableMapOf<String, MutableStateFlow<List<FollowUpReply>>>()
+    private fun replies(id: String) = followUpReplies.getOrPut(id) { MutableStateFlow(emptyList()) }
+
+    override fun followUpRequests(user: UserProfile): Flow<List<FollowUpRequest>> =
+        followUpRequests.map { l -> l.filter { user.role == Role.STAFF || it.patientId == user.uid }.sortedByDescending { maxOf(it.createdAt, it.lastReplyAt) } }
+
+    override fun followUpReplies(requestId: String): Flow<List<FollowUpReply>> = replies(requestId)
+
+    override suspend fun replyFollowUp(user: UserProfile, request: FollowUpRequest, text: String, file: LocalFile?): Result<Unit> {
+        val staff = user.role == Role.STAFF
+        val r = FollowUpReply(id(), user.uid, if (staff) user.name else request.patientName.ifBlank { user.name }, staff, text.trim(),
+            file?.let { keep(it) }.orEmpty(), file?.name.orEmpty(), file?.mime.orEmpty(), now())
+        replies(request.id).update { it + r }
+        followUpRequests.update { l ->
+            l.map {
+                if (it.id != request.id) it
+                else it.copy(lastReplyAt = r.createdAt, lastReplyBy = user.uid,
+                    status = if (!staff && it.status == FollowUpRequestStatus.OPEN) FollowUpRequestStatus.ANSWERED else it.status)
+            }
+        }
+        if (staff) notify(request.patientId, Messages.followUpReplyTitle(), Messages.followUpReplyBody(r.text))
+        return Result.success(Unit)
+    }
+
+    override suspend fun setFollowUpStatus(request: FollowUpRequest, status: FollowUpRequestStatus): Result<Unit> {
+        followUpRequests.update { l -> l.map { if (it.id == request.id) it.copy(status = status) else it } }
         return Result.success(Unit)
     }
 
@@ -522,8 +567,18 @@ object Messages {
         "Please collect the ink-signed hard copy of the report" +
             (if (type?.category == ServiceCategory.GAMMA) ", with images," else "") + " from the department."
 
-    fun followUpAsk(a: Appointment) = "A quick follow-up from us" to
-        "How are you doing after your ${a.type.label}? Please send us your histopathology report or any new test results in Send documents, and tell us how you're feeling."
+    const val FOLLOW_UP_DEFAULT = "How are you doing? Please send us your histopathology report or any new test results, and tell us how you're feeling."
+
+    fun followUpTitle() = "A quick follow-up from us"
+    fun followUpBody(message: String) = "$message You can reply or send documents in the app under Follow-up."
+    fun followUpReplyTitle() = "A reply from the department"
+    fun followUpReplyBody(text: String) = "${text.ifBlank { "We've sent you a file." }} You can see it in the app under Follow-up."
+
+    fun movedTitle() = "Your appointment date has changed"
+    fun movedBody(a: Appointment, newDateTime: Long, reason: String) =
+        "Your ${a.type.label} is now on ${Dates.dateTime(newDateTime)} (it was ${Dates.date(a.dateTime)})." +
+            (if (reason.isNotBlank()) " Reason: ${reason.trim().trimEnd('.')}." else "") +
+            " We're sorry for any inconvenience. If the new date is difficult, just let us know in the app."
 
     fun reminder2Days(a: Appointment) = "Your ${a.type.label} is in 2 days" to
         "${Dates.dateTime(a.dateTime)}. Please confirm you can come, or ask to reschedule."

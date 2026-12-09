@@ -48,6 +48,24 @@ service cloud.firestore {
       allow read, write: if isStaff();
     }
 
+    // Follow-up questions the patient can see and answer (from the reporting apps or staff).
+    match /followUpRequests/{reqId} {
+      allow read: if isStaff() || ownsExisting();
+      allow create, delete: if isStaff();
+      allow update: if isStaff() || (ownsExisting() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'lastReplyAt', 'lastReplyBy']) &&
+        request.resource.data.status in [resource.data.status, 'ANSWERED'] &&
+        request.resource.data.lastReplyBy == request.auth.uid);
+
+      match /replies/{replyId} {
+        function req() { return get(/databases/$(database)/documents/followUpRequests/$(reqId)).data; }
+        allow read: if isStaff() || (signedIn() && req().patientId == request.auth.uid);
+        allow create: if isStaff() || (signedIn() && req().patientId == request.auth.uid &&
+          request.resource.data.fromUid == request.auth.uid && request.resource.data.fromStaff == false);
+        allow update, delete: if false;
+      }
+    }
+
     match /changeRequests/{id} {
       allow read: if isStaff() || ownsExisting();
       allow create: if ownsNew() && request.resource.data.status == 'PENDING';

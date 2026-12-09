@@ -335,7 +335,11 @@ fun PlanningCalendarScreen(vm: AppViewModel, padding: PaddingValues) {
 
     Screen(padding) {
         item { ChoiceChips(listOf(ServiceCategory.PET, ServiceCategory.GAMMA), category, { it.label }) { category = it; type = scanTypes.first { t -> t.category == it }; selectedDay = null } }
-        item { ChoiceChips(scanTypes.filter { it.category == category }, type, { it.label }) { type = it; selectedDay = null } }
+        item {
+            val list = scanTypes.filter { it.category == category }
+            if (category == ServiceCategory.PET) com.nmconnect.ui.common.WrapChips(list, type, { it.label }) { type = it; selectedDay = null }
+            else com.nmconnect.ui.common.SearchPicker("Choose a gamma scan", list, type, { it.label }) { type = it; selectedDay = null }
+        }
         item {
             InfoCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -363,6 +367,13 @@ fun PlanningCalendarScreen(vm: AppViewModel, padding: PaddingValues) {
         item { Muted("Shaded days are ${type.label} days. The number is how many patients are planned. Tap a day to plan patients or open an extra day.") }
         if (day != null) {
             item { DayPlanner(vm, type, day, config, planned.filter { Dates.toLocalDate(it.dateTime) == day }, waiting, people, doctors.map { it.name }, busy, day in holidayDates) }
+            item {
+                val sameModality = appts.filter {
+                    it.type.category == category && it.isPlanned && Dates.toLocalDate(it.dateTime) == day &&
+                        it.status != AppointmentStatus.CANCELLED && it.status != AppointmentStatus.NO_SHOW
+                }
+                WorklistCard(category, day, sameModality, people)
+            }
         }
     }
 }
@@ -450,6 +461,7 @@ private fun DayPlanner(
         if (plannedToday.isEmpty()) Muted("No one yet.")
         plannedToday.sortedBy { it.dateTime }.forEach { a ->
             PlanPatientRow(vm, a, people.firstOrNull { it.id == a.personId }, Dates.time(a.dateTime) + if (a.patientConfirmedAt > 0) " ✓" else "")
+            if (a.status == AppointmentStatus.CONFIRMED || a.status == AppointmentStatus.REQUESTED) MoveButton(vm, a, config, busy)
             androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
         if (scanDay && !past) {
@@ -569,12 +581,13 @@ fun scannedForFollowUp(appts: List<Appointment>): List<Appointment> {
     }.sortedByDescending { it.dateTime }
 }
 
-private enum class FollowFilter(val label: String) { DUE("Due"), NEW("Not followed up"), OPEN("Open"), CLOSED("Closed") }
+private enum class FollowFilter(val label: String) { DUE("Due"), ASKED("Asked patients"), NEW("Not followed up"), OPEN("Open"), CLOSED("Closed") }
 
 @Composable
 fun FollowUpsScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues) {
     val appts by vm.appointments.collectAsStateWithLifecycle()
     val followUps by vm.followUps.collectAsStateWithLifecycle()
+    val requests by vm.followUpRequests.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf(FollowFilter.DUE) }
     var query by rememberSaveable { mutableStateOf("") }
     val scanned = scannedForFollowUp(appts)
@@ -584,6 +597,7 @@ fun FollowUpsScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
         val f = byAppt[a.id]
         when (filter) {
             FollowFilter.DUE -> f != null && f.status == FollowUpStatus.OPEN && f.nextDate in 1 until tomorrow
+            FollowFilter.ASKED -> false
             FollowFilter.NEW -> f == null
             FollowFilter.OPEN -> f != null && f.status == FollowUpStatus.OPEN
             FollowFilter.CLOSED -> f != null && f.status == FollowUpStatus.CLOSED
@@ -592,6 +606,14 @@ fun FollowUpsScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
     Screen(padding) {
         item { ChoiceChips(FollowFilter.entries, filter, { it.label }) { filter = it } }
         item { OutlinedTextField(query, { query = it }, label = { Text("Search patient or scan") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
+        if (filter == FollowFilter.ASKED) {
+            val asked = requests.filter { query.isBlank() || it.patientName.contains(query, true) || it.type.label.contains(query, true) }
+                .sortedWith(compareBy({ it.status != com.nmconnect.data.FollowUpRequestStatus.ANSWERED }, { -maxOf(it.createdAt, it.lastReplyAt) }))
+            item { Muted("Questions sent to patients from the reporting apps or from here. Replies first.") }
+            emptyState(asked.isEmpty(), "No questions sent yet.")
+            items(asked, key = { "r" + it.id }) { r -> com.nmconnect.ui.common.FollowUpListItem(r, forStaff = true) { nav.navigate("fu/${r.id}") } }
+            return@Screen
+        }
         emptyState(list.isEmpty(), "No patients here.")
         items(list, key = { it.id }) { a ->
             val f = byAppt[a.id]
@@ -600,6 +622,7 @@ fun FollowUpsScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
                 Muted("Scanned ${Dates.date(a.dateTime)}")
                 if (f == null) Text("No follow-up yet", color = MaterialTheme.colorScheme.error)
                 else {
+                    if (f.source == "REPORTER") Text("From the reporting app" + if (f.reason.isNotBlank()) ": ${f.reason}" else "", color = MaterialTheme.colorScheme.primary)
                     if (f.histopathStatus.isNotBlank()) Text("Histopath: ${f.histopathStatus}")
                     if (f.presentCondition.isNotBlank()) Muted("Condition: ${f.presentCondition}")
                     Muted((if (f.nextDate > 0) "Next: ${Dates.date(f.nextDate)} · " else "") + "Updated ${Dates.date(f.updatedAt)}" +
@@ -662,13 +685,79 @@ fun FollowUpScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVal
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Save follow-up") }
         }
-        item {
-            OutlinedButton(onClick = { vm.askForFollowUp(a) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                Text("Ask the patient in the app")
-            }
-        }
-        item { Muted("Sends a gentle message asking for the histopathology report or new test results (via Send documents) and how they are feeling.") }
+        item { AskPatientCard(vm, nav, a, busy) }
     }
 }
 
 private data class Nav(val label: String, val route: String)
+
+/** "Move to another day": pick the new day and time, add an optional reason; the patient is told gently. */
+@Composable
+private fun MoveButton(vm: AppViewModel, a: Appointment, config: ScanDays, busy: Boolean) {
+    val holidays by vm.holidays.collectAsStateWithLifecycle()
+    var open by remember { mutableStateOf(false) }
+    var date by remember { mutableStateOf<LocalDate?>(null) }
+    var time by remember { mutableStateOf<LocalTime?>(Dates.toLocalDateTime(a.dateTime).toLocalTime()) }
+    var reason by remember { mutableStateOf("") }
+    val holidayDates = holidays.map { Dates.toLocalDate(it.date) }.toSet()
+    TextButton(onClick = { open = true }) { Text("Move to another day") }
+    if (open) AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text("Move ${a.patientName}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Muted("Now: ${Dates.dateTime(a.dateTime)}")
+                DateField("New date", date, { date = it }, selectable = { d ->
+                    !d.isBefore(Dates.today()) && d !in holidayDates && d != Dates.toLocalDate(a.dateTime)
+                })
+                date?.let { d -> if (!config.isScanDay(d)) Muted("Note: this is not a usual ${a.type.label} day.") }
+                com.nmconnect.ui.common.WrapChips(Dates.slots, time, { Dates.slotLabel(it) }) { time = it }
+                OutlinedTextField(reason, { reason = it }, label = { Text("Reason (optional, shown to the patient)") },
+                    modifier = Modifier.fillMaxWidth(), minLines = 2)
+                Muted("The patient gets a gentle message with the new date, the reason, and an apology for the change.")
+            }
+        },
+        confirmButton = {
+            val d = date; val t = time
+            Button(enabled = !busy && d != null && t != null, onClick = {
+                if (d != null && t != null) vm.moveAppointment(a, Dates.millis(d, t), reason.trim()) { open = false; date = null; reason = "" }
+            }) { Text("Move and tell the patient") }
+        },
+        dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } },
+    )
+}
+
+/** Export the day's patients as a worklist for the PET/CT or gamma reporting app. */
+@Composable
+private fun WorklistCard(category: ServiceCategory, day: LocalDate, appts: List<Appointment>, people: List<Person>) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    InfoCard {
+        Text("Worklist for the ${if (category == ServiceCategory.PET) "PET/CT" else "gamma"} reporting app", fontWeight = FontWeight.SemiBold)
+        Muted(
+            if (appts.isEmpty()) "No ${category.label} patients planned on ${Dates.date(Dates.millis(day))}."
+            else "${appts.size} patient${if (appts.size == 1) "" else "s"} on ${Dates.date(Dates.millis(day))}, all ${category.label} scans. " +
+                "Open the CSV in the reporting app with Import worklist."
+        )
+        Button(
+            enabled = appts.isNotEmpty(),
+            onClick = { Worklist.share(context, category, day, appts.map { a -> a to people.firstOrNull { it.id == a.personId } }) },
+        ) { Text("Export worklist (CSV)") }
+    }
+}
+
+/** Ask the patient a follow-up question they can answer in the app (with documents); shows earlier questions. */
+@Composable
+private fun AskPatientCard(vm: AppViewModel, nav: NavHostController, a: Appointment, busy: Boolean) {
+    val requests by vm.followUpRequests.collectAsStateWithLifecycle()
+    var message by rememberSaveable(a.id) { mutableStateOf(com.nmconnect.data.Messages.FOLLOW_UP_DEFAULT) }
+    val mine = requests.filter { it.appointmentId == a.id }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionTitle("Ask the patient")
+        mine.forEach { r -> com.nmconnect.ui.common.FollowUpListItem(r, forStaff = true) { nav.navigate("fu/${r.id}") } }
+        OutlinedTextField(message, { message = it }, label = { Text("Message to the patient") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
+        OutlinedButton(onClick = { vm.askForFollowUp(a, message.trim()) }, enabled = !busy && message.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+            Text("Send to the patient's app")
+        }
+        Muted("They can reply and send reports or photos under Follow-up. You'll see the replies here and in Follow-ups → Asked patients.")
+    }
+}

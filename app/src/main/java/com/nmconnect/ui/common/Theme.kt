@@ -51,8 +51,8 @@ enum class Palette(
         Color(0xFF8FD3AE), Color(0xFF1C4A33), Color(0xFFC4CDD5), Color(0xFF353E47), Color(0xFF0E1311),
     ),
     TERRACOTTA(
-        "Terracotta",
-        Color(0xFFB5543C), Color(0xFFFBE3DA), Color(0xFF55606B), Color(0xFFE8EBEE), Color(0xFFFAF8F6),
+        "Warm terracotta",
+        Color(0xFFB5543C), Color(0xFFFBE3DA), Color(0xFF5E8466), Color(0xFFE1EEE2), Color(0xFFFBF7F3),
         Color(0xFFFFB59E), Color(0xFF7A3523), Color(0xFFC6CDD4), Color(0xFF39414A), Color(0xFF141110),
     ),
 }
@@ -61,7 +61,7 @@ enum class Palette(
 object ThemeSettings {
     private const val PREFS = "appearance"
     private val _mode = MutableStateFlow(ThemeMode.SYSTEM)
-    private val _palette = MutableStateFlow(Palette.TEAL)
+    private val _palette = MutableStateFlow(Palette.TERRACOTTA)
     val mode: StateFlow<ThemeMode> = _mode.asStateFlow()
     val palette: StateFlow<Palette> = _palette.asStateFlow()
     private var appContext: Context? = null
@@ -70,7 +70,7 @@ object ThemeSettings {
         appContext = context.applicationContext
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         _mode.value = ThemeMode.entries.firstOrNull { it.name == p.getString("mode", null) } ?: ThemeMode.SYSTEM
-        _palette.value = Palette.entries.firstOrNull { it.name == p.getString("palette", null) } ?: Palette.TEAL
+        _palette.value = Palette.entries.firstOrNull { it.name == p.getString("palette", null) } ?: Palette.TERRACOTTA
     }
 
     fun setMode(m: ThemeMode) { _mode.value = m; save() }
@@ -133,17 +133,17 @@ private val SoftShapes = Shapes(
 )
 
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
-private fun jakarta(w: Int) = androidx.compose.ui.text.font.Font(
-    com.nmconnect.R.font.plus_jakarta_sans,
+private fun inter(w: Int) = androidx.compose.ui.text.font.Font(
+    com.nmconnect.R.font.inter,
     weight = FontWeight(w),
     variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(androidx.compose.ui.text.font.FontVariation.weight(w)),
 )
 
-/** Plus Jakarta Sans: a clean, contemporary typeface (SIL Open Font License, see docs/FONT_LICENSE_OFL.txt). */
-private val Jakarta = FontFamily(jakarta(300), jakarta(400), jakarta(500), jakarta(600), jakarta(700), jakarta(800))
+/** Inter, the same typeface as the web apps (SIL Open Font License, see docs/FONT_LICENSE_OFL.txt). */
+private val AppFont = FontFamily(inter(300), inter(400), inter(500), inter(600), inter(700), inter(800))
 
 private val ModernType: Typography = Typography().let { b ->
-    val f = Jakarta
+    val f = AppFont
     b.copy(
         displayLarge = b.displayLarge.copy(fontFamily = f),
         displayMedium = b.displayMedium.copy(fontFamily = f),
