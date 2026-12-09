@@ -66,8 +66,8 @@ internal fun ConsultsScreen(vm: AppViewModel, nav: NavHostController, padding: P
     Screen(padding) {
         item {
             InfoCard(highlight = true) {
-                Text("Ask a doctor from home", style = MaterialTheme.typography.titleMedium)
-                Muted("Live far away? Send your latest reports and your question. Your doctor replies here with messages, voice notes and, if needed, investigations or medicines. Only you and that doctor can see the conversation.")
+                Text("Consult from home", style = MaterialTheme.typography.titleMedium)
+                Muted("Send your reports and question; your doctor replies here. Private between you and the doctor.")
                 Button(onClick = { nav.navigate("newconsult") }) { Text("Start a teleconsultation") }
             }
         }
@@ -106,6 +106,7 @@ internal fun NewConsultScreen(vm: AppViewModel, nav: NavHostController, padding:
     var question by rememberSaveable { mutableStateOf("") }
     val files = remember { mutableStateListOf<android.net.Uri>() }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { if (it != null && files.size < 5) files.add(it) }
+    val camera = com.nmconnect.ui.common.rememberCamera { if (files.size < 5) files.add(it) }
     val person = people.firstOrNull { it.id == personId } ?: people.firstOrNull()
     val available = doctors.filter { it.canTeleconsult }
     val doctor = available.firstOrNull { it.id == doctorId }
@@ -116,7 +117,7 @@ internal fun NewConsultScreen(vm: AppViewModel, nav: NavHostController, padding:
         item { SectionTitle("Who is this for?") }
         item { ChoiceChips(people, person, { it.name }) { personId = it.id } }
         item { SectionTitle("Which doctor?") }
-        if (available.isEmpty()) item { Muted("Teleconsultation isn't available just yet. Please call us, or book an OPD visit.") }
+        if (available.isEmpty()) item { Muted("Not available yet. Please book an OPD visit.") }
         items(available, key = { it.id }) { d ->
             InfoCard(highlight = d.id == doctorId, onClick = { doctorId = d.id; date = null }) {
                 Text(d.name, style = MaterialTheme.typography.titleMedium)
@@ -134,15 +135,15 @@ internal fun NewConsultScreen(vm: AppViewModel, nav: NavHostController, padding:
         item { SectionTitle("Your question") }
         item {
             OutlinedTextField(question, { question = it }, label = { Text("What would you like advice about?") },
-                supportingText = { Text("For example: new symptoms, latest test results, whether to continue a medicine.") },
-                modifier = Modifier.fillMaxWidth(), minLines = 3)
+                                modifier = Modifier.fillMaxWidth(), minLines = 3)
         }
         item { SectionTitle("Latest investigation reports") }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { picker.launch("image/*") }, enabled = files.size < 5) { Text("Add photo") }
-                    OutlinedButton(onClick = { picker.launch("application/pdf") }, enabled = files.size < 5) { Text("Add PDF") }
+                    OutlinedButton(onClick = camera, enabled = files.size < 5) { Text("Camera") }
+                    OutlinedButton(onClick = { picker.launch("image/*") }, enabled = files.size < 5) { Text("Gallery") }
+                    OutlinedButton(onClick = { picker.launch("application/pdf") }, enabled = files.size < 5) { Text("PDF") }
                 }
                 files.forEachIndexed { i, u ->
                     Row {
@@ -150,7 +151,7 @@ internal fun NewConsultScreen(vm: AppViewModel, nav: NavHostController, padding:
                         TextButton(onClick = { files.removeAt(i) }) { Text("Remove") }
                     }
                 }
-                Muted("Up to 5 files, 5 MB each. Blood tests, scans, discharge summaries all help.")
+                Muted("Up to 5 files, 5 MB each.")
             }
         }
         item {
@@ -166,7 +167,7 @@ internal fun NewConsultScreen(vm: AppViewModel, nav: NavHostController, padding:
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Send to the doctor") }
         }
-        item { Muted("Each teleconsultation is for one question. Once it's closed, you can book a new one anytime.") }
+        item { Muted("One question per teleconsultation.") }
     }
 }
 
@@ -180,7 +181,7 @@ internal fun TherapyPlanScreen(vm: AppViewModel, nav: NavHostController, padding
     val active = plans.filter { it.active }
     Screen(padding) {
         if (active.isEmpty()) {
-            item { Muted("No therapy planned yet. Your doctor will plan it with you after your consultation, and we'll walk you through every step.") }
+            item { Muted("No therapy planned yet.") }
         }
         items(active, key = { it.id }) { p ->
             InfoCard(highlight = true) {
@@ -202,7 +203,7 @@ internal fun TherapyPlanScreen(vm: AppViewModel, nav: NavHostController, padding
                     }
                 }
                 if (p.investigationsNeeded.isNotBlank()) {
-                    Text("Before each cycle, please send: ${p.investigationsNeeded}", fontWeight = FontWeight.SemiBold)
+                    Text("Send before each cycle: ${p.investigationsNeeded}", fontWeight = FontWeight.SemiBold)
                 }
                 Row {
                     TextButton(onClick = { nav.navigate("documents") }) { Text("Send investigations") }
@@ -214,7 +215,7 @@ internal fun TherapyPlanScreen(vm: AppViewModel, nav: NavHostController, padding
             item { SectionTitle("How are you feeling?") }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Muted("Tell us about appetite, tiredness, pain, dry mouth, or anything new since the last cycle. It helps us plan the next one safely.")
+                    Muted("Appetite, tiredness, pain, dry mouth, anything new.")
                     OutlinedTextField(feeling, { feeling = it }, label = { Text("In your own words") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
                     Button(onClick = { vm.sendUpdate(DocKind.CONDITION_UPDATE, feeling.trim()) { feeling = "" } }, enabled = !busy && feeling.isNotBlank()) {
                         Text("Send to the care team")

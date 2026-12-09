@@ -39,13 +39,13 @@ enum class ServiceType(val label: String, val category: ServiceCategory, val pre
 
 /** [label] is for staff; [patientLabel] is the gentler wording patients see. */
 enum class AppointmentStatus(val label: String, val patientLabel: String) {
-    REQUESTED("Requested", "We've received your request"),
-    CONFIRMED("Confirmed", "All set, see you soon"),
-    CHECKED_IN("Checked in", "You're checked in"),
-    COMPLETED("Completed", "Done, thank you"),
-    REPORT_READY("Report ready", "Your report is ready"),
+    REQUESTED("Requested", "Requested"),
+    CONFIRMED("Confirmed", "Confirmed"),
+    CHECKED_IN("Checked in", "Checked in"),
+    COMPLETED("Completed", "Completed"),
+    REPORT_READY("Report ready", "Report ready"),
     CANCELLED("Cancelled", "Cancelled"),
-    NO_SHOW("Did not attend", "We missed you"),
+    NO_SHOW("Did not attend", "Missed"),
 }
 
 data class Appointment(

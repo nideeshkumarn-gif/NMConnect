@@ -302,13 +302,9 @@ private fun PlanGroupCard(vm: AppViewModel, type: ServiceType, list: List<Appoin
             Row(verticalAlignment = Alignment.CenterVertically) {
                 androidx.compose.material3.Checkbox(a.id in selected, { on -> selected = if (on) selected + a.id else selected - a.id })
                 Column(Modifier.weight(1f)) {
-                    val p = people.firstOrNull { it.id == a.personId }
-                    Text(a.patientName)
-                    PriorityTag(a, p)
-                    personLine(p)?.let { Muted(it) }
+                    PlanPatientRow(vm, a, people.firstOrNull { it.id == a.personId })
                     Muted("Requested ${Dates.date(a.createdAt)}" + if (a.notes.isNotBlank()) " · ${a.notes}" else "")
                 }
-                if (a.requisitionUrl.isNotBlank()) TextButton(onClick = { vm.openFile(context, a.requisitionUrl) }) { Text("Form") }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

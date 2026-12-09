@@ -80,26 +80,29 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 fun InfoCard(modifier: Modifier = Modifier, highlight: Boolean = false, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    val colors = if (highlight) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-    else CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)
-    val inner: @Composable ColumnScope.() -> Unit = { Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = content) }
-    if (onClick != null) Card(onClick = onClick, modifier = modifier.fillMaxWidth(), colors = colors, content = inner)
-    else Card(modifier = modifier.fillMaxWidth(), colors = colors, content = inner)
+    val scheme = MaterialTheme.colorScheme
+    val colors = if (highlight) CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.lerp(scheme.surfaceContainerLowest, scheme.primaryContainer, 0.7f))
+    else CardDefaults.cardColors(containerColor = scheme.surfaceContainerLowest)
+    val border = androidx.compose.foundation.BorderStroke(1.dp, if (highlight) scheme.primary.copy(alpha = 0.25f) else scheme.outlineVariant)
+    val elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    val inner: @Composable ColumnScope.() -> Unit = { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = content) }
+    if (onClick != null) Card(onClick = onClick, modifier = modifier.fillMaxWidth(), colors = colors, border = border, elevation = elevation, content = inner)
+    else Card(modifier = modifier.fillMaxWidth(), colors = colors, border = border, elevation = elevation, content = inner)
 }
 
 @Composable
 fun StatusChip(status: AppointmentStatus, forPatient: Boolean = false) {
     val (bg, fg) = when (status) {
-        AppointmentStatus.CONFIRMED, AppointmentStatus.CHECKED_IN -> Warm.SageLight to Color(0xFF2F5536)
-        AppointmentStatus.REPORT_READY, AppointmentStatus.COMPLETED -> Warm.HoneyLight to Color(0xFF6B4A0E)
-        AppointmentStatus.CANCELLED, AppointmentStatus.NO_SHOW -> Warm.RoseLight to Color(0xFF7A2E35)
-        AppointmentStatus.REQUESTED -> Warm.Peach to Color(0xFF6B2A17)
+        AppointmentStatus.CONFIRMED, AppointmentStatus.CHECKED_IN -> Color(0xFFE3F4EA) to Color(0xFF1E6B43)
+        AppointmentStatus.REPORT_READY, AppointmentStatus.COMPLETED -> Color(0xFFE4EEFB) to Color(0xFF1F4E8C)
+        AppointmentStatus.CANCELLED, AppointmentStatus.NO_SHOW -> Color(0xFFFCE8E6) to Color(0xFF9B2C22)
+        AppointmentStatus.REQUESTED -> Color(0xFFFDF3DC) to Color(0xFF7A5212)
     }
     Surface(color = bg, contentColor = fg, shape = RoundedCornerShape(50)) {
         Text(
             if (forPatient) status.patientLabel else status.label,
-            style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
         )
     }
 }
@@ -189,24 +192,10 @@ private const val LEFT_HAND = "M28,56C30,54 34,54 36,56L46,66C49,69 52,70 54,70L
 private const val RIGHT_HAND = "M80,56C78,54 74,54 72,56L62,66C59,69 56,70 54,70L54,76C60,76 65,74 70,70L80,61C81.5,59.5 81.5,57.5 80,56Z"
 
 /** The caring-hands-and-heart mark, drawn in the current theme's colours. */
+/** The app's mark (same design as the launcher icon). */
 @Composable
 fun CareIllustration(modifier: Modifier = Modifier) {
-    val scheme = MaterialTheme.colorScheme
-    val paths = remember {
-        listOf(HEART, LEFT_HAND, RIGHT_HAND).map {
-            androidx.compose.ui.graphics.vector.PathParser().parsePathString(it).toPath()
-        }
-    }
-    androidx.compose.foundation.Canvas(modifier) {
-        val k = size.minDimension / 108f
-        drawCircle(scheme.primaryContainer, radius = 50f * k, center = androidx.compose.ui.geometry.Offset(54f * k, 54f * k))
-        scale(k, pivot = androidx.compose.ui.geometry.Offset.Zero) {
-            drawPath(paths[1], scheme.primary.copy(alpha = 0.45f))
-            drawPath(paths[2], scheme.primary.copy(alpha = 0.45f))
-            drawPath(paths[0], scheme.primary)
-            listOf(Triple(41f, 30f, 2f), Triple(69.5f, 27.5f, 2.5f), Triple(54f, 28f, 1.5f)).forEach { (x, y, r) ->
-                drawCircle(Warm.Honey, radius = r, center = androidx.compose.ui.geometry.Offset(x, y))
-            }
-        }
-    }
+    androidx.compose.foundation.Image(
+        androidx.compose.ui.res.painterResource(com.nmconnect.R.drawable.brand_mark), contentDescription = null, modifier = modifier,
+    )
 }

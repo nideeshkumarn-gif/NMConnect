@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
@@ -100,6 +101,7 @@ fun ConsultChat(vm: AppViewModel, nav: NavHostController, padding: PaddingValues
         if (uri != null && consult != null) vm.sendFile(context, consult, uri)
     }
 
+    val camera = rememberCamera { uri -> c?.let { vm.sendFile(context, it, uri) } }
     if (c == null) {
         Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.Center) { Muted("Loading…") }
         return
@@ -151,6 +153,7 @@ fun ConsultChat(vm: AppViewModel, nav: NavHostController, padding: PaddingValues
                     }
                 } else Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { picker.launch("*/*") }, enabled = !busy) { Icon(Icons.Filled.AttachFile, "Attach a report or photo") }
+                    IconButton(onClick = camera, enabled = !busy) { Icon(Icons.Filled.PhotoCamera, "Take a photo") }
                     OutlinedTextField(text, { text = it }, placeholder = { Text("Type a message") }, modifier = Modifier.weight(1f), maxLines = 4)
                     if (text.isBlank()) IconButton(onClick = {
                         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {

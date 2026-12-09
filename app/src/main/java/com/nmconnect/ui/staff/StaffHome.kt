@@ -108,6 +108,33 @@ fun PriorityTag(a: Appointment, person: Person?) {
 
 fun personLine(p: Person?): String? = p?.takeIf { it.id.isNotEmpty() }?.summary
 
+/** "Spouse of Col Vikram Sharma · No. IC-12345 · 5 Grenadiers", or null for civil patients. */
+fun servingLine(p: Person?): String? {
+    if (p == null || p.category == com.nmconnect.data.PersonCategory.CIVIL || p.servingName.isBlank()) return null
+    val who = listOf(p.servingRank, p.servingName).filter { it.isNotBlank() }.joinToString(" ")
+    return listOfNotNull(
+        if (p.relation == com.nmconnect.data.Relation.SELF) who else "${p.relation.label} of $who",
+        p.serviceNumber.takeIf { it.isNotBlank() }?.let { "No. $it" },
+        p.unit.takeIf { it.isNotBlank() },
+        p.category.label,
+    ).joinToString(" · ")
+}
+
+/** One patient in a planning list: name, age/sex/condition, serving details, priority and the requisition form. */
+@Composable
+fun PlanPatientRow(vm: AppViewModel, a: Appointment, p: Person?, leading: String? = null) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text((leading?.let { "$it · " } ?: "") + a.patientName, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            if (a.requisitionUrl.isNotBlank()) TextButton(onClick = { vm.openFile(context, a.requisitionUrl) }) { Text("Requisition") }
+        }
+        p?.takeIf { it.id.isNotEmpty() }?.let { Muted("${it.sex.label}, ${it.age} y" + if (it.mobile.isNotBlank()) " · ${it.mobile}" else "") }
+        servingLine(p)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        PriorityTag(a, p)
+    }
+}
+
 // ---------------- Dashboard ----------------
 
 @Composable
@@ -422,7 +449,8 @@ private fun DayPlanner(
         SectionTitle("Planned (${plannedToday.size}${if (config.capacity > 0) " of ${config.capacity}" else ""})")
         if (plannedToday.isEmpty()) Muted("No one yet.")
         plannedToday.sortedBy { it.dateTime }.forEach { a ->
-            Text("${Dates.time(a.dateTime)} · ${a.patientName}" + if (a.patientConfirmedAt > 0) " ✓" else "")
+            PlanPatientRow(vm, a, people.firstOrNull { it.id == a.personId }, Dates.time(a.dateTime) + if (a.patientConfirmedAt > 0) " ✓" else "")
+            androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
         if (scanDay && !past) {
             SectionTitle("Waiting (${waiting.size}), most urgent first")
@@ -432,9 +460,8 @@ private fun DayPlanner(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(a.id in selected, { on -> selected = if (on) selected + a.id else selected - a.id })
                     Column(Modifier.weight(1f)) {
-                        Text(a.patientName)
-                        PriorityTag(a, p)
-                        Muted("Requested ${Dates.date(a.createdAt)}" + (personLine(p)?.let { " · $it" } ?: ""))
+                        PlanPatientRow(vm, a, p)
+                        Muted("Requested ${Dates.date(a.createdAt)}")
                     }
                 }
             }
