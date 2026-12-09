@@ -3,7 +3,8 @@ import { useApp, useCollection } from "../data";
 import {
   Appointment, DAY_NAMES, Dates, SERVICE_TYPES, ServiceType, dayKind, isScan, scanDayFor, serviceLabel,
 } from "../model";
-import { Card, Muted, PriorityTag, StatusChip } from "../ui";
+import { Card, Muted, OpenFileButton, PriorityTag, StatusChip } from "../ui";
+import { isFor, servingLine, usePeople } from "./Patients";
 
 export const SCAN_TYPES = (Object.keys(SERVICE_TYPES) as ServiceType[]).filter(isScan);
 const counted = (a: Appointment) => a.dateTime > 0 && a.status !== "CANCELLED" && a.status !== "NO_SHOW";
@@ -19,6 +20,7 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
   const { rows: appts } = useCollection("appointments");
   const { rows: scanDays } = useCollection("scanDays");
   const { rows: holidays } = useCollection("holidays");
+  const { people } = usePeople();
   const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).getTime(); });
   const [picked, setPicked] = useState<number | null>(null);
 
@@ -107,9 +109,13 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
                 {pickedList.map((a) => (
                   <tr key={a.id}>
                     <td className="nowrap">{Dates.time(a.dateTime)}</td>
-                    <td><b>{a.patientName}</b><PriorityTag a={a} /></td>
+                    <td>
+                      <b>{a.patientName}</b><PriorityTag a={a} />
+                      {servingLine(people.find((p) => isFor(a, p))) && <Muted>{servingLine(people.find((p) => isFor(a, p)))}</Muted>}
+                    </td>
                     <td>{a.doctorName}</td>
                     <td><StatusChip status={a.status} /></td>
+                    <td className="nowrap">{a.requisitionUrl ? <OpenFileButton fileRef={a.requisitionUrl} label="Requisition" /> : <span className="muted">No form</span>}</td>
                   </tr>
                 ))}
               </tbody>

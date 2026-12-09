@@ -22,6 +22,14 @@ export const personKey = (p: Person) => p.id || "acct:" + p.accountId;
 /** Appointments belonging to a profile (older ones without personId match by account). */
 export const isFor = (a: Appointment, p: Person) => (a.personId ? a.personId === p.id : a.patientId === p.accountId && (!p.id || p.relation === "SELF"));
 
+/** "Hav R. Kumar · Service · Son" — who the patient is entitled through, for lists. */
+export function servingLine(p: Person | undefined): string {
+  if (!p) return "";
+  const who = [p.servingRank, p.servingName].filter(Boolean).join(" ");
+  return [who, p.category !== "CIVIL" ? PERSON_CATEGORY_LABEL[p.category] : "", p.relation !== "SELF" ? RELATION_LABEL[p.relation] : ""]
+    .filter(Boolean).join(" · ");
+}
+
 export function MobilityChip({ m }: { m: Person["mobility"] }) {
   if (m === "WALKING") return <span className="muted">Walking</span>;
   return <span className={`chip ${m === "BEDRIDDEN" ? "chip-cancelled" : "chip-requested"}`}>{MOBILITY_LABEL[m]}</span>;

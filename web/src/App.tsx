@@ -66,6 +66,7 @@ function Logo() {
 function Login({ driver }: { driver: Driver }) {
   const [email, setEmail] = useState(driver.isDemo ? "staff@demo" : "");
   const [password, setPassword] = useState("");
+  const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [busy, setBusy] = useState(false);
@@ -81,13 +82,15 @@ function Login({ driver }: { driver: Driver }) {
       <form className="login" onSubmit={submit}>
         <Logo />
         <h1>Welcome back</h1>
-        <p className="muted">Sign in with your department staff account.</p>
-        {driver.isDemo && <div className="notice">Demo mode with sample data. Use <b>staff@demo</b> and any password. Nothing is saved.</div>}
+        {driver.isDemo && <div className="notice">Demo: <b>staff@demo</b>, any password.</div>}
         <label className="field"><span>Email</span>
           <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
         </label>
         <label className="field"><span>Password</span>
-          <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required={!driver.isDemo} />
+          <span className="pw">
+            <input type={showPw ? "text" : "password"} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required={!driver.isDemo} />
+            <button type="button" className="btn-text" onClick={() => setShowPw(!showPw)} aria-pressed={showPw}>{showPw ? "Hide" : "Show"}</button>
+          </span>
         </label>
         {error && <div className="error">{error}</div>}
         {info && <div className="notice">{info}</div>}
@@ -172,7 +175,7 @@ function Shell({ driver, user }: { driver: Driver; user: UserProfile }) {
           </div>
         </aside>
         <main className="main">
-          {driver.isDemo && <div className="notice">Demo mode: sample data only, nothing is saved. Add the Firebase web config to use live data.</div>}
+          {driver.isDemo && <div className="notice">Demo mode: sample data, nothing is saved.</div>}
           <Page />
         </main>
         {toast && <div className={`toast ${toast.error ? "toast-err" : ""}`} role="status">{toast.text}</div>}
