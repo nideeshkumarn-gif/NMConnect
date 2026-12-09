@@ -15,7 +15,7 @@ import { Reports } from "./pages/Reports";
 import { Teleconsult, awaitingReply } from "./pages/Teleconsult";
 import { Therapy } from "./pages/Therapy";
 import { Requests } from "./pages/Requests";
-import { Icon, ThemePicker } from "./theme";
+import { Icon } from "./theme";
 
 const PAGES = {
   home: { label: "Home", Page: Home },
@@ -28,7 +28,7 @@ const PAGES = {
   followups: { label: "Follow-ups", Page: FollowUps },
   patients: { label: "Patients", Page: Patients },
   documents: { label: "Documents", Page: Documents },
-  manage: { label: "Doctors & holidays", Page: Manage },
+  manage: { label: "Settings", Page: Manage },
 } as const;
 type PageKey = keyof typeof PAGES;
 
@@ -105,7 +105,6 @@ function Login({ driver }: { driver: Driver }) {
             Forgot password?
           </button>
         )}
-        <ThemePicker />
       </form>
     </div>
   );
@@ -168,7 +167,6 @@ function Shell({ driver, user }: { driver: Driver; user: UserProfile }) {
           <Logo />
           <Nav page={page} />
           <div className="side-foot">
-            <ThemePicker />
             <div className="who"><b>{user.name || user.email}</b><small>{user.email}</small></div>
             <button className="btn-outline" onClick={() => driver.signOut()}>Sign out</button>
           </div>
