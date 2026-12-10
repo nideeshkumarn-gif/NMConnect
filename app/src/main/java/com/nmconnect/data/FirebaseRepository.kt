@@ -323,6 +323,7 @@ class FirebaseRepository : Repository {
 
     // ---------- Staff actions ----------
     private suspend fun notify(userId: String, title: String, body: String) {
+        if (userId.isBlank()) return // patient added by staff, without the app
         val ref = col("notifications").document()
         ref.set(AppNotification(ref.id, userId, title, body, now(), false).toMap()).await()
     }
@@ -397,6 +398,39 @@ class FirebaseRepository : Repository {
         )
         ref.set(r.toMap()).await()
         notify(appointment.patientId, Messages.followUpTitle(), Messages.followUpBody(r.message))
+    }
+
+    override suspend fun saveScanDetails(appointment: Appointment, person: Person): Result<Unit> = runCatching {
+        val ref = if (person.id.isBlank()) col("people").document() else col("people").document(person.id)
+        val p = person.copy(
+            id = ref.id,
+            accountId = if (person.id.isBlank()) appointment.patientId else person.accountId,
+            createdAt = if (person.createdAt == 0L) now() else person.createdAt,
+        )
+        ref.set(p.toMap()).await()
+        col("appointments").document(appointment.id).update(
+            mapOf(
+                "personId" to ref.id, "patientName" to p.name.ifBlank { appointment.patientName },
+                "diagnosis" to appointment.diagnosis, "indication" to appointment.indication,
+                "referrerName" to appointment.referrerName, "referrerRank" to appointment.referrerRank,
+                "referrerSpeciality" to appointment.referrerSpeciality, "previousScanId" to appointment.previousScanId,
+                "source" to appointment.source.name, "priorityReason" to appointment.priorityReason,
+            )
+        ).await()
+    }
+
+    override suspend fun addScanPatient(person: Person, appointment: Appointment): Result<Unit> = runCatching {
+        if (appointment.isPlanned) Rules.validateDate(appointment.dateTime, holidays().first())?.let { error(it) }
+        val pRef = if (person.id.isBlank()) col("people").document() else col("people").document(person.id)
+        val p = if (person.id.isBlank()) person.copy(id = pRef.id, accountId = "", addedByStaff = true, createdAt = now()) else person
+        if (person.id.isBlank()) pRef.set(p.toMap()).await()
+        val ref = col("appointments").document()
+        val a = appointment.copy(
+            id = ref.id, patientId = p.accountId, personId = p.id, patientName = p.name, createdAt = now(),
+            status = if (appointment.isPlanned) AppointmentStatus.CONFIRMED else AppointmentStatus.REQUESTED,
+        )
+        ref.set(a.toMap()).await()
+        if (a.isPlanned) notify(a.patientId, Messages.scheduledTitle(a.type), Messages.scheduledBody(a.type, a.dateTime))
     }
 
     override suspend fun moveAppointment(appointment: Appointment, newDateTime: Long, reason: String): Result<Unit> = runCatching {
@@ -563,12 +597,15 @@ private fun Appointment.toMap() = mapOf(
     "doctorName" to doctorName, "status" to status.name, "notes" to notes, "queueNumber" to queueNumber, "createdAt" to createdAt,
     "requisitionUrl" to requisitionUrl, "requisitionName" to requisitionName, "doctorId" to doctorId,
     "personId" to personId, "source" to source.name, "priorityReason" to priorityReason, "patientConfirmedAt" to patientConfirmedAt,
+    "diagnosis" to diagnosis, "indication" to indication, "referrerName" to referrerName, "referrerRank" to referrerRank,
+    "referrerSpeciality" to referrerSpeciality, "previousScanId" to previousScanId,
 )
 private fun DocumentSnapshot.toAppointment() = Appointment(
     id, str("patientId"), str("patientName"), enumOr(getString("type"), ServiceType.OPD_CONSULT), long("dateTime"),
     str("doctorName"), enumOr(getString("status"), AppointmentStatus.REQUESTED), str("notes"), long("queueNumber").toInt(), long("createdAt"),
     str("requisitionUrl"), str("requisitionName"), str("doctorId"),
     str("personId"), enumOr(getString("source"), PatientSource.OPD), str("priorityReason"), long("patientConfirmedAt"),
+    str("diagnosis"), str("indication"), str("referrerName"), str("referrerRank"), str("referrerSpeciality"), str("previousScanId"),
 )
 
 private fun OpenSlot.toMap() = mapOf(
@@ -606,11 +643,12 @@ private fun Person.toMap() = mapOf(
     "accountId" to accountId, "name" to name, "sex" to sex.name, "age" to age, "mobility" to mobility.name,
     "category" to category.name, "servingName" to servingName, "servingRank" to servingRank, "relation" to relation.name,
     "mobile" to mobile, "hospitalId" to hospitalId, "createdAt" to createdAt, "serviceNumber" to serviceNumber, "unit" to unit,
+    "addedByStaff" to addedByStaff,
 )
 private fun DocumentSnapshot.toPerson() = Person(
     id, str("accountId"), str("name"), enumOr(getString("sex"), Sex.MALE), long("age").toInt(), enumOr(getString("mobility"), Mobility.WALKING),
     enumOr(getString("category"), PersonCategory.SERVICE), str("servingName"), str("servingRank"), enumOr(getString("relation"), Relation.SELF),
-    str("mobile"), str("hospitalId"), long("createdAt"), str("serviceNumber"), str("unit"),
+    str("mobile"), str("hospitalId"), long("createdAt"), str("serviceNumber"), str("unit"), getBoolean("addedByStaff") ?: false,
 )
 
 private fun ScanDays.toMap() = mapOf(

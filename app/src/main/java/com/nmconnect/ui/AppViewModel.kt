@@ -23,6 +23,7 @@ import com.nmconnect.data.UserProfile
 import com.nmconnect.data.FollowUp
 import com.nmconnect.data.PatientSource
 import com.nmconnect.data.Person
+import com.nmconnect.data.Dates
 import com.nmconnect.data.Report
 import com.nmconnect.data.ScanDays
 import kotlinx.coroutines.flow.combine
@@ -183,6 +184,10 @@ class AppViewModel : ViewModel() {
     fun saveFollowUp(f: FollowUp, onDone: () -> Unit) = act("Follow-up saved", onDone) { repo.saveFollowUp(f) }
     fun askForFollowUp(a: Appointment, message: String = com.nmconnect.data.Messages.FOLLOW_UP_DEFAULT) =
         act("Sent to the patient. Their reply will appear under Follow-up requests.") { repo.askForFollowUp(a, message) }
+    fun saveScanDetails(a: Appointment, p: Person, onDone: () -> Unit = {}) =
+        act("Details saved", onDone) { repo.saveScanDetails(a, p) }
+    fun addScanPatient(p: Person, a: Appointment, onDone: () -> Unit = {}) =
+        act(if (a.isPlanned) "Added to ${Dates.date(a.dateTime)}" else "Added to the waiting list", onDone) { repo.addScanPatient(p, a) }
     fun moveAppointment(a: Appointment, newDateTime: Long, reason: String, onDone: () -> Unit = {}) =
         act("Moved. The patient has been told.", onDone) { repo.moveAppointment(a, newDateTime, reason) }
 

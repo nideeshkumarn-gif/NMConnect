@@ -104,7 +104,17 @@ data class Appointment(
     val priorityReason: String = "",
     /** When the patient confirmed they will come (0 = not yet). */
     val patientConfirmedAt: Long = 0L,
+    // Scan details staff fill in for the reporting apps' worklist (round 5).
+    val diagnosis: String = "",
+    val indication: String = "",
+    val referrerName: String = "",
+    val referrerRank: String = "",
+    val referrerSpeciality: String = "",
+    val previousScanId: String = "",
 ) {
+    /** True for a patient added by staff who has no app account (no notifications). */
+    val hasAccount: Boolean get() = patientId.isNotBlank()
+
     /** Lower sorts first: ICU, then ward, then OPD; a stated priority reason comes before none. */
     val priorityRank: Int get() = source.rank * 2 + if (priorityReason.isNotBlank()) 0 else 1
 
@@ -193,6 +203,8 @@ data class Person(
     /** Service number and unit of the serving person / veteran. */
     val serviceNumber: String = "",
     val unit: String = "",
+    /** Added by staff for a patient without the app (accountId ""). */
+    val addedByStaff: Boolean = false,
 ) {
     val summary: String
         get() = listOfNotNull(

@@ -84,6 +84,10 @@ interface Repository {
     suspend fun saveFollowUp(followUp: FollowUp): Result<Unit>
     /** Sends the patient a gentle follow-up request they can answer in the app. */
     suspend fun askForFollowUp(appointment: Appointment, message: String = Messages.FOLLOW_UP_DEFAULT): Result<Unit>
+    /** Staff: saves the patient's details and the scan details; links a new profile to the appointment if it had none. */
+    suspend fun saveScanDetails(appointment: Appointment, person: Person): Result<Unit>
+    /** Staff: adds a patient for a scan by hand (an app patient's profile, or a new patient without the app). */
+    suspend fun addScanPatient(person: Person, appointment: Appointment): Result<Unit>
     /** Staff: moves a planned appointment to another day and tells the patient gently. */
     suspend fun moveAppointment(appointment: Appointment, newDateTime: Long, reason: String): Result<Unit>
 

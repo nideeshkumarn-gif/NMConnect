@@ -96,7 +96,8 @@ object Worklist {
     fun csv(category: ServiceCategory, rows: List<Pair<Appointment, Person?>>): String {
         val header = listOf(
             "Patient ID", "Patient", "Age", "Sex", "Mobile", "Ser/Vet name", "Serving / Veteran", "Rank", "Relation",
-            "Unit", "OPD / Ward", "Priority", "Scan date", "Indication",
+            "Unit", "OPD / Ward", "Priority", "Referring doctor", "Referrer rank", "Referrer speciality", "Diagnosis",
+            "Scan date", "Previous scan ID", "Indication",
             if (category == ServiceCategory.PET) "Tracer" else "Study", "NMConnect ID",
         )
         val lines = rows.sortedBy { it.first.dateTime }.map { (a, p) ->
@@ -114,8 +115,10 @@ object Worklist {
                 p?.unit.orEmpty(),
                 a.source.label,
                 if (urgent) "Urgent" else "Normal",
+                a.referrerName, a.referrerRank, a.referrerSpeciality, a.diagnosis,
                 com.nmconnect.data.Dates.toLocalDate(a.dateTime).format(dmy),
-                a.priorityReason,
+                a.previousScanId,
+                a.indication.ifBlank { a.priorityReason },
                 if (category == ServiceCategory.PET) tracer(a.type) else gammaStudy[a.type] ?: a.type.label,
                 a.id,
             ).joinToString(",") { cell(it) }

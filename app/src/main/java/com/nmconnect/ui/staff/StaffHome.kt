@@ -122,7 +122,7 @@ fun servingLine(p: Person?): String? {
 
 /** One patient in a planning list: name, age/sex/condition, serving details, priority and the requisition form. */
 @Composable
-fun PlanPatientRow(vm: AppViewModel, a: Appointment, p: Person?, leading: String? = null) {
+fun PlanPatientRow(vm: AppViewModel, a: Appointment, p: Person?, leading: String? = null, onDetails: (() -> Unit)? = null) {
     val context = androidx.compose.ui.platform.LocalContext.current
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -131,7 +131,20 @@ fun PlanPatientRow(vm: AppViewModel, a: Appointment, p: Person?, leading: String
         }
         p?.takeIf { it.id.isNotEmpty() }?.let { Muted("${it.sex.label}, ${it.age} y" + if (it.mobile.isNotBlank()) " · ${it.mobile}" else "") }
         servingLine(p)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        listOf(a.diagnosis, a.indication).filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.let { Muted(it.joinToString(" · ")) }
         PriorityTag(a, p)
+        if (onDetails != null) {
+            val missing = missingDetails(a, p)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (missing.isEmpty()) "Details complete ✓" else "Missing: ${missing.joinToString()}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (missing.isEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onDetails) { Text(if (missing.isEmpty()) "Edit details" else "Fill details") }
+            }
+        }
     }
 }
 
@@ -271,8 +284,8 @@ private fun NextScanDays(appts: List<Appointment>, scanDays: List<ScanDays>, onC
         Text("FDG PET-CT", fontWeight = FontWeight.SemiBold)
         days.forEach { d ->
             val n = appts.count { it.type == ServiceType.PET_CT_FDG && it.isPlanned && it.status != AppointmentStatus.CANCELLED && Dates.toLocalDate(it.dateTime) == d }
-            val cap = if (fdg.capacity > 0) " of ${fdg.capacity}" else ""
-            Text("${Dates.date(Dates.millis(d))}: $n planned$cap")
+            Text(Dates.date(Dates.millis(d)), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+            CapacityBar(n, fdg.capacity)
         }
         val gamma = appts.filter { it.type.category == ServiceCategory.GAMMA && it.isPlanned && it.isActive && it.dateTime > System.currentTimeMillis() }
         if (gamma.isNotEmpty()) {
@@ -313,7 +326,7 @@ fun UnconfirmedScreen(vm: AppViewModel, padding: PaddingValues) {
 private val scanTypes = ServiceType.entries.filter { it.category == ServiceCategory.PET || it.category == ServiceCategory.GAMMA }
 
 @Composable
-fun PlanningCalendarScreen(vm: AppViewModel, padding: PaddingValues) {
+fun PlanningCalendarScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues) {
     val appts by vm.appointments.collectAsStateWithLifecycle()
     val scanDays by vm.scanDays.collectAsStateWithLifecycle()
     val holidays by vm.holidays.collectAsStateWithLifecycle()
@@ -364,9 +377,9 @@ fun PlanningCalendarScreen(vm: AppViewModel, padding: PaddingValues) {
             MonthGrid(ym, day, isScanDay = { config.isScanDay(it) && it !in holidayDates }, isClosed = { it in holidayDates || it.dayOfWeek.value == 7 },
                 count = { countByDay[it] ?: 0 }, capacity = config.capacity) { selectedDay = it.toEpochDay() }
         }
-        item { Muted("Shaded days are ${type.label} days. The number is how many patients are planned. Tap a day to plan patients or open an extra day.") }
+        item { Muted("Shaded days are ${type.label} days. The number is booked / capacity; red means over capacity. Tap a day to plan, add a patient or open an extra day.") }
         if (day != null) {
-            item { DayPlanner(vm, type, day, config, planned.filter { Dates.toLocalDate(it.dateTime) == day }, waiting, people, doctors.map { it.name }, busy, day in holidayDates) }
+            item { DayPlanner(vm, nav, type, day, config, planned.filter { Dates.toLocalDate(it.dateTime) == day }, waiting, people, doctors.map { it.name }, busy, day in holidayDates) }
             item {
                 val sameModality = appts.filter {
                     it.type.category == category && it.isPlanned && Dates.toLocalDate(it.dateTime) == day &&
@@ -397,7 +410,7 @@ private fun MonthGrid(
                         if (d != null) {
                             val scan = isScanDay(d)
                             val n = count(d)
-                            val full = capacity in 1..n
+                            val full = capacity in 1 until n
                             val bg = when {
                                 isClosed(d) -> Color.Transparent
                                 scan -> if (full) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer
@@ -412,7 +425,11 @@ private fun MonthGrid(
                             ) {
                                 Text("${d.dayOfMonth}", fontWeight = if (d == today) FontWeight.Bold else FontWeight.Normal,
                                     color = if (isClosed(d)) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface)
-                                if (n > 0) Text("$n", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                if (n > 0 || (scan && capacity > 0)) Text(
+                                    if (capacity > 0) "$n/$capacity" else "$n",
+                                    style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
+                                    color = if (capacity in 1 until n) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                )
                             }
                         }
                     }
@@ -424,7 +441,7 @@ private fun MonthGrid(
 
 @Composable
 private fun DayPlanner(
-    vm: AppViewModel, type: ServiceType, day: LocalDate, config: ScanDays, plannedToday: List<Appointment>,
+    vm: AppViewModel, nav: NavHostController, type: ServiceType, day: LocalDate, config: ScanDays, plannedToday: List<Appointment>,
     waiting: List<Appointment>, people: List<Person>, doctorNames: List<String>, busy: Boolean, isHoliday: Boolean,
 ) {
     val scanDay = config.isScanDay(day) && !isHoliday
@@ -457,12 +474,16 @@ private fun DayPlanner(
                 )
             }) { Text(if (isExtra) "Remove extra day" else "Close this day") }
         }
-        SectionTitle("Planned (${plannedToday.size}${if (config.capacity > 0) " of ${config.capacity}" else ""})")
+        SectionTitle("Planned")
+        CapacityBar(plannedToday.size, config.capacity)
         if (plannedToday.isEmpty()) Muted("No one yet.")
         plannedToday.sortedBy { it.dateTime }.forEach { a ->
-            PlanPatientRow(vm, a, people.firstOrNull { it.id == a.personId }, Dates.time(a.dateTime) + if (a.patientConfirmedAt > 0) " ✓" else "")
+            PlanPatientRow(vm, a, people.firstOrNull { it.id == a.personId }, Dates.time(a.dateTime) + if (a.patientConfirmedAt > 0) " ✓" else "") { nav.navigate("details/${a.id}") }
             if (a.status == AppointmentStatus.CONFIRMED || a.status == AppointmentStatus.REQUESTED) MoveButton(vm, a, config, busy)
             androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        }
+        if (!past && !isHoliday) OutlinedButton(onClick = { nav.navigate("addscan/${type.name}/${day.toEpochDay()}") }) {
+            Text("+ Add a patient to this day")
         }
         if (scanDay && !past) {
             SectionTitle("Waiting (${waiting.size}), most urgent first")
@@ -472,7 +493,7 @@ private fun DayPlanner(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(a.id in selected, { on -> selected = if (on) selected + a.id else selected - a.id })
                     Column(Modifier.weight(1f)) {
-                        PlanPatientRow(vm, a, p)
+                        PlanPatientRow(vm, a, p) { nav.navigate("details/${a.id}") }
                         Muted("Requested ${Dates.date(a.createdAt)}")
                     }
                 }

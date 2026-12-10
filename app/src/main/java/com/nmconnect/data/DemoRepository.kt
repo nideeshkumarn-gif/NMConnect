@@ -266,6 +266,7 @@ class DemoRepository : Repository {
 
     // ---------- Staff actions ----------
     private fun notify(userId: String, title: String, body: String) {
+        if (userId.isBlank()) return
         notifications.update { it + AppNotification(id(), userId, title, body, now(), false) }
     }
 
@@ -371,6 +372,36 @@ class DemoRepository : Repository {
             appointment.type, message.trim(), _currentUser.value?.name.orEmpty(), now())
         followUpRequests.update { it + r }
         notify(appointment.patientId, Messages.followUpTitle(), Messages.followUpBody(r.message))
+        return Result.success(Unit)
+    }
+
+    override suspend fun saveScanDetails(appointment: Appointment, person: Person): Result<Unit> {
+        val p = if (person.id.isBlank()) person.copy(id = id(), accountId = appointment.patientId, createdAt = now()) else person
+        people.update { l -> if (l.any { it.id == p.id }) l.map { if (it.id == p.id) p else it } else l + p }
+        appointments.update { l ->
+            l.map {
+                if (it.id != appointment.id) it
+                else it.copy(
+                    personId = p.id, patientName = p.name.ifBlank { it.patientName },
+                    diagnosis = appointment.diagnosis, indication = appointment.indication, referrerName = appointment.referrerName,
+                    referrerRank = appointment.referrerRank, referrerSpeciality = appointment.referrerSpeciality,
+                    previousScanId = appointment.previousScanId, source = appointment.source, priorityReason = appointment.priorityReason,
+                )
+            }
+        }
+        return Result.success(Unit)
+    }
+
+    override suspend fun addScanPatient(person: Person, appointment: Appointment): Result<Unit> {
+        if (appointment.isPlanned) Rules.validateDate(appointment.dateTime, holidays.value)?.let { return Result.failure(IllegalArgumentException(it)) }
+        val p = if (person.id.isBlank()) person.copy(id = id(), accountId = "", addedByStaff = true, createdAt = now()) else person
+        if (person.id.isBlank()) people.update { it + p }
+        val a = appointment.copy(
+            id = id(), patientId = p.accountId, personId = p.id, patientName = p.name, createdAt = now(),
+            status = if (appointment.isPlanned) AppointmentStatus.CONFIRMED else AppointmentStatus.REQUESTED,
+        )
+        appointments.update { it + a }
+        if (a.isPlanned) notify(a.patientId, Messages.scheduledTitle(a.type), Messages.scheduledBody(a.type, a.dateTime))
         return Result.success(Unit)
     }
 
