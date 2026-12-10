@@ -86,7 +86,8 @@ export function worklistCsv(type: ServiceType, list: Appointment[], personOf: (a
   const pet = SERVICE_TYPES[type].category === "PET";
   const head = [
     "Patient ID", "Patient", "Age", "Sex", "Mobile", "Ser/Vet name", "Serving / Veteran", "Rank", "Relation", "Unit",
-    "OPD / Ward", "Priority", "Scan date", "Indication", pet ? "Tracer" : "Study", "NMConnect ID",
+    "OPD / Ward", "Priority", "Scan date", "Indication", "Diagnosis", "Referring doctor", "Referrer rank", "Referrer speciality",
+    "Previous scan ID", pet ? "Tracer" : "Study", "NMConnect ID",
   ];
   const rows = list.map((a) => {
     const p = personOf(a);
@@ -96,7 +97,7 @@ export function worklistCsv(type: ServiceType, list: Appointment[], personOf: (a
       p?.age ? String(p.age) : "",
       p ? SEX[p.sex] : "",
       p?.mobile ?? "",
-      p?.servingName ?? "",
+      p?.servingName || (p?.relation === "SELF" ? p.name : ""),
       p ? SERVICE[p.category] : "",
       p?.servingRank ?? "",
       p ? relation(p) : "",
@@ -104,7 +105,12 @@ export function worklistCsv(type: ServiceType, list: Appointment[], personOf: (a
       a.source === "OPD" ? "OPD" : "Ward",
       a.source === "ICU" || a.priorityReason ? "Urgent" : "Normal",
       ddmmyyyy(a.dateTime),
-      a.priorityReason,
+      a.indication || a.priorityReason,
+      a.diagnosis,
+      a.referrerName,
+      a.referrerRank,
+      a.referrerSpeciality,
+      a.previousScanId,
       pet ? PET_TRACER[type] ?? "" : gammaStudy(type),
       a.id,
     ];

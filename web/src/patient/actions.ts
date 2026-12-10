@@ -1,6 +1,7 @@
 import {
   Advice, Appointment, Consult, ConsultMessage, Dates, DocKind, Doctor, Holiday, LocalFile, MAX_FILE_BYTES, MessageKind, OpenSlot,
   Person, PERSON_CATEGORY_LABEL, RELATION_LABEL, RequestKind, Rules, SEX_LABEL, MOBILITY_LABEL, ServiceType, Source, UserProfile, serviceLabel,
+  type ScanDetails,
 } from "../model";
 import type { PatientDriver } from "./driver";
 
@@ -36,7 +37,7 @@ export class PatientActions {
 
   private get uid() { return this.user.uid; }
 
-  private baseAppointment(person: Person): Omit<Appointment, "id"> {
+  private baseAppointment(person: Person): Omit<Appointment, "id" | keyof ScanDetails> {
     return {
       patientId: this.uid, patientName: person.name, type: "OPD_CONSULT", dateTime: 0, doctorName: "", status: "REQUESTED",
       notes: "", queueNumber: 0, createdAt: Date.now(), requisitionUrl: "", requisitionName: "", doctorId: "",

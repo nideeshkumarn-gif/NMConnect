@@ -2,7 +2,7 @@ import { useApp, useCollection, useMyConsults } from "../data";
 import { Icon } from "../theme";
 import { awaitingReply } from "./Teleconsult";
 import {
-  Appointment, Dates, SERVICE_TYPES, byPriority, isScan, isUnplanned, isUrgent, serviceLabel,
+  Appointment, Dates, SERVICE_TYPES, ServiceType, byPriority, dayKind, isScan, isUnplanned, isUrgent, scanDayFor, serviceLabel,
 } from "../model";
 import { Card, Empty, Muted, PriorityTag, Section, StatusChip } from "../ui";
 import { useFollowUpsDue } from "./FollowUps";
@@ -27,6 +27,8 @@ export function Home() {
   const { rows: docs } = useCollection("documents");
   const { rows: reports } = useCollection("reports");
   const { rows: slots } = useCollection("openSlots");
+  const { rows: scanDays } = useCollection("scanDays");
+  const { rows: holidays } = useCollection("holidays");
   const { due } = useFollowUpsDue();
   const { people } = usePeople();
 
@@ -49,7 +51,16 @@ export function Home() {
   const week = Array.from({ length: 7 }, (_, i) => Dates.addDays(today, i));
   const load = (day: number, cat: "PET" | "GAMMA") =>
     appts.filter((a) => a.dateTime > 0 && live(a) && Dates.sameDay(a.dateTime, day) && SERVICE_TYPES[a.type]?.category === cat).length;
-  const maxLoad = Math.max(1, ...week.flatMap((d) => [load(d, "PET"), load(d, "GAMMA")]));
+  /** Patients per day for the scans of a kind that run that day (0 = no limit set). */
+  const capacity = (day: number, cat: "PET" | "GAMMA") => {
+    if (holidays.some((h) => Dates.sameDay(h.date, day))) return 0;
+    return (Object.keys(SERVICE_TYPES) as ServiceType[])
+      .filter((t) => SERVICE_TYPES[t].category === cat)
+      .map((t) => scanDayFor(t, scanDays))
+      .filter((sd) => sd.capacity > 0 && ["regular", "extra"].includes(dayKind(sd, day)))
+      .reduce((sum, sd) => sum + sd.capacity, 0);
+  };
+  const maxLoad = Math.max(1, ...week.flatMap((d) => [load(d, "PET"), load(d, "GAMMA"), capacity(d, "PET"), capacity(d, "GAMMA")]));
   const personOf = (a: Appointment) => people.find((p) => p.id && p.id === a.personId);
   const hour = new Date().getHours();
   const { rows: consults } = useMyConsults();
@@ -145,18 +156,16 @@ export function Home() {
             <Card>
               <div className="load">
                 <div className="load-legend"><span><i className="lg lg-pet" />PET</span><span><i className="lg lg-gamma" />Gamma</span></div>
-                {week.map((d) => {
-                  const pet = load(d, "PET"), gamma = load(d, "GAMMA");
-                  return (
-                    <div key={d} className="load-row">
-                      <span className="load-day">{d === today ? "Today" : new Date(d).toLocaleDateString("en-GB", { weekday: "short", day: "numeric" })}</span>
-                      <div className="load-bars">
-                        <div className="bar bar-pet" style={{ width: `${(pet / maxLoad) * 100}%` }} title={`${pet} PET`}>{pet || ""}</div>
-                        <div className="bar bar-gamma" style={{ width: `${(gamma / maxLoad) * 100}%` }} title={`${gamma} gamma`}>{gamma || ""}</div>
-                      </div>
+                {week.map((d) => (
+                  <div key={d} className="load-row">
+                    <span className="load-day">{d === today ? "Today" : new Date(d).toLocaleDateString("en-GB", { weekday: "short", day: "numeric" })}</span>
+                    <div className="load-bars">
+                      <LoadBar kind="pet" n={load(d, "PET")} cap={capacity(d, "PET")} max={maxLoad} />
+                      <LoadBar kind="gamma" n={load(d, "GAMMA")} cap={capacity(d, "GAMMA")} max={maxLoad} />
                     </div>
-                  );
-                })}
+                  </div>
+                ))}
+                <Muted>Booked / patients per day. Set the daily limit for each scan in Scan planning.</Muted>
               </div>
             </Card>
           </Section>
@@ -182,5 +191,22 @@ export function Home() {
         </div>
       </div>
     </>
+  );
+}
+
+/** One bar: booked out of the day's capacity, with any overbooking in red. */
+function LoadBar({ kind, n, cap, max }: { kind: "pet" | "gamma"; n: number; cap: number; max: number }) {
+  const over = cap > 0 && n > cap ? n - cap : 0;
+  const label = cap > 0 ? `${n}/${cap}${over ? ` · ${over} over` : n === cap ? " · full" : ""}` : n ? `${n} booked` : "";
+  const name = kind === "pet" ? "PET" : "Gamma";
+  return (
+    <div className="lbar" title={`${name}: ${cap > 0 ? `${n} of ${cap} booked${over ? `, ${over} over capacity` : ""}` : `${n} booked, no daily limit set`}`}>
+      <div className="lbar-track" style={{ width: `${(Math.max(cap, n) / max) * 100}%` }}>
+        {cap > 0 && <div className="lbar-cap" style={{ width: `${(cap / Math.max(cap, n)) * 100}%` }} />}
+        <div className={`lbar-fill bar-${kind}`} style={{ width: `${((n - over) / Math.max(cap, n, 1)) * 100}%` }} />
+        {over > 0 && <div className="lbar-over" style={{ width: `${(over / n) * 100}%` }} />}
+      </div>
+      <span className={`lbar-label ${over ? "bad" : ""}`}>{label}</span>
+    </div>
   );
 }

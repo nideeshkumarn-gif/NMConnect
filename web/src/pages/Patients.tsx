@@ -9,13 +9,13 @@ import { Card, Chips, Empty, Modal, Muted, PriorityFields, StatusChip } from "..
 /** Patient profiles, plus older accounts that have no profile yet. */
 export function usePeople() {
   const { rows: people, loading } = useCollection("people");
-  const { rows: users } = useCollection("users");
+  const { rows: users, loading: usersLoading } = useCollection("users");
   const withProfile = new Set(people.map((p) => p.accountId));
   const legacy: Person[] = users.filter((u) => !withProfile.has(u.uid)).map((u) => ({
     id: "", accountId: u.uid, name: u.name, sex: "OTHER", age: 0, mobility: "WALKING", category: "CIVIL",
     servingName: "", servingRank: "", relation: "SELF", mobile: u.phone, hospitalId: u.hospitalId, createdAt: 0, serviceNumber: "", unit: "",
   }));
-  return { people: [...people, ...legacy], loading };
+  return { people: [...people, ...legacy], loading: loading || usersLoading };
 }
 
 export const personKey = (p: Person) => p.id || "acct:" + p.accountId;

@@ -110,7 +110,18 @@ export interface Appointment {
   priorityReason: string;
   /** When the patient confirmed from the 2-day reminder, 0 = not yet. */
   patientConfirmedAt: number;
+  /** Scan details staff fill in for the reporting worklist (round 5). */
+  diagnosis: string;
+  indication: string;
+  referrerName: string;
+  referrerRank: string;
+  referrerSpeciality: string;
+  previousScanId: string;
 }
+
+export const SCAN_DETAIL_FIELDS = ["diagnosis", "indication", "referrerRank", "referrerName", "referrerSpeciality", "previousScanId"] as const;
+export type ScanDetails = Pick<Appointment, (typeof SCAN_DETAIL_FIELDS)[number]>;
+export const NO_SCAN_DETAILS: ScanDetails = { diagnosis: "", indication: "", referrerName: "", referrerRank: "", referrerSpeciality: "", previousScanId: "" };
 
 export type Source = "OPD" | "WARD" | "ICU";
 export const SOURCE_LABEL: Record<Source, string> = { OPD: "OPD", WARD: "Ward", ICU: "ICU" };
@@ -155,6 +166,8 @@ export interface Person {
   createdAt: number;
   serviceNumber: string;
   unit: string;
+  /** Added by staff for a patient without the app (round 5); accountId is then "". */
+  addedByStaff?: boolean;
 }
 
 // ---------- Teleconsultation ----------

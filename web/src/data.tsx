@@ -19,6 +19,8 @@ export const mappers = {
     requisitionUrl: s(r.requisitionUrl), requisitionName: s(r.requisitionName), doctorId: s(r.doctorId),
     personId: s(r.personId), source: (["WARD", "ICU"].includes(s(r.source)) ? s(r.source) : "OPD") as Appointment["source"],
     priorityReason: s(r.priorityReason), patientConfirmedAt: n(r.patientConfirmedAt),
+    diagnosis: s(r.diagnosis), indication: s(r.indication), referrerName: s(r.referrerName), referrerRank: s(r.referrerRank),
+    referrerSpeciality: s(r.referrerSpeciality), previousScanId: s(r.previousScanId),
   }),
   changeRequests: (r: Row): ChangeRequest => ({
     id: r.id, appointmentId: s(r.appointmentId), patientId: s(r.patientId), patientName: s(r.patientName),

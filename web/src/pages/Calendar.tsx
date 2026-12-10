@@ -5,6 +5,7 @@ import {
 } from "../model";
 import { Card, Modal, Muted, OpenFileButton, PriorityTag, StatusChip } from "../ui";
 import { downloadText, worklistCsv, worklistFileName } from "../worklist";
+import { AddPatientDialog, DetailsDialog, MissingTag } from "./ScanDetails";
 import { isFor, servingLine, usePeople } from "./Patients";
 
 export const SCAN_TYPES = (Object.keys(SERVICE_TYPES) as ServiceType[]).filter(isScan);
@@ -25,6 +26,8 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
   const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).getTime(); });
   const [picked, setPicked] = useState<number | null>(null);
   const [moving, setMoving] = useState<Appointment | null>(null);
+  const [editing, setEditing] = useState<Appointment | null>(null);
+  const [adding, setAdding] = useState(false);
   const personOf = (a: Appointment) => people.find((p) => isFor(a, p));
 
   const sd = scanDayFor(type, scanDays);
@@ -68,7 +71,8 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
           const holiday = holidays.find((h) => Dates.sameDay(h.date, day));
           const n = booked.filter((a) => Dates.sameDay(a.dateTime, day)).length;
           const past = day < Dates.today();
-          const full = sd.capacity > 0 && n >= sd.capacity;
+          const full = sd.capacity > 0 && n === sd.capacity;
+          const over = sd.capacity > 0 && n > sd.capacity;
           return (
             <button
               key={day}
@@ -78,7 +82,7 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
             >
               <span className="cal-num">{new Date(day).getDate()}</span>
               {holiday ? <small>{holiday.name}</small> : kind === "extra" ? <small>Extra</small> : kind === "closed" ? <small>Closed</small> : null}
-              {n > 0 && <span className={`cal-count ${full ? "full" : ""}`}>{n}{sd.capacity ? `/${sd.capacity}` : ""}</span>}
+              {n > 0 && <span className={`cal-count ${full ? "full" : ""} ${over ? "over" : ""}`} title={sd.capacity ? `${n} of ${sd.capacity} booked` : `${n} booked`}>{n}{sd.capacity ? `/${sd.capacity}` : ""}</span>}
             </button>
           );
         })}
@@ -92,6 +96,7 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
               <Muted>
                 {pickedHoliday ? `Holiday: ${pickedHoliday.name}` : pickedKind === "regular" ? `Usual ${serviceLabel(type)} day` : pickedKind === "extra" ? "Extra day opened" : pickedKind === "closed" ? "Closed for this scan" : `Not a usual ${serviceLabel(type)} day`}
                 {" · "}{pickedList.length} booked{sd.capacity ? ` of ${sd.capacity}` : ""}
+                {sd.capacity > 0 && pickedList.length > sd.capacity && <b className="bad-text"> · {pickedList.length - sd.capacity} over capacity</b>}
               </Muted>
             </div>
             {picked >= Dates.today() && !pickedHoliday && (
@@ -100,6 +105,7 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
                 {pickedKind === "extra" && <button className="btn-outline" disabled={busy} onClick={() => save({ extraDates: sd.extraDates.filter((d) => !Dates.sameDay(d, picked)) }, "Extra day removed.")}>Remove extra day</button>}
                 {pickedKind === "regular" && <button className="btn-outline" disabled={busy} onClick={() => save({ closedDates: [...sd.closedDates, picked] }, "Day closed for this scan.")}>Close this day</button>}
                 {pickedKind === "closed" && <button className="btn-outline" disabled={busy} onClick={() => save({ closedDates: sd.closedDates.filter((d) => !Dates.sameDay(d, picked)) }, "Day reopened.")}>Reopen</button>}
+                <button className="btn-outline" onClick={() => setAdding(true)}>Add patient</button>
                 {pickedList.length > 0 && (
                   <button className="btn-outline" onClick={() => downloadText(worklistFileName(type, picked), worklistCsv(type, pickedList, personOf))}>Export worklist</button>
                 )}
@@ -116,13 +122,16 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
                   <tr key={a.id}>
                     <td className="nowrap">{Dates.time(a.dateTime)}</td>
                     <td>
-                      <b>{a.patientName}</b><PriorityTag a={a} />
+                      <b>{a.patientName}</b><PriorityTag a={a} /> <MissingTag a={a} p={personOf(a)} />
                       {servingLine(personOf(a)) && <Muted>{servingLine(personOf(a))}</Muted>}
                     </td>
                     <td>{a.doctorName}</td>
                     <td><StatusChip status={a.status} /></td>
                     <td className="nowrap">{a.requisitionUrl ? <OpenFileButton fileRef={a.requisitionUrl} label="Requisition" /> : <span className="muted">No form</span>}</td>
-                    <td className="nowrap">{a.dateTime >= Date.now() && a.status === "CONFIRMED" && <button className="btn-outline" onClick={() => setMoving(a)}>Move</button>}</td>
+                    <td className="nowrap actions">
+                      <button className="btn-outline" onClick={() => setEditing(a)}>Details</button>
+                      {a.dateTime >= Date.now() && a.status === "CONFIRMED" && <button className="btn-outline" onClick={() => setMoving(a)}>Move</button>}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -132,6 +141,8 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
       )}
 
       {moving && <MoveDialog a={moving} onClose={() => setMoving(null)} />}
+      {editing && <DetailsDialog a={editing} onClose={() => setEditing(null)} />}
+      {adding && picked && <AddPatientDialog type={type} day={picked} onClose={() => setAdding(false)} />}
       <WeeklySettings key={type} type={type} />
     </Card>
   );

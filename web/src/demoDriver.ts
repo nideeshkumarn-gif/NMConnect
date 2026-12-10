@@ -83,7 +83,10 @@ export class DemoDriver implements Driver {
         { id: "pp2", accountId: "p2", name: p2, sex: "MALE", age: 67, mobility: "WHEELCHAIR", category: "VETERAN", servingName: p2, servingRank: "Sub Maj (Retd)", relation: "SELF", mobile: "+91 90000 00002", hospitalId: "NM-2026-0188", createdAt: now },
         { id: "pp3", accountId: "p3", name: "Lakshmi Nair", sex: "FEMALE", age: 71, mobility: "BEDRIDDEN", category: "CIVIL", servingName: "", servingRank: "", relation: "SELF", mobile: "+91 90000 00003", hospitalId: "NM-2026-0203", createdAt: now },
       ],
-      scanDays: [],
+      scanDays: [
+        { id: "PET_CT_FDG", type: "PET_CT_FDG", weekdays: [1, 3, 5], extraDates: [], closedDates: [], capacity: 6 },
+        { id: "BONE_SCAN", type: "BONE_SCAN", weekdays: [1, 2, 3, 4, 5, 6], extraDates: [], closedDates: [], capacity: 4 },
+      ],
       consults: [
         { id: "c1", patientId: "p2", personId: "pp2", patientName: p2, patientSummary: "Male, 67 y · Veteran · Self · No. JC-45821 · 7 Madras", doctorId: "doc1", doctorUid: "s1", doctorName: "Dr. K. Rao", preferredDate: today, question: "PSA has gone up after cycle 2 of Lu-177. Should I continue with cycle 3? Reports attached.", status: "OPEN", createdAt: now - 7_200_000, closedAt: 0, closedBy: "", movedToDoctorName: "", lastMessageAt: now - 1_800_000, lastMessageBy: "p2", lastMessagePreview: "Voice note" },
         { id: "c2", patientId: "p1", personId: "pp1", patientName: p1, patientSummary: "Female, 52 y · Service · Spouse of Lt Col Suresh Sharma · No. IC-55210 · 12 Sikh LI", doctorId: "doc1", doctorUid: "s1", doctorName: "Dr. K. Rao", preferredDate: Dates.addDays(today, -2), question: "Mild bone pain after the bone scan, is it related?", status: "CLOSED", createdAt: now - 3 * 86_400_000, closedAt: now - 2 * 86_400_000, closedBy: "s1", movedToDoctorName: "", lastMessageAt: now - 2 * 86_400_000, lastMessageBy: "s1", lastMessagePreview: "Advice" },

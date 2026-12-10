@@ -1,6 +1,6 @@
 import {
   Appointment, AppointmentStatus, ChangeRequest, Dates, Doctor, LocalFile, MAX_FILE_BYTES, Messages,
-  PatientDocument, Rules, ServiceType, Holiday, UserProfile, serviceLabel, OpenSlot, isScan, Person, Report, ScanDay, FollowUp, Source, Consult, ConsultMessage, Cycle, TherapyPlan, FollowUpRequest,
+  PatientDocument, Rules, ServiceType, Holiday, UserProfile, serviceLabel, OpenSlot, isScan, Person, Report, ScanDay, FollowUp, Source, Consult, ConsultMessage, Cycle, TherapyPlan, FollowUpRequest, NO_SCAN_DETAILS, ScanDetails,
 } from "./model";
 
 export type Collection =
@@ -47,8 +47,9 @@ const strip = <T extends { id: string }>(x: T) => {
 export class Staff {
   constructor(readonly d: Driver) {}
 
-  private notify(userId: string, [title, body]: [string, string]) {
-    return this.d.add("notifications", { userId, title, body, createdAt: Date.now(), read: false });
+  private async notify(userId: string, [title, body]: [string, string]) {
+    if (!userId) return; // patient added by staff, without the app
+    await this.d.add("notifications", { userId, title, body, createdAt: Date.now(), read: false });
   }
 
   async setStatus(a: Appointment, status: AppointmentStatus, queueNumber = a.queueNumber) {
@@ -57,13 +58,13 @@ export class Staff {
     if (msg) await this.notify(a.patientId, msg);
   }
 
-  async schedule(person: Person, type: ServiceType, dateTime: number, doctorName: string, notes: string, holidays: Holiday[], source: Source, priorityReason: string) {
+  async schedule(person: Person, type: ServiceType, dateTime: number, doctorName: string, notes: string, holidays: Holiday[], source: Source, priorityReason: string, details: Partial<ScanDetails> = {}) {
     const err = Rules.validateDate(dateTime, holidays);
     if (err) throw new Error(err);
     const appt: Omit<Appointment, "id"> = {
       patientId: person.accountId, patientName: person.name, type, dateTime, doctorName,
       status: "CONFIRMED", notes, queueNumber: 0, createdAt: Date.now(), requisitionUrl: "", requisitionName: "", doctorId: "",
-      personId: person.id, source, priorityReason, patientConfirmedAt: 0,
+      personId: person.id, source, priorityReason, patientConfirmedAt: 0, ...NO_SCAN_DETAILS, ...details,
     };
     await this.d.add("appointments", appt);
     await this.notify(person.accountId, [Messages.scheduledTitle(type), Messages.scheduledBody(type, dateTime)]);
@@ -125,6 +126,26 @@ export class Staff {
     await this.d.update("appointments", a.id, { dateTime, patientConfirmedAt: 0 });
     if (isScan(a.type) && a.dateTime > Date.now()) await this.openSlot(a);
     await this.notify(a.patientId, Messages.appointmentMoved(a, dateTime, reason));
+  }
+
+  /** Saves a patient profile. Returns its id (new profiles get one). */
+  async savePerson(p: Person): Promise<string> {
+    const { id, ...rest } = p;
+    if (id) { await this.d.update("people", id, rest); return id; } // update keeps fields this page doesn't know
+    return this.d.set("people", null, { ...rest, createdAt: Date.now() });
+  }
+
+  /** Staff fill in missing patient and scan details for the worklist. */
+  async saveDetails(a: Appointment, person: Person, details: ScanDetails, source: Source) {
+    const personId = await this.savePerson(person);
+    await this.d.update("appointments", a.id, { ...details, source, personId, patientName: person.name || a.patientName });
+  }
+
+  /** Adds a patient by hand for a scan on a given day (no app account needed). */
+  async addPatientForScan(person: Person, type: ServiceType, dateTime: number, source: Source, priorityReason: string, details: ScanDetails, holidays: Holiday[]) {
+    if (!person.name.trim()) throw new Error("Please enter the patient's name.");
+    const personId = person.id || await this.savePerson({ ...person, addedByStaff: !person.accountId });
+    await this.schedule({ ...person, id: personId }, type, dateTime, "", "", holidays, source, priorityReason, details);
   }
 
   /** Confirms a patient's claim on a freed slot: their waiting request gets that time. */
@@ -253,7 +274,7 @@ export class Staff {
         const appt: Omit<Appointment, "id"> = {
           patientId: next.patientId, patientName: next.patientName, type: next.type, dateTime: cur.date, doctorName: "",
           status: "CONFIRMED", notes: `Cycle ${cur.number} of ${next.totalCycles}`, queueNumber: 0, createdAt: Date.now(),
-          requisitionUrl: "", requisitionName: "", doctorId: "", personId: next.personId, source: "OPD", priorityReason: "", patientConfirmedAt: 0,
+          requisitionUrl: "", requisitionName: "", doctorId: "", personId: next.personId, source: "OPD", priorityReason: "", patientConfirmedAt: 0, ...NO_SCAN_DETAILS,
         };
         cur.appointmentId = await this.d.add("appointments", appt);
         await this.notify(next.patientId, Messages.therapyPlanned(next, cur));
