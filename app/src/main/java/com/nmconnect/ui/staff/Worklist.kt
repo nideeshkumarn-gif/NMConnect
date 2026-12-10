@@ -98,12 +98,12 @@ object Worklist {
             "Patient ID", "Patient", "Age", "Sex", "Mobile", "Ser/Vet name", "Serving / Veteran", "Rank", "Relation",
             "Unit", "OPD / Ward", "Priority", "Referring doctor", "Referrer rank", "Referrer speciality", "Diagnosis",
             "Scan date", "Previous scan ID", "Indication",
-            if (category == ServiceCategory.PET) "Tracer" else "Study", "NMConnect ID",
-        )
+            if (category == ServiceCategory.PET) "Tracer" else "Study",
+        ) + (if (category == ServiceCategory.PET) listOf("Category") else emptyList()) + listOf("NMConnect ID")
         val lines = rows.sortedBy { it.first.dateTime }.map { (a, p) ->
             val urgent = a.priorityReason.isNotBlank() || a.source == PatientSource.ICU
             listOf(
-                p?.serviceNumber?.takeIf { it.isNotBlank() } ?: p?.hospitalId.orEmpty(),
+                p?.patientCode.orEmpty(),
                 a.patientName.ifBlank { p?.name.orEmpty() },
                 p?.age?.takeIf { it > 0 }?.toString().orEmpty(),
                 p?.sex?.label.orEmpty(),
@@ -120,8 +120,8 @@ object Worklist {
                 a.previousScanId,
                 a.indication.ifBlank { a.priorityReason },
                 if (category == ServiceCategory.PET) tracer(a.type) else gammaStudy[a.type] ?: a.type.label,
-                a.id,
-            ).joinToString(",") { cell(it) }
+            ).plus(if (category == ServiceCategory.PET) listOf(com.nmconnect.data.PetCategory.labelOf(a.petCategory)) else emptyList())
+                .plus(a.id).joinToString(",") { cell(it) }
         }
         return "﻿" + (listOf(header.joinToString(",")) + lines).joinToString("\r\n") + "\r\n"
     }

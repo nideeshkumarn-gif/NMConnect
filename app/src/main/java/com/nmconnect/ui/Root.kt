@@ -290,17 +290,18 @@ private fun PatientPhoneSignIn(vm: AppViewModel, step: AppViewModel.PhoneStep, b
 @Composable
 private fun PatientEmailSignIn(vm: AppViewModel, busy: Boolean) {
     val registering by vm.registering.collectAsStateWithLifecycle()
-    val person = com.nmconnect.ui.common.rememberPersonForm(com.nmconnect.data.Person(), "register")
+    var name by rememberSaveable { mutableStateOf("") }
+    var mobile by rememberSaveable { mutableStateOf("") }
     var email by rememberSaveable { mutableStateOf(if (vm.repo.isDemo) "patient@demo" else "") }
     var password by rememberSaveable { mutableStateOf("") }
     var consent by rememberSaveable { mutableStateOf(false) }
     var showReset by rememberSaveable { mutableStateOf(false) }
 
     if (registering) {
-        Text("Patient details", style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth())
-        com.nmconnect.ui.common.PersonFields(person)
-        Muted("Family members can be added after signing in.")
-        Text("Your login", style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(name, { name = it }, label = { Text("Your name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(mobile, { mobile = it.filter { c -> c.isDigit() || c == '+' || c == ' ' }.take(16) }, label = { Text("Mobile number") },
+            modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
+        Muted("That's all for now. You can add the patient's details, and family members, after signing in.")
     }
     OutlinedTextField(email, { email = it }, label = { Text("Email") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
@@ -313,8 +314,8 @@ private fun PatientEmailSignIn(vm: AppViewModel, busy: Boolean) {
                 style = MaterialTheme.typography.bodySmall)
         }
         Button(
-            onClick = { vm.register(email, password, person.build()) },
-            enabled = !busy && consent && person.isValid && email.isNotBlank() && password.length >= 6,
+            onClick = { vm.register(email.trim(), password, com.nmconnect.data.Person(name = name.trim(), mobile = mobile.trim())) },
+            enabled = !busy && consent && name.isNotBlank() && mobile.count { it.isDigit() } >= 10 && email.isNotBlank() && password.length >= 6,
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Create my account") }
         TextButton(onClick = { vm.setRegistering(false) }) { Text("I already have an account") }

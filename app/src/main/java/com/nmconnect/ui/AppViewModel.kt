@@ -165,10 +165,10 @@ class AppViewModel : ViewModel() {
 
     fun requestScan(
         context: Context, person: Person, type: ServiceType, requisition: Uri, notes: String,
-        source: PatientSource, priorityReason: String, onDone: () -> Unit,
+        source: PatientSource, priorityReason: String, details: Appointment, onDone: () -> Unit,
     ) = act("Thank you, we have your request. We'll plan a date and let you know.", onDone) {
         withContext(Dispatchers.IO) { Files.read(context.applicationContext, requisition) }
-            .fold({ repo.requestScan(me(), person, type, it, notes, source, priorityReason) }, { Result.failure<Unit>(it) })
+            .fold({ repo.requestScan(me(), person, type, it, notes, source, priorityReason, details) }, { Result.failure<Unit>(it) })
     }
 
     fun savePerson(person: Person, onDone: () -> Unit) =

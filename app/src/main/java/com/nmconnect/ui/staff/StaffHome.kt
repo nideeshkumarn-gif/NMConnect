@@ -131,7 +131,10 @@ fun PlanPatientRow(vm: AppViewModel, a: Appointment, p: Person?, leading: String
         }
         p?.takeIf { it.id.isNotEmpty() }?.let { Muted("${it.sex.label}, ${it.age} y" + if (it.mobile.isNotBlank()) " · ${it.mobile}" else "") }
         servingLine(p)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-        listOf(a.diagnosis, a.indication).filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.let { Muted(it.joinToString(" · ")) }
+        if (a.source == PatientSource.OPD && p != null && (p.residence.isNotBlank() || p.travelTime.isNotBlank()))
+            Muted(listOfNotNull(p.residence.takeIf { it.isNotBlank() }?.let { "Staying at $it" },
+                p.travelTime.takeIf { it.isNotBlank() }?.let { "about $it to reach" }).joinToString(" · "))
+        listOf(com.nmconnect.data.PetCategory.labelOf(a.petCategory), a.diagnosis, a.indication).filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.let { Muted(it.joinToString(" · ")) }
         PriorityTag(a, p)
         if (onDetails != null) {
             val missing = missingDetails(a, p)

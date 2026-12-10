@@ -111,6 +111,8 @@ data class Appointment(
     val referrerRank: String = "",
     val referrerSpeciality: String = "",
     val previousScanId: String = "",
+    /** PET only: "" or a [PetCategory] name. */
+    val petCategory: String = "",
 ) {
     /** True for a patient added by staff who has no app account (no notifications). */
     val hasAccount: Boolean get() = patientId.isNotBlank()
@@ -205,7 +207,14 @@ data class Person(
     val unit: String = "",
     /** Added by staff for a patient without the app (accountId ""). */
     val addedByStaff: Boolean = false,
+    /** Where the patient is staying now, and roughly how long it takes to reach the hospital (free text). */
+    val residence: String = "",
+    val travelTime: String = "",
 ) {
+    /** Always-present ID for the worklist: service no, else hospital ID, else "NMC-" + 6 characters of the profile id. */
+    val patientCode: String
+        get() = serviceNumber.ifBlank { hospitalId }.ifBlank { if (id.isNotBlank()) "NMC-" + id.take(6).uppercase() else "" }
+
     val summary: String
         get() = listOfNotNull(
             "${sex.label}, $age y",
@@ -240,6 +249,14 @@ data class ScanDays(
 }
 
 enum class FollowUpStatus { OPEN, CLOSED }
+
+/** How the PET scan fits in the patient's course (shared with the web and the PET reporter's "Category" column). */
+enum class PetCategory(val label: String) {
+    FRESH("Fresh case"), INTERIM("Interim response"), FOLLOW_UP("Follow-up"), RECURRENCE("Recurrence");
+    companion object {
+        fun labelOf(key: String) = entries.firstOrNull { it.name == key }?.label.orEmpty()
+    }
+}
 
 enum class FollowUpRequestStatus { OPEN, ANSWERED, CLOSED }
 

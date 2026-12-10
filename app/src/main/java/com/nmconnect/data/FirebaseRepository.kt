@@ -191,14 +191,17 @@ class FirebaseRepository : Repository {
 
     override suspend fun requestScan(
         user: UserProfile, person: Person, type: ServiceType, requisition: LocalFile, notes: String,
-        source: PatientSource, priorityReason: String,
+        source: PatientSource, priorityReason: String, details: Appointment,
     ): Result<Unit> = runCatching {
         val url = saveFile(user.uid, requisition)
         val ref = col("appointments").document()
         ref.set(
             Appointment(ref.id, user.uid, person.name, type, 0L, "", AppointmentStatus.REQUESTED, notes, 0, now(),
                 requisitionUrl = url, requisitionName = requisition.name,
-                personId = person.id, source = source, priorityReason = priorityReason.trim()).toMap()
+                personId = person.id, source = source, priorityReason = priorityReason.trim(),
+                diagnosis = details.diagnosis, indication = details.indication, referrerName = details.referrerName,
+                referrerRank = details.referrerRank, referrerSpeciality = details.referrerSpeciality,
+                previousScanId = details.previousScanId, petCategory = details.petCategory).toMap()
         ).await()
     }
 
@@ -415,6 +418,7 @@ class FirebaseRepository : Repository {
                 "referrerName" to appointment.referrerName, "referrerRank" to appointment.referrerRank,
                 "referrerSpeciality" to appointment.referrerSpeciality, "previousScanId" to appointment.previousScanId,
                 "source" to appointment.source.name, "priorityReason" to appointment.priorityReason,
+                "petCategory" to appointment.petCategory,
             )
         ).await()
     }
@@ -598,7 +602,7 @@ private fun Appointment.toMap() = mapOf(
     "requisitionUrl" to requisitionUrl, "requisitionName" to requisitionName, "doctorId" to doctorId,
     "personId" to personId, "source" to source.name, "priorityReason" to priorityReason, "patientConfirmedAt" to patientConfirmedAt,
     "diagnosis" to diagnosis, "indication" to indication, "referrerName" to referrerName, "referrerRank" to referrerRank,
-    "referrerSpeciality" to referrerSpeciality, "previousScanId" to previousScanId,
+    "referrerSpeciality" to referrerSpeciality, "previousScanId" to previousScanId, "petCategory" to petCategory,
 )
 private fun DocumentSnapshot.toAppointment() = Appointment(
     id, str("patientId"), str("patientName"), enumOr(getString("type"), ServiceType.OPD_CONSULT), long("dateTime"),
@@ -606,6 +610,7 @@ private fun DocumentSnapshot.toAppointment() = Appointment(
     str("requisitionUrl"), str("requisitionName"), str("doctorId"),
     str("personId"), enumOr(getString("source"), PatientSource.OPD), str("priorityReason"), long("patientConfirmedAt"),
     str("diagnosis"), str("indication"), str("referrerName"), str("referrerRank"), str("referrerSpeciality"), str("previousScanId"),
+    str("petCategory"),
 )
 
 private fun OpenSlot.toMap() = mapOf(
@@ -643,12 +648,13 @@ private fun Person.toMap() = mapOf(
     "accountId" to accountId, "name" to name, "sex" to sex.name, "age" to age, "mobility" to mobility.name,
     "category" to category.name, "servingName" to servingName, "servingRank" to servingRank, "relation" to relation.name,
     "mobile" to mobile, "hospitalId" to hospitalId, "createdAt" to createdAt, "serviceNumber" to serviceNumber, "unit" to unit,
-    "addedByStaff" to addedByStaff,
+    "addedByStaff" to addedByStaff, "residence" to residence, "travelTime" to travelTime,
 )
 private fun DocumentSnapshot.toPerson() = Person(
     id, str("accountId"), str("name"), enumOr(getString("sex"), Sex.MALE), long("age").toInt(), enumOr(getString("mobility"), Mobility.WALKING),
     enumOr(getString("category"), PersonCategory.SERVICE), str("servingName"), str("servingRank"), enumOr(getString("relation"), Relation.SELF),
     str("mobile"), str("hospitalId"), long("createdAt"), str("serviceNumber"), str("unit"), getBoolean("addedByStaff") ?: false,
+    str("residence"), str("travelTime"),
 )
 
 private fun ScanDays.toMap() = mapOf(

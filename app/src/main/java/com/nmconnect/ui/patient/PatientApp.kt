@@ -525,7 +525,12 @@ private fun ScanRequest(vm: AppViewModel, nav: NavHostController, type: ServiceT
     var notes by rememberSaveable { mutableStateOf("") }
     var source by rememberSaveable { mutableStateOf(com.nmconnect.data.PatientSource.OPD) }
     var priority by rememberSaveable { mutableStateOf("") }
+    val details = remember(type?.category) { com.nmconnect.ui.common.ScanForm(com.nmconnect.data.Appointment()) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (person.age <= 0) InfoCard(onClick = { nav.navigate("person/${person.id.ifEmpty { "self" }}") }) {
+            Text("Please add ${person.name.substringBefore(" ")}'s details first", fontWeight = FontWeight.SemiBold)
+            Muted("Age, sex and service details help us plan the scan. Tap here.")
+        }
         Muted("A clear photo or PDF of your doctor's form is enough. We'll plan the date and let you know here.")
         com.nmconnect.ui.common.AttachButtons(enabled = !busy, onFile = { form = it })
         form?.let { Muted("Attached: ${displayName(context, it)} ✓") }
@@ -536,13 +541,17 @@ private fun ScanRequest(vm: AppViewModel, nav: NavHostController, type: ServiceT
         ) { source = it }
         OutlinedTextField(priority, { priority = it }, label = { Text("Any reason it is urgent? (optional)") },
             modifier = Modifier.fillMaxWidth(), minLines = 1)
+        type?.let { t ->
+            Text("About the scan (if you know; you can copy from the doctor's form)", style = MaterialTheme.typography.titleSmall)
+            com.nmconnect.ui.common.ScanFields(details, t, askWhere = false)
+        }
         OutlinedTextField(notes, { notes = it }, label = { Text("Anything else we should know? (optional)") },
             modifier = Modifier.fillMaxWidth(), minLines = 2)
         Button(
             enabled = !busy && type != null && form != null,
             onClick = {
                 val t = type; val f = form
-                if (t != null && f != null) vm.requestScan(context, person, t, f, notes.trim(), source, priority.trim()) { nav.popBackStack() }
+                if (t != null && f != null) vm.requestScan(context, person, t, f, notes.trim(), source, priority.trim(), details.apply(com.nmconnect.data.Appointment())) { nav.popBackStack() }
             },
             modifier = Modifier.fillMaxWidth(),
         ) { Text(com.nmconnect.ui.common.tr("Send my request")) }
@@ -886,10 +895,11 @@ private fun ConfirmCards(vm: AppViewModel, nav: NavHostController) {
 @Composable
 private fun CompleteDetailsCard(vm: AppViewModel, nav: NavHostController) {
     val people by vm.people.collectAsStateWithLifecycle()
-    if (people.size == 1 && people[0].id.isEmpty()) {
-        InfoCard(onClick = { nav.navigate("person/self") }) {
-            Text("Please complete your details", fontWeight = FontWeight.SemiBold)
-            Muted("Age, condition and service details, so we can care for you better.")
+    val incomplete = people.firstOrNull { it.id.isEmpty() || it.age <= 0 }
+    if (incomplete != null) {
+        InfoCard(onClick = { nav.navigate("person/${incomplete.id.ifEmpty { "self" }}") }) {
+            Text("Please complete ${if (people.size > 1) incomplete.name.substringBefore(" ") + "'s" else "your"} details", fontWeight = FontWeight.SemiBold)
+            Muted("Age, service details and where you're staying, so we can plan your visit well.")
         }
     }
 }

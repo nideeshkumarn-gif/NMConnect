@@ -203,12 +203,15 @@ class DemoRepository : Repository {
 
     override suspend fun requestScan(
         user: UserProfile, person: Person, type: ServiceType, requisition: LocalFile, notes: String,
-        source: PatientSource, priorityReason: String,
+        source: PatientSource, priorityReason: String, details: Appointment,
     ): Result<Unit> {
         appointments.update {
             it + Appointment(id(), user.uid, person.name, type, 0L, "", AppointmentStatus.REQUESTED, notes, 0, now(),
                 requisitionUrl = keep(requisition), requisitionName = requisition.name,
-                personId = person.id, source = source, priorityReason = priorityReason.trim())
+                personId = person.id, source = source, priorityReason = priorityReason.trim(),
+                diagnosis = details.diagnosis, indication = details.indication, referrerName = details.referrerName,
+                referrerRank = details.referrerRank, referrerSpeciality = details.referrerSpeciality,
+                previousScanId = details.previousScanId, petCategory = details.petCategory)
         }
         return Result.success(Unit)
     }
@@ -386,6 +389,7 @@ class DemoRepository : Repository {
                     diagnosis = appointment.diagnosis, indication = appointment.indication, referrerName = appointment.referrerName,
                     referrerRank = appointment.referrerRank, referrerSpeciality = appointment.referrerSpeciality,
                     previousScanId = appointment.previousScanId, source = appointment.source, priorityReason = appointment.priorityReason,
+                    petCategory = appointment.petCategory,
                 )
             }
         }

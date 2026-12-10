@@ -49,6 +49,8 @@ interface Repository {
     suspend fun requestScan(
         user: UserProfile, person: Person, type: ServiceType, requisition: LocalFile, notes: String,
         source: PatientSource, priorityReason: String,
+        /** Scan details the patient filled in (diagnosis, referrer, indication, previous scan ID, PET category). */
+        details: Appointment = Appointment(),
     ): Result<Unit>
     /** Patient profiles under this login (staff: everyone). */
     fun people(user: UserProfile): Flow<List<Person>>
