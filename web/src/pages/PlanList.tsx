@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useCollection } from "../data";
 import {
-  Appointment, PET_CATEGORY_LABEL, Person, SERVICE_TYPES, SEX_LABEL, byPriority, isScan, isUnplanned, serviceLabel,
+  Appointment, PET_CATEGORY_LABEL, RELATION_LABEL, Person, SERVICE_TYPES, SEX_LABEL, byPriority, isScan, isUnplanned, serviceLabel,
 } from "../model";
 import { Card, Empty, Muted, OpenFileButton, PriorityTag } from "../ui";
 import { dragAppt } from "./Calendar";
@@ -56,7 +56,8 @@ export function ToPlanList({ onDragType }: { onDragType: (a: Appointment) => voi
                     <td className="drag-handle" aria-hidden>⠿</td>
                     <td>
                       <button className="link-btn" onClick={() => setEditing(a)}><b>{a.patientName}</b></button>
-                      <Muted>{[rankName, p ? SERVICE_SHORT[p.category] : ""].filter(Boolean).join(" · ")}</Muted>
+                      <Muted>{[p && p.relation !== "SELF" ? `${RELATION_LABEL[p.relation]} of` : "", rankName].filter(Boolean).join(" ")}</Muted>
+                      <Muted>{[p ? SERVICE_SHORT[p.category] : "", p?.relation === "SELF" ? "Self" : ""].filter(Boolean).join(" · ")}</Muted>
                     </td>
                     <td className="nowrap">{ageSex(p) || <Muted>—</Muted>}</td>
                     <td>{a.diagnosis || <Muted>—</Muted>}</td>

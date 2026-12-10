@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useApp, useCollection } from "../data";
-import { Appointment, Dates, PERSON_CATEGORY_LABEL, PET_CATEGORY_LABEL, SERVICE_TYPES, SOURCE_LABEL, isScan, serviceLabel } from "../model";
+import { Appointment, Dates, PERSON_CATEGORY_LABEL, PET_CATEGORY_LABEL, RELATION_LABEL, SERVICE_TYPES, SOURCE_LABEL, isScan, serviceLabel } from "../model";
 import { Modal } from "../ui";
 import { ageSex } from "./PlanList";
 import { isFor, usePeople } from "./Patients";
@@ -67,7 +67,7 @@ function Sheet({ from, to, kind, onDone }: { from: number; to: number; kind: Kin
           <h3>{Dates.date(day)} <span>({rows.length})</span></h3>
           <table>
             <thead>
-              <tr><th>#</th><th>Time</th><th>Patient</th><th>Age / Sex</th><th>Rank / Ser-Vet</th><th>Scan</th><th>Diagnosis</th><th>Referred by</th><th>From</th></tr>
+              <tr><th>#</th><th>Time</th><th>Patient</th><th>Age / Sex</th><th>Rank / Ser-Vet · relation</th><th>Scan</th><th>Diagnosis</th><th>Referred by</th><th>From</th></tr>
             </thead>
             <tbody>
               {rows.map((a, i) => {
@@ -79,7 +79,7 @@ function Sheet({ from, to, kind, onDone }: { from: number; to: number; kind: Kin
                     <td>{Dates.time(a.dateTime)}</td>
                     <td><b>{a.patientName}</b>{p?.mobile ? <div>{p.mobile}</div> : null}</td>
                     <td>{ageSex(p)}</td>
-                    <td>{[p?.servingRank, p?.servingName].filter(Boolean).join(" ")}{p ? <div>{PERSON_CATEGORY_LABEL[p.category]}</div> : null}</td>
+                    <td>{[p?.servingRank, p?.servingName].filter(Boolean).join(" ")}{p ? <div>{PERSON_CATEGORY_LABEL[p.category]} · {RELATION_LABEL[p.relation]}</div> : null}</td>
                     <td>{serviceLabel(a.type)}{pet && a.petCategory ? <div>{PET_CATEGORY_LABEL[a.petCategory]}</div> : null}</td>
                     <td>{a.diagnosis}</td>
                     <td>{[a.referrerRank, a.referrerName].filter(Boolean).join(" ")}{a.referrerSpeciality ? <div>{a.referrerSpeciality}</div> : null}</td>
