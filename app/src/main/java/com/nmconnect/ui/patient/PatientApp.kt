@@ -205,6 +205,7 @@ private fun HomeScreen(vm: AppViewModel, nav: NavHostController, padding: Paddin
             }
         }
 
+        item { com.nmconnect.ui.common.UpdateBanner() }
         item { ConfirmCards(vm, nav) }
         item { FollowUpCards(vm, nav) }
         item { ConsultReplies(vm, nav) }
