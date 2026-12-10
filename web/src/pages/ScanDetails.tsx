@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useApp, useCollection } from "../data";
 import {
   Appointment, Dates, MOBILITY_LABEL, Mobility, NO_SCAN_DETAILS, PERSON_CATEGORY_LABEL, Person, PersonCategory, RELATION_LABEL, Relation,
-  SERVICE_TYPES, SEX_LABEL, ScanDetails, ServiceType, Sex, Source, serviceLabel,
+  PET_CATEGORY_LABEL, PetCategory, SERVICE_TYPES, SEX_LABEL, ScanDetails, ServiceType, Sex, Source, serviceLabel,
 } from "../model";
 import { GAMMA_INDICATIONS, PET_INDICATIONS, RANKS, REFERRER_RANKS, SPECIALITIES } from "../reporterLists";
 import { Modal, Muted, PriorityFields } from "../ui";
@@ -14,10 +14,10 @@ export function missingDetails(a: Appointment, p: Person | undefined): string[] 
   if (!p || !p.age) miss.push("age");
   if (!p || p.sex === "OTHER") miss.push("sex");
   if (!p?.mobile) miss.push("mobile");
-  if (!p?.serviceNumber && !p?.hospitalId) miss.push("service no");
   if (!a.diagnosis) miss.push("diagnosis");
   if (!a.indication && !a.priorityReason) miss.push("indication");
   if (!a.referrerName) miss.push("referring doctor");
+  if (SERVICE_TYPES[a.type]?.category === "PET" && !a.petCategory) miss.push("category");
   return miss;
 }
 
@@ -49,7 +49,6 @@ function Fields({ type, p, setP, d, setD }: {
 
       <h3 className="form-h">Patient</h3>
       <div className="grid3">
-        <label className="field"><span>Service no</span><input className={need(p.serviceNumber || p.hospitalId)} value={p.serviceNumber} onChange={txt("serviceNumber")} /></label>
         <label className="field"><span>Patient name</span><input className={need(p.name)} value={p.name} onChange={txt("name")} /></label>
         <label className="field"><span>Age (years)</span>
           <input className={need(p.age)} type="number" min={0} max={120} value={p.age || ""} onChange={(e) => setP({ ...p, age: Number(e.target.value) || 0 })} />
@@ -74,6 +73,8 @@ function Fields({ type, p, setP, d, setD }: {
         <label className="field"><span>Ser/Vet name</span><input value={p.servingName} onChange={txt("servingName")} placeholder={p.relation === "SELF" ? p.name : ""} /></label>
         <label className="field"><span>Unit</span><input value={p.unit} onChange={txt("unit")} /></label>
         <label className="field"><span>Hospital ID</span><input value={p.hospitalId} onChange={txt("hospitalId")} /></label>
+        <label className="field"><span>Current residence</span><input value={p.residence ?? ""} onChange={txt("residence")} placeholder="e.g. Barrackpore" /></label>
+        <label className="field"><span>Time to reach hospital</span><input value={p.travelTime ?? ""} onChange={txt("travelTime")} placeholder="e.g. 2 hours" /></label>
         <label className="field"><span>Mobility</span>
           <select value={p.mobility} onChange={(e) => setP({ ...p, mobility: e.target.value as Mobility })}>
             {(Object.keys(MOBILITY_LABEL) as Mobility[]).map((m) => <option key={m} value={m}>{MOBILITY_LABEL[m]}</option>)}
@@ -89,6 +90,14 @@ function Fields({ type, p, setP, d, setD }: {
         <label className="field"><span>Diagnosis</span><input className={need(d.diagnosis)} value={d.diagnosis} onChange={det("diagnosis")} /></label>
         <label className="field"><span>Indication</span><input list="dl-ind" className={need(d.indication)} value={d.indication} onChange={det("indication")} /></label>
         <label className="field"><span>Previous scan ID</span><input value={d.previousScanId} onChange={det("previousScanId")} /></label>
+        {pet && (
+          <label className="field"><span>Category</span>
+            <select className={need(d.petCategory)} value={d.petCategory} onChange={(e) => setD({ ...d, petCategory: e.target.value as PetCategory })}>
+              <option value="">Not set</option>
+              {(Object.keys(PET_CATEGORY_LABEL) as Exclude<PetCategory, "">[]).map((c) => <option key={c} value={c}>{PET_CATEGORY_LABEL[c]}</option>)}
+            </select>
+          </label>
+        )}
       </div>
     </>
   );
@@ -96,7 +105,7 @@ function Fields({ type, p, setP, d, setD }: {
 
 const pickDetails = (a: Appointment): ScanDetails => ({
   diagnosis: a.diagnosis, indication: a.indication, referrerName: a.referrerName, referrerRank: a.referrerRank,
-  referrerSpeciality: a.referrerSpeciality, previousScanId: a.previousScanId,
+  referrerSpeciality: a.referrerSpeciality, previousScanId: a.previousScanId, petCategory: a.petCategory,
 });
 
 /** Fill in what the reporting worklist needs for one planned patient. */

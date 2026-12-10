@@ -1,12 +1,19 @@
 import { useState } from "react";
 import { useApp, useCollection } from "../data";
 import {
-  Appointment, DAY_NAMES, Dates, Messages, SERVICE_TYPES, ServiceType, dayKind, isScan, scanDayFor, serviceLabel,
+  Appointment, DAY_NAMES, Dates, Messages, Rules, SERVICE_TYPES, ServiceType, dayKind, isScan, scanDayFor, serviceLabel,
 } from "../model";
 import { Card, Modal, Muted, OpenFileButton, PriorityTag, StatusChip } from "../ui";
 import { downloadText, worklistCsv, worklistFileName } from "../worklist";
 import { AddPatientDialog, DetailsDialog, MissingTag } from "./ScanDetails";
 import { isFor, servingLine, usePeople } from "./Patients";
+
+/** Drag data type for an appointment id (from the planning list or a calendar day). */
+export const DRAG_TYPE = "application/x-nm-appointment";
+export function dragAppt(e: React.DragEvent, a: Appointment) {
+  e.dataTransfer.setData(DRAG_TYPE, a.id);
+  e.dataTransfer.effectAllowed = "move";
+}
 
 export const SCAN_TYPES = (Object.keys(SERVICE_TYPES) as ServiceType[]).filter(isScan);
 const counted = (a: Appointment) => a.dateTime > 0 && a.status !== "CANCELLED" && a.status !== "NO_SHOW";
@@ -28,6 +35,17 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
   const [moving, setMoving] = useState<Appointment | null>(null);
   const [editing, setEditing] = useState<Appointment | null>(null);
   const [adding, setAdding] = useState(false);
+  const [dropOn, setDropOn] = useState<number | null>(null);
+  const [planning, setPlanning] = useState<{ a: Appointment; day: number } | null>(null);
+  const [moveTo, setMoveTo] = useState(0);
+  /** A patient dropped on a day: plan an unplanned request, or move a planned one. */
+  const dropped = (id: string, day: number) => {
+    const a = appts.find((x) => x.id === id);
+    if (!a) return;
+    setPicked(day);
+    if (a.dateTime === 0) setPlanning({ a, day });
+    else if (!Dates.sameDay(a.dateTime, day)) { setMoveTo(day); setMoving(a); }
+  };
   const personOf = (a: Appointment) => people.find((p) => isFor(a, p));
 
   const sd = scanDayFor(type, scanDays);
@@ -77,7 +95,10 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
             <button
               key={day}
               type="button"
-              className={`cal-day k-${holiday ? "closed" : kind} ${past ? "past" : ""} ${picked === day ? "sel" : ""} ${day === Dates.today() ? "today" : ""}`}
+              onDragOver={(e) => { if (!past && e.dataTransfer.types.includes(DRAG_TYPE)) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; setDropOn(day); } }}
+              onDragLeave={() => setDropOn((d) => (d === day ? null : d))}
+              onDrop={(e) => { e.preventDefault(); setDropOn(null); const id = e.dataTransfer.getData(DRAG_TYPE); if (id) dropped(id, day); }}
+              className={`cal-day k-${holiday ? "closed" : kind} ${past ? "past" : ""} ${picked === day ? "sel" : ""} ${day === Dates.today() ? "today" : ""} ${dropOn === day ? "drop" : ""}`}
               onClick={() => setPicked(day)}
             >
               <span className="cal-num">{new Date(day).getDate()}</span>
@@ -119,7 +140,7 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
             <table className="table" style={{ marginTop: 8 }}>
               <tbody>
                 {pickedList.map((a) => (
-                  <tr key={a.id}>
+                  <tr key={a.id} draggable={a.status === "CONFIRMED" && a.dateTime >= Date.now()} onDragStart={(e) => dragAppt(e, a)} className={a.status === "CONFIRMED" && a.dateTime >= Date.now() ? "draggable" : ""}>
                     <td className="nowrap">{Dates.time(a.dateTime)}</td>
                     <td>
                       <b>{a.patientName}</b><PriorityTag a={a} /> <MissingTag a={a} p={personOf(a)} />
@@ -140,7 +161,8 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
         </div>
       )}
 
-      {moving && <MoveDialog a={moving} onClose={() => setMoving(null)} />}
+      {moving && <MoveDialog a={moving} day={moveTo} onClose={() => { setMoving(null); setMoveTo(0); }} />}
+      {planning && <PlanDropDialog a={planning.a} day={planning.day} onClose={() => setPlanning(null)} />}
       {editing && <DetailsDialog a={editing} onClose={() => setEditing(null)} />}
       {adding && picked && <AddPatientDialog type={type} day={picked} onClose={() => setAdding(false)} />}
       <WeeklySettings key={type} type={type} />
@@ -185,14 +207,14 @@ function WeeklySettings({ type }: { type: ServiceType }) {
 }
 
 /** Moves one planned patient to another day; the patient is told gently, with the reason if given. */
-function MoveDialog({ a, onClose }: { a: Appointment; onClose: () => void }) {
+function MoveDialog({ a, day: initialDay = 0, onClose }: { a: Appointment; day?: number; onClose: () => void }) {
   const { staff, run, busy } = useApp();
   const { rows: holidays } = useCollection("holidays");
   const { rows: scanDays } = useCollection("scanDays");
   const sd = scanDayFor(a.type, scanDays);
   const old = new Date(a.dateTime);
   const p = (n: number) => String(n).padStart(2, "0");
-  const [day, setDay] = useState("");
+  const [day, setDay] = useState(initialDay ? Dates.toInput(initialDay) : "");
   const [time, setTime] = useState(`${p(old.getHours())}:${p(old.getMinutes())}`);
   const [reason, setReason] = useState("");
   const dayMs = day ? Dates.fromInput(day) : 0;
@@ -218,6 +240,44 @@ function MoveDialog({ a, onClose }: { a: Appointment; onClose: () => void }) {
       <div className="modal-actions">
         <button className="btn-outline" onClick={onClose}>Cancel</button>
         <button disabled={busy || !newAt} onClick={async () => { if (await run(() => staff.moveAppointment(a, newAt, reason, holidays), `Moved. ${a.patientName} has been told.`)) onClose(); }}>Move and tell patient</button>
+      </div>
+    </Modal>
+  );
+}
+
+/** A waiting request dropped on a calendar day: pick a time and plan it. */
+function PlanDropDialog({ a, day, onClose }: { a: Appointment; day: number; onClose: () => void }) {
+  const { staff, run, busy } = useApp();
+  const { rows: holidays } = useCollection("holidays");
+  const { rows: doctors } = useCollection("doctors");
+  const { rows: appts } = useCollection("appointments");
+  const { rows: scanDays } = useCollection("scanDays");
+  const sd = scanDayFor(a.type, scanDays);
+  const [slot, setSlot] = useState(Dates.slots[0].join(":"));
+  const [doctor, setDoctor] = useState("");
+  const [hh, mm] = slot.split(":").map(Number);
+  const when = Dates.at(day, hh, mm);
+  const kind = dayKind(sd, day);
+  const err = Rules.validateDate(day, holidays);
+  const booked = appts.filter((x) => x.type === a.type && x.dateTime > 0 && Dates.sameDay(x.dateTime, day) && x.status !== "CANCELLED" && x.status !== "NO_SHOW").length;
+  return (
+    <Modal title={`Plan ${a.patientName}`} onClose={onClose}>
+      <Muted>{serviceLabel(a.type)} on {Dates.date(day)} · {booked}{sd.capacity ? `/${sd.capacity}` : ""} booked</Muted>
+      <div className="row">
+        <select value={slot} onChange={(e) => setSlot(e.target.value)} aria-label="Reporting time">
+          {Dates.slots.map((t) => <option key={t.join(":")} value={t.join(":")}>{Dates.slotLabel(t)}</option>)}
+        </select>
+        <select value={doctor} onChange={(e) => setDoctor(e.target.value)} aria-label="Doctor">
+          <option value="">Doctor (optional)</option>
+          {[...doctors].sort((x, y) => x.name.localeCompare(y.name)).map((d) => <option key={d.id} value={d.name}>{d.name}</option>)}
+        </select>
+      </div>
+      {err && <div className="error">{err}</div>}
+      {!err && (kind === "off" || kind === "closed") && <div className="notice" style={{ marginTop: 10 }}>Not a usual {serviceLabel(a.type)} day.</div>}
+      {!err && sd.capacity > 0 && booked >= sd.capacity && <div className="notice" style={{ marginTop: 10 }}>This goes over the limit of {sd.capacity}.</div>}
+      <div className="modal-actions">
+        <button className="btn-outline" onClick={onClose}>Cancel</button>
+        <button disabled={busy || !!err} onClick={async () => { if (await run(() => staff.plan([a], when, doctor, holidays), `Planned for ${Dates.dateTime(when)}. ${a.patientName} has been told.`)) onClose(); }}>Plan and notify</button>
       </div>
     </Modal>
   );

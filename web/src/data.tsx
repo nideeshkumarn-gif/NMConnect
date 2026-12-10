@@ -21,6 +21,7 @@ export const mappers = {
     priorityReason: s(r.priorityReason), patientConfirmedAt: n(r.patientConfirmedAt),
     diagnosis: s(r.diagnosis), indication: s(r.indication), referrerName: s(r.referrerName), referrerRank: s(r.referrerRank),
     referrerSpeciality: s(r.referrerSpeciality), previousScanId: s(r.previousScanId),
+    petCategory: (["FRESH", "INTERIM", "FOLLOW_UP", "RECURRENCE"].includes(s(r.petCategory)) ? s(r.petCategory) : "") as Appointment["petCategory"],
   }),
   changeRequests: (r: Row): ChangeRequest => ({
     id: r.id, appointmentId: s(r.appointmentId), patientId: s(r.patientId), patientName: s(r.patientName),
@@ -48,6 +49,7 @@ export const mappers = {
     mobility: (s(r.mobility) || "WALKING") as Person["mobility"], category: (s(r.category) || "CIVIL") as Person["category"],
     servingName: s(r.servingName), servingRank: s(r.servingRank), relation: (s(r.relation) || "SELF") as Person["relation"],
     mobile: s(r.mobile), hospitalId: s(r.hospitalId), createdAt: n(r.createdAt), serviceNumber: s(r.serviceNumber), unit: s(r.unit),
+    residence: s(r.residence), travelTime: s(r.travelTime), ...(r.addedByStaff === true ? { addedByStaff: true } : {}),
   }),
   consults: (r: Row): Consult => ({
     id: r.id, patientId: s(r.patientId), personId: s(r.personId), patientName: s(r.patientName), patientSummary: s(r.patientSummary),

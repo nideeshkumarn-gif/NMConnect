@@ -1,4 +1,4 @@
-import { Appointment, Person, ServiceType, SERVICE_TYPES, serviceLabel } from "./model";
+import { Appointment, PET_CATEGORY_LABEL, Person, ServiceType, SERVICE_TYPES, serviceLabel } from "./model";
 
 /**
  * A scan day as a worklist CSV for the PET/CT and gamma reporting apps. The headers are ones both
@@ -87,12 +87,12 @@ export function worklistCsv(type: ServiceType, list: Appointment[], personOf: (a
   const head = [
     "Patient ID", "Patient", "Age", "Sex", "Mobile", "Ser/Vet name", "Serving / Veteran", "Rank", "Relation", "Unit",
     "OPD / Ward", "Priority", "Scan date", "Indication", "Diagnosis", "Referring doctor", "Referrer rank", "Referrer speciality",
-    "Previous scan ID", pet ? "Tracer" : "Study", "NMConnect ID",
+    "Previous scan ID", ...(pet ? ["Category", "Tracer"] : ["Study"]), "NMConnect ID",
   ];
   const rows = list.map((a) => {
     const p = personOf(a);
     return [
-      p?.serviceNumber || p?.hospitalId || "",
+      p?.serviceNumber || p?.hospitalId || (p?.id ? "NMC-" + p.id.slice(0, 6).toUpperCase() : ""),
       a.patientName,
       p?.age ? String(p.age) : "",
       p ? SEX[p.sex] : "",
@@ -111,7 +111,7 @@ export function worklistCsv(type: ServiceType, list: Appointment[], personOf: (a
       a.referrerRank,
       a.referrerSpeciality,
       a.previousScanId,
-      pet ? PET_TRACER[type] ?? "" : gammaStudy(type),
+      ...(pet ? [a.petCategory ? PET_CATEGORY_LABEL[a.petCategory] : "", PET_TRACER[type] ?? ""] : [gammaStudy(type)]),
       a.id,
     ];
   });

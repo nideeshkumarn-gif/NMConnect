@@ -117,11 +117,18 @@ export interface Appointment {
   referrerRank: string;
   referrerSpeciality: string;
   previousScanId: string;
+  /** PET only: why the scan is being done (round 6). "" = not set. */
+  petCategory: PetCategory;
 }
 
-export const SCAN_DETAIL_FIELDS = ["diagnosis", "indication", "referrerRank", "referrerName", "referrerSpeciality", "previousScanId"] as const;
+export type PetCategory = "" | "FRESH" | "INTERIM" | "FOLLOW_UP" | "RECURRENCE";
+export const PET_CATEGORY_LABEL: Record<Exclude<PetCategory, "">, string> = {
+  FRESH: "Fresh case", INTERIM: "Interim response", FOLLOW_UP: "Follow-up", RECURRENCE: "Recurrence",
+};
+
+export const SCAN_DETAIL_FIELDS = ["diagnosis", "indication", "referrerRank", "referrerName", "referrerSpeciality", "previousScanId", "petCategory"] as const;
 export type ScanDetails = Pick<Appointment, (typeof SCAN_DETAIL_FIELDS)[number]>;
-export const NO_SCAN_DETAILS: ScanDetails = { diagnosis: "", indication: "", referrerName: "", referrerRank: "", referrerSpeciality: "", previousScanId: "" };
+export const NO_SCAN_DETAILS: ScanDetails = { diagnosis: "", indication: "", referrerName: "", referrerRank: "", referrerSpeciality: "", previousScanId: "", petCategory: "" };
 
 export type Source = "OPD" | "WARD" | "ICU";
 export const SOURCE_LABEL: Record<Source, string> = { OPD: "OPD", WARD: "Ward", ICU: "ICU" };
@@ -168,6 +175,9 @@ export interface Person {
   unit: string;
   /** Added by staff for a patient without the app (round 5); accountId is then "". */
   addedByStaff?: boolean;
+  /** Where the patient is staying now, and roughly how long it takes to reach the hospital (round 6). */
+  residence?: string;
+  travelTime?: string;
 }
 
 // ---------- Teleconsultation ----------
