@@ -113,7 +113,11 @@ fun servingLine(p: Person?): String? {
     if (p == null || p.category == com.nmconnect.data.PersonCategory.CIVIL || p.servingName.isBlank()) return null
     val who = listOf(p.servingRank, p.servingName).filter { it.isNotBlank() }.joinToString(" ")
     return listOfNotNull(
-        if (p.relation == com.nmconnect.data.Relation.SELF) who else "${p.relation.label} of $who",
+        when (p.relation) {
+            com.nmconnect.data.Relation.SELF -> "Self ($who)"
+            com.nmconnect.data.Relation.SPOUSE -> (if (p.sex == com.nmconnect.data.Sex.FEMALE) "Wife" else if (p.sex == com.nmconnect.data.Sex.MALE) "Husband" else "Spouse") + " of $who"
+            else -> "${p.relation.label} of $who"
+        },
         p.serviceNumber.takeIf { it.isNotBlank() }?.let { "No. $it" },
         p.unit.takeIf { it.isNotBlank() },
         p.category.label,
