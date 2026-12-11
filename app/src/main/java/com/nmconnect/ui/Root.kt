@@ -110,6 +110,18 @@ private fun WrongAppScreen(vm: AppViewModel, role: Role) {
 
 data class Tab(val route: String, val label: String, val icon: ImageVector)
 
+/** Opens a top-level page with only Home under it, so Back and the Home tab always lead Home. */
+fun goToTab(nav: NavHostController, route: String, home: String) {
+    if (route == home) {
+        if (!nav.popBackStack(home, inclusive = false)) nav.navigate(home) { launchSingleTop = true }
+        return
+    }
+    nav.navigate(route) {
+        popUpTo(home) { inclusive = false }
+        launchSingleTop = true
+    }
+}
+
 /** Shared frame for the patient and staff apps: top bar, bottom tabs, snackbar messages. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -157,11 +169,7 @@ fun AppFrame(
                     NavigationBarItem(
                         selected = route == t.route,
                         onClick = {
-                            nav.navigate(t.route) {
-                                popUpTo(tabs.first().route) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
+                            goToTab(nav, t.route, tabs.first().route)
                         },
                         icon = { Icon(t.icon, null) },
                         label = { Text(com.nmconnect.ui.common.tr(t.label)) },

@@ -16,6 +16,15 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.EditCalendar
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.filled.LocalHospital
+import androidx.compose.material.icons.filled.MedicalServices
+import androidx.compose.material.icons.filled.Today
+import androidx.compose.material.icons.filled.Update
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.AlertDialog
@@ -211,6 +220,7 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
     val needFollowUp = scannedForFollowUp(appts).count { a -> followUps.none { it.appointmentId == a.id } }
 
     Screen(padding) {
+        item { com.nmconnect.ui.common.UpdateBanner() }
         item {
             Column(Modifier.padding(vertical = 4.dp)) {
                 Text(Dates.date(Dates.millis(today)), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -220,16 +230,23 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(
-                    listOf(Nav("Day list", "today"), Nav("Scan requests", "requests"), Nav("Planning calendar", "calendar")),
-                    listOf(Nav("Teleconsult" + if (consultWaiting > 0) " ($consultWaiting)" else "", "consults"), Nav("OPD bookings", "requests"), Nav("Therapy planning", "therapy")),
-                    listOf(Nav("Reports", "collect"), Nav("Follow-ups", "followups"), Nav("Patients & docs", "patients")),
+                    listOf(
+                        Nav("Day list", "today", Icons.Filled.Today), Nav("Scan requests", "requests", Icons.Filled.Inbox),
+                        Nav("Planning", "calendar", Icons.Filled.EditCalendar),
+                    ),
+                    listOf(
+                        Nav("Teleconsult", "consults", Icons.AutoMirrored.Filled.Chat, consultWaiting), Nav("OPD bookings", "requests", Icons.Filled.MedicalServices),
+                        Nav("Therapy", "therapy", Icons.Filled.LocalHospital),
+                    ),
+                    listOf(
+                        Nav("Reports", "collect", Icons.Filled.Description), Nav("Follow-ups", "followups", Icons.Filled.Update),
+                        Nav("Patients", "patients", Icons.Filled.Groups),
+                    ),
                 ).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         row.forEach { n ->
-                            Card(onClick = { nav.navigate(n.route) { launchSingleTop = true } }, modifier = Modifier.weight(1f),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-                                Text(n.label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center,
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp, horizontal = 6.dp))
+                            com.nmconnect.ui.common.Tile3D(n.label, n.icon, Modifier.weight(1f), n.badge) {
+                                com.nmconnect.ui.goToTab(nav, n.route, "home")
                             }
                         }
                     }
@@ -239,7 +256,7 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
         item {
             val done = todayList.count { it.status == AppointmentStatus.COMPLETED || it.status == AppointmentStatus.REPORT_READY }
             val inDept = todayList.count { it.status == AppointmentStatus.CHECKED_IN }
-            InfoCard(highlight = true, onClick = { nav.navigate("today") }) {
+            InfoCard(highlight = true, onClick = { com.nmconnect.ui.goToTab(nav, "today", "home") }) {
                 Text("Today", style = MaterialTheme.typography.titleMedium)
                 Text("${todayList.size} booked · $inDept in the department · $done done", style = MaterialTheme.typography.bodyLarge)
                 val byType = todayList.groupBy { it.type }.entries.joinToString(" · ") { "${it.key.label} ${it.value.size}" }
@@ -249,16 +266,16 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatTile("Scan requests", "${waiting.size}", Modifier.weight(1f), "PET $petWaiting · Gamma $gammaWaiting", false) { nav.navigate("requests") }
-                    StatTile("Ward / ICU / urgent", "$urgent", Modifier.weight(1f), "Waiting to be planned", urgent > 0) { nav.navigate("requests") }
+                    StatTile("Scan requests", "${waiting.size}", Modifier.weight(1f), "PET $petWaiting · Gamma $gammaWaiting", false) { com.nmconnect.ui.goToTab(nav, "requests", "home") }
+                    StatTile("Ward / ICU / urgent", "$urgent", Modifier.weight(1f), "Waiting to be planned", urgent > 0) { com.nmconnect.ui.goToTab(nav, "requests", "home") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StatTile("Not yet confirmed", "${unconfirmed.size}", Modifier.weight(1f), "Visits in the next 2 days") { nav.navigate("unconfirmed") }
                     StatTile("Change requests", "${changes + opdRequests + claimed}", Modifier.weight(1f),
-                        "$changes change · $opdRequests OPD · $claimed slot", changes + claimed > 0) { nav.navigate("requests") }
+                        "$changes change · $opdRequests OPD · $claimed slot", changes + claimed > 0) { com.nmconnect.ui.goToTab(nav, "requests", "home") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatTile("Reports to publish", "$toReport", Modifier.weight(1f), "Scans done, report pending") { nav.navigate("today") }
+                    StatTile("Reports to publish", "$toReport", Modifier.weight(1f), "Scans done, report pending") { com.nmconnect.ui.goToTab(nav, "today", "home") }
                     StatTile("Hard copies to collect", "$toCollect", Modifier.weight(1f), "Signed report not yet collected") { nav.navigate("collect") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -267,7 +284,7 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StatTile("Follow-ups due", "$followDue", Modifier.weight(1f), "$needFollowUp scanned, not followed up") { nav.navigate("followups") }
-                    StatTile("New documents", "$newDocs", Modifier.weight(1f), "From patients") { nav.navigate("patients") }
+                    StatTile("New documents", "$newDocs", Modifier.weight(1f), "From patients") { com.nmconnect.ui.goToTab(nav, "patients", "home") }
                 }
             }
         }
@@ -717,7 +734,7 @@ fun FollowUpScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVal
     }
 }
 
-private data class Nav(val label: String, val route: String)
+private data class Nav(val label: String, val route: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val badge: Int = 0)
 
 /** "Move to another day": pick the new day and time, add an optional reason; the patient is told gently. */
 @Composable
