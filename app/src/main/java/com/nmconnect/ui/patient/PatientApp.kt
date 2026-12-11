@@ -213,7 +213,7 @@ private fun HomeScreen(vm: AppViewModel, nav: NavHostController, padding: Paddin
         item { SlotOffers(vm) }
         val waitingScans = appts.filter { it.isScan && !it.isPlanned && it.status == AppointmentStatus.REQUESTED }
         if (waitingScans.isNotEmpty()) item {
-            InfoCard(onClick = { nav.navigate("appointments") }) {
+            InfoCard(onClick = { com.nmconnect.ui.goToTab(nav, "appointments", "home") }) {
                 Text("Being planned: ${waitingScans.joinToString { it.type.label }}", fontWeight = FontWeight.SemiBold)
                 Muted("We're finding the best date for you and will let you know here.")
             }
@@ -275,7 +275,7 @@ private fun HomeScreen(vm: AppViewModel, nav: NavHostController, padding: Paddin
 
         val fresh = reports.filter { now - it.readyAt < 14L * 86_400_000L }
         if (fresh.isNotEmpty()) item {
-            InfoCard(onClick = { nav.navigate("reports") }) {
+            InfoCard(onClick = { com.nmconnect.ui.goToTab(nav, "reports", "home") }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SoftIcon(Icons.AutoMirrored.Filled.Article, Warm.Honey, Warm.HoneyLight)
                     Spacer(Modifier.width(14.dp))
@@ -291,19 +291,19 @@ private fun HomeScreen(vm: AppViewModel, nav: NavHostController, padding: Paddin
         item { SectionTitle("How can we help?") }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     HelpTile("Scan request", Icons.Filled.CalendarMonth, Modifier.weight(1f)) { nav.navigate("book/NONE") }
                     HelpTile("OPD visit", Icons.Filled.Groups, Modifier.weight(1f)) { nav.navigate("book/OPD_CONSULT") }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     HelpTile("Teleconsult", Icons.Filled.Call, Modifier.weight(1f)) { nav.navigate("consults") }
                     HelpTile("My therapy", Icons.Filled.Spa, Modifier.weight(1f)) { nav.navigate("therapy") }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    HelpTile("My reports", Icons.AutoMirrored.Filled.Article, Modifier.weight(1f)) { nav.navigate("reports") { launchSingleTop = true } }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    HelpTile("My reports", Icons.AutoMirrored.Filled.Article, Modifier.weight(1f)) { com.nmconnect.ui.goToTab(nav, "reports", "home") }
                     HelpTile("Send a document", Icons.Filled.UploadFile, Modifier.weight(1f)) { nav.navigate("documents") }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     HelpTile("Doctors & holidays", Icons.Filled.Groups, Modifier.weight(1f)) { nav.navigate("doctors") }
                     HelpTile("Call or visit us", Icons.Filled.Call, Modifier.weight(1f)) { nav.navigate("contact") }
                 }
@@ -317,16 +317,8 @@ private fun HomeScreen(vm: AppViewModel, nav: NavHostController, padding: Paddin
 
 @Composable
 private fun HelpTile(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, onClick: () -> Unit) {
-    androidx.compose.material3.Card(
-        onClick = onClick,
-        modifier = modifier,
-        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SoftIcon(icon, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primaryContainer)
-            Text(label, style = MaterialTheme.typography.titleSmall)
-        }
-    }
+    // Raised, soft 3D tile shared with the staff app.
+    com.nmconnect.ui.common.Tile3D(com.nmconnect.ui.common.tr(label), icon, modifier, onClick = onClick)
 }
 
 // ---------------- Appointments ----------------
