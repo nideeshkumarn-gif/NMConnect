@@ -23,6 +23,7 @@ import com.nmconnect.data.UserProfile
 import com.nmconnect.data.FollowUp
 import com.nmconnect.data.PatientSource
 import com.nmconnect.data.Person
+import com.nmconnect.data.Dates
 import com.nmconnect.data.Report
 import com.nmconnect.data.ScanDays
 import kotlinx.coroutines.flow.combine
@@ -59,6 +60,7 @@ class AppViewModel : ViewModel() {
     val scanDaysSaved = perUser { repo.scanDays() }
     val consults = perUser { repo.consults(it) }
     val therapyPlans = perUser { repo.therapyPlans(it) }
+    val followUpRequests = perUser { repo.followUpRequests(it) }
 
     /** Saved scan-day settings, with the department's usual pattern for any scan not yet set. */
     val scanDays: StateFlow<List<ScanDays>> = scanDaysSaved.combine(user) { saved, _ ->
@@ -163,10 +165,10 @@ class AppViewModel : ViewModel() {
 
     fun requestScan(
         context: Context, person: Person, type: ServiceType, requisition: Uri, notes: String,
-        source: PatientSource, priorityReason: String, onDone: () -> Unit,
+        source: PatientSource, priorityReason: String, details: Appointment, onDone: () -> Unit,
     ) = act("Thank you, we have your request. We'll plan a date and let you know.", onDone) {
         withContext(Dispatchers.IO) { Files.read(context.applicationContext, requisition) }
-            .fold({ repo.requestScan(me(), person, type, it, notes, source, priorityReason) }, { Result.failure<Unit>(it) })
+            .fold({ repo.requestScan(me(), person, type, it, notes, source, priorityReason, details) }, { Result.failure<Unit>(it) })
     }
 
     fun savePerson(person: Person, onDone: () -> Unit) =
@@ -180,7 +182,24 @@ class AppViewModel : ViewModel() {
     fun markCollected(report: Report, by: String, mobile: String, onDone: () -> Unit) =
         act("Marked as collected", onDone) { repo.markReportCollected(report, by, mobile) }
     fun saveFollowUp(f: FollowUp, onDone: () -> Unit) = act("Follow-up saved", onDone) { repo.saveFollowUp(f) }
-    fun askForFollowUp(a: Appointment) = act("Message sent to the patient") { repo.askForFollowUp(a) }
+    fun askForFollowUp(a: Appointment, message: String = com.nmconnect.data.Messages.FOLLOW_UP_DEFAULT) =
+        act("Sent to the patient. Their reply will appear under Follow-up requests.") { repo.askForFollowUp(a, message) }
+    fun saveScanDetails(a: Appointment, p: Person, onDone: () -> Unit = {}) =
+        act("Details saved", onDone) { repo.saveScanDetails(a, p) }
+    fun addScanPatient(p: Person, a: Appointment, onDone: () -> Unit = {}) =
+        act(if (a.isPlanned) "Added to ${Dates.date(a.dateTime)}" else "Added to the waiting list", onDone) { repo.addScanPatient(p, a) }
+    fun moveAppointment(a: Appointment, newDateTime: Long, reason: String, onDone: () -> Unit = {}) =
+        act("Moved. The patient has been told.", onDone) { repo.moveAppointment(a, newDateTime, reason) }
+
+    // ----- Follow-up requests -----
+    fun followUpReplies(id: String) = repo.followUpReplies(id)
+    fun replyFollowUp(context: Context, r: com.nmconnect.data.FollowUpRequest, text: String, uri: Uri?, onDone: () -> Unit = {}) =
+        act(if (me().role == com.nmconnect.data.Role.STAFF) "Reply sent" else "Thank you, we've received it.", onDone) {
+            val file = if (uri == null) null else withContext(Dispatchers.IO) { Files.read(context.applicationContext, uri) }.getOrElse { return@act Result.failure<Unit>(it) }
+            repo.replyFollowUp(me(), r, text, file)
+        }
+    fun setFollowUpStatus(r: com.nmconnect.data.FollowUpRequest, status: com.nmconnect.data.FollowUpRequestStatus) =
+        act(null) { repo.setFollowUpStatus(r, status) }
 
     fun claimSlot(slot: com.nmconnect.data.OpenSlot, waiting: Appointment) =
         act("Lovely, we've noted that you'd like this time. We'll confirm it shortly.") { repo.claimSlot(me(), slot, waiting) }

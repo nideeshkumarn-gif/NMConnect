@@ -49,6 +49,8 @@ interface Repository {
     suspend fun requestScan(
         user: UserProfile, person: Person, type: ServiceType, requisition: LocalFile, notes: String,
         source: PatientSource, priorityReason: String,
+        /** Scan details the patient filled in (diagnosis, referrer, indication, previous scan ID, PET category). */
+        details: Appointment = Appointment(),
     ): Result<Unit>
     /** Patient profiles under this login (staff: everyone). */
     fun people(user: UserProfile): Flow<List<Person>>
@@ -82,8 +84,20 @@ interface Repository {
     suspend fun markReportCollected(report: Report, collectedBy: String, mobile: String): Result<Unit>
     fun followUps(): Flow<List<FollowUp>>
     suspend fun saveFollowUp(followUp: FollowUp): Result<Unit>
-    /** Sends the patient a gentle request for histopathology / test results and how they are. */
-    suspend fun askForFollowUp(appointment: Appointment): Result<Unit>
+    /** Sends the patient a gentle follow-up request they can answer in the app. */
+    suspend fun askForFollowUp(appointment: Appointment, message: String = Messages.FOLLOW_UP_DEFAULT): Result<Unit>
+    /** Staff: saves the patient's details and the scan details; links a new profile to the appointment if it had none. */
+    suspend fun saveScanDetails(appointment: Appointment, person: Person): Result<Unit>
+    /** Staff: adds a patient for a scan by hand (an app patient's profile, or a new patient without the app). */
+    suspend fun addScanPatient(person: Person, appointment: Appointment): Result<Unit>
+    /** Staff: moves a planned appointment to another day and tells the patient gently. */
+    suspend fun moveAppointment(appointment: Appointment, newDateTime: Long, reason: String): Result<Unit>
+
+    // Follow-up requests (patient sees their own; staff see all)
+    fun followUpRequests(user: UserProfile): Flow<List<FollowUpRequest>>
+    fun followUpReplies(requestId: String): Flow<List<FollowUpReply>>
+    suspend fun replyFollowUp(user: UserProfile, request: FollowUpRequest, text: String, file: LocalFile?): Result<Unit>
+    suspend fun setFollowUpStatus(request: FollowUpRequest, status: FollowUpRequestStatus): Result<Unit>
     // Teleconsultation (patient and their doctor only)
     fun consults(user: UserProfile): Flow<List<Consult>>
     suspend fun consultsOnce(user: UserProfile): List<Consult> = consults(user).first()

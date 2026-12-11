@@ -25,7 +25,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -134,7 +135,7 @@ fun AppFrame(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(titles[route] ?: "NMConnect", style = MaterialTheme.typography.titleLarge) },
+                title = { Text(com.nmconnect.ui.common.tr(titles[route] ?: "NMConnect"), style = MaterialTheme.typography.titleLarge) },
                 colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 navigationIcon = {
                     if (!isTab) IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
@@ -163,7 +164,7 @@ fun AppFrame(
                             }
                         },
                         icon = { Icon(t.icon, null) },
-                        label = { Text(t.label) },
+                        label = { Text(com.nmconnect.ui.common.tr(t.label)) },
                     )
                 }
             }
@@ -187,12 +188,11 @@ private fun AuthScreen(vm: AppViewModel) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.height(24.dp))
-        com.nmconnect.ui.common.CareIllustration(Modifier.size(132.dp))
+        com.nmconnect.ui.common.CareIllustration(Modifier.size(88.dp))
         val (title, subtitle) = when {
             !isPatientApp -> "NMConnect Staff" to "Department of Nuclear Medicine"
-            registering || step == AppViewModel.PhoneStep.PROFILE -> "Lovely to meet you" to "A few details help us plan your care. They stay with our care team."
-            else -> "Welcome, we're glad you're here" to
-                "Your Nuclear Medicine care team, right in your pocket. Appointments, reports and answers, all in one gentle place."
+            registering || step == AppViewModel.PhoneStep.PROFILE -> "Create your account" to "Nuclear Medicine"
+            else -> "NMConnect" to "Department of Nuclear Medicine"
         }
         Text(title, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
         Text(subtitle, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
@@ -290,43 +290,44 @@ private fun PatientPhoneSignIn(vm: AppViewModel, step: AppViewModel.PhoneStep, b
 @Composable
 private fun PatientEmailSignIn(vm: AppViewModel, busy: Boolean) {
     val registering by vm.registering.collectAsStateWithLifecycle()
-    val person = com.nmconnect.ui.common.rememberPersonForm(com.nmconnect.data.Person(), "register")
+    var name by rememberSaveable { mutableStateOf("") }
+    var mobile by rememberSaveable { mutableStateOf("") }
     var email by rememberSaveable { mutableStateOf(if (vm.repo.isDemo) "patient@demo" else "") }
     var password by rememberSaveable { mutableStateOf("") }
     var consent by rememberSaveable { mutableStateOf(false) }
     var showReset by rememberSaveable { mutableStateOf(false) }
 
     if (registering) {
-        Text("Patient details", style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth())
-        com.nmconnect.ui.common.PersonFields(person)
-        Muted("You can add family members (spouse, parents, children) after signing in, all under this one login.")
-        Text("Your login", style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(name, { name = it }, label = { Text("Your name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(mobile, { mobile = it.filter { c -> c.isDigit() || c == '+' || c == ' ' }.take(16) }, label = { Text("Mobile number") },
+            modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
+        Muted("That's all for now. You can add the patient's details, and family members, after signing in.")
     }
     OutlinedTextField(email, { email = it }, label = { Text("Email") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
-    OutlinedTextField(password, { password = it }, label = { Text(if (registering) "Choose a password (6+ characters)" else "Password") },
-        modifier = Modifier.fillMaxWidth(), singleLine = true,
-        visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+    PasswordField(password, { password = it }, if (registering) "Choose a password (6+ characters)" else "Password")
 
     if (registering) {
         androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.material3.Checkbox(consent, { consent = it })
-            Text("I'm happy for the care team to keep my appointments, reports and documents here, only to look after me.",
+            Text("I agree to the department keeping my records in this app for my care.",
                 style = MaterialTheme.typography.bodySmall)
         }
         Button(
-            onClick = { vm.register(email, password, person.build()) },
-            enabled = !busy && consent && person.isValid && email.isNotBlank() && password.length >= 6,
+            onClick = { vm.register(email.trim(), password, com.nmconnect.data.Person(name = name.trim(), mobile = mobile.trim())) },
+            enabled = !busy && consent && name.isNotBlank() && mobile.count { it.isDigit() } >= 10 && email.isNotBlank() && password.length >= 6,
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Create my account") }
         TextButton(onClick = { vm.setRegistering(false) }) { Text("I already have an account") }
     } else {
-        Button(onClick = { vm.signIn(email, password) }, enabled = !busy && email.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+        androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = { showReset = true }, enabled = email.isNotBlank()) { Text("Forgot password?", maxLines = 1, softWrap = false) }
+        }
+        Button(onClick = { vm.signIn(email, password) }, enabled = !busy && email.isNotBlank(), modifier = Modifier.fillMaxWidth().height(52.dp)) {
             Text("Sign in")
         }
-        androidx.compose.foundation.layout.Row {
-            TextButton(onClick = { vm.setRegistering(true) }) { Text("New here? Create your account") }
-            TextButton(onClick = { showReset = true }, enabled = email.isNotBlank()) { Text("Forgot password?") }
+        androidx.compose.material3.OutlinedButton(onClick = { vm.setRegistering(true) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+            Text("Create an account", maxLines = 1)
         }
         if (showReset) {
             androidx.compose.material3.AlertDialog(
@@ -347,12 +348,11 @@ private fun StaffEmailSignIn(vm: AppViewModel, busy: Boolean) {
     Text("Staff sign in", style = MaterialTheme.typography.titleMedium)
     OutlinedTextField(email, { email = it }, label = { Text("Email") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
-    OutlinedTextField(password, { password = it }, label = { Text("Password") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-        visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+    PasswordField(password, { password = it }, "Password")
     Button(onClick = { vm.signIn(email, password) }, enabled = !busy && email.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
         Text("Sign in")
     }
-    Muted("Staff accounts are set up by the department administrator.")
+    Muted("Accounts are set up by the department administrator.")
 }
 
 @Composable
@@ -408,4 +408,23 @@ fun AppearanceScreen(padding: PaddingValues) {
         }
         item { Muted("Your choice is saved on this phone.") }
     }
+}
+
+/** Password box with a show / hide eye button. */
+@Composable
+fun PasswordField(value: String, onChange: (String) -> Unit, label: String) {
+    var visible by rememberSaveable { mutableStateOf(false) }
+    OutlinedTextField(
+        value, onChange, label = { Text(label) }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+        visualTransformation = if (visible) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        trailingIcon = {
+            IconButton(onClick = { visible = !visible }) {
+                Icon(
+                    if (visible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                    if (visible) "Hide password" else "Show password",
+                )
+            }
+        },
+    )
 }
