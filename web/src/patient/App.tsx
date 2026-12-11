@@ -14,7 +14,8 @@ import { ReportsScreen } from "./screens/Reports";
 import { TherapyScreen } from "./screens/Therapy";
 import { BookScreen, ChangeScreen, VisitsScreen } from "./screens/Visits";
 import { DataProvider, useApp } from "./store";
-import { CareIllustration, Icon } from "./ui";
+import { Card, CareIllustration, Icon, Muted, Title } from "./ui";
+import { applyUpdate, useUpdateReady } from "./update";
 
 const TABS = [
   ["home", "Home", "home"],
@@ -43,7 +44,7 @@ export function App({ driver }: { driver: PatientDriver }) {
 
   const toastEl = toastText && <div className="toast" role="status" onClick={() => setToastText("")}>{toastText}</div>;
   if (user === undefined) return <Splash />;
-  if (!user) return <><AuthScreen driver={driver} onSignedIn={(u) => { tab("home"); setUser(u); }} />{toastEl}</>;
+  if (!user) return <><div className="auth-update"><UpdateCard /></div><AuthScreen driver={driver} onSignedIn={(u) => { tab("home"); setUser(u); }} />{toastEl}</>;
   return (
     <DataProvider driver={driver} user={user} toast={toast}>
       <Shell />
@@ -110,7 +111,7 @@ function Shell() {
       </header>
       {driver.isDemo && page === "home" && <div className="demo-strip">Demo mode: sample data, nothing is saved.</div>}
       {page === "home" && <InstallHint />}
-      <main className="content">{screen}</main>
+      <main className="content">{page !== "consult" && <UpdateCard />}{screen}</main>
       {page !== "consult" && (
         <nav className="tabbar" aria-label="Main">
           {TABS.map(([p, label, icon]) => (
@@ -122,6 +123,24 @@ function Shell() {
         </nav>
       )}
     </div>
+  );
+}
+
+/** Like the Android app's update banner: a new version is live, one tap loads it. You stay signed in. */
+export function UpdateCard() {
+  const ready = useUpdateReady();
+  const [later, setLater] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (!ready || later) return null;
+  return (
+    <Card highlight className="update-card">
+      <Title>A new version of NMConnect is ready</Title>
+      <Muted>It has small improvements and takes just a moment. You'll stay signed in.</Muted>
+      <div className="row">
+        <button className="btn" disabled={busy} onClick={() => { setBusy(true); void applyUpdate(); }}>{busy ? "Updating…" : "Update now"}</button>
+        <button className="btn-text" onClick={() => setLater(true)}>Later</button>
+      </div>
+    </Card>
   );
 }
 

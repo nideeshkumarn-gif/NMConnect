@@ -2,7 +2,8 @@ import { useState } from "react";
 import {
   MOBILITY_LABEL, Mobility, Person, PersonCategory, RELATION_LABEL, Relation, SEX_LABEL, Sex,
 } from "../model";
-import { Chips, Field } from "./ui";
+import { RANKS } from "../reporterLists";
+import { Chips, ComboField, Field } from "./ui";
 
 const SEXES = Object.keys(SEX_LABEL) as Sex[];
 const MOBILITIES = Object.keys(MOBILITY_LABEL) as Mobility[];
@@ -12,7 +13,7 @@ const CATEGORY_TEXT: Record<PersonCategory, string> = { SERVICE: "Serving / fami
 
 export const emptyPerson = (over: Partial<Person> = {}): Person => ({
   id: "", accountId: "", name: "", sex: "MALE", age: 0, mobility: "WALKING", category: "SERVICE", servingName: "", servingRank: "",
-  relation: "SELF", mobile: "", hospitalId: "", createdAt: 0, serviceNumber: "", unit: "", ...over,
+  relation: "SELF", mobile: "", hospitalId: "", createdAt: 0, serviceNumber: "", unit: "", residence: "", travelTime: "", ...over,
 });
 
 /** Editable copy of a person, with the same checks as PersonFormState in the app. */
@@ -25,7 +26,9 @@ export function usePersonForm(initial: Person) {
   const build = (): Person => ({
     ...p, name: p.name.trim(), age: ageN || 0, mobile: p.mobile.trim(), hospitalId: p.hospitalId.trim(),
     servingName: military ? p.servingName.trim() : "", servingRank: military ? p.servingRank.trim() : "",
-    serviceNumber: military ? p.serviceNumber.trim() : "", unit: military ? p.unit.trim() : "",
+    // The service number is no longer asked (round 6), but a value already saved is kept.
+    serviceNumber: military ? (p.serviceNumber ?? "").trim() : "", unit: military ? p.unit.trim() : "",
+    residence: (p.residence ?? "").trim(), travelTime: (p.travelTime ?? "").trim(),
   });
   const set = <K extends keyof Person>(k: K, v: Person[K]) => setP((x) => ({ ...x, [k]: v }));
   return { p, set, age, setAge, military, valid, build };
@@ -57,10 +60,7 @@ export function PersonFields({ f, askRelation = true }: { f: ReturnType<typeof u
           <Field label="Name of serving person / veteran">
             <input value={p.servingName} onChange={(e) => set("servingName", e.target.value)} />
           </Field>
-          <div className="two">
-            <Field label="Rank"><input value={p.servingRank} onChange={(e) => set("servingRank", e.target.value)} /></Field>
-            <Field label="Service number"><input value={p.serviceNumber} autoCapitalize="characters" onChange={(e) => set("serviceNumber", e.target.value.toUpperCase())} /></Field>
-          </div>
+          <ComboField label="Rank" value={p.servingRank} options={RANKS} onChange={(v) => set("servingRank", v)} />
           <Field label="Unit"><input value={p.unit} onChange={(e) => set("unit", e.target.value)} /></Field>
         </>
       )}
@@ -72,6 +72,13 @@ export function PersonFields({ f, askRelation = true }: { f: ReturnType<typeof u
       )}
       <Field label="Hospital ID / UHID (if you have one)">
         <input value={p.hospitalId} onChange={(e) => set("hospitalId", e.target.value)} />
+      </Field>
+      <h3 className="field-group">For visits from home (OPD)</h3>
+      <Field label="Where are you staying now? (town / area)">
+        <input value={p.residence ?? ""} onChange={(e) => set("residence", e.target.value)} autoComplete="address-level2" />
+      </Field>
+      <Field label="About how long to reach the hospital?" hint="For example: 30 min, or 2 h">
+        <input value={p.travelTime ?? ""} onChange={(e) => set("travelTime", e.target.value)} />
       </Field>
     </div>
   );

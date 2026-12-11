@@ -1,7 +1,7 @@
 import {
   Advice, Appointment, Consult, ConsultMessage, Dates, DocKind, Doctor, Holiday, LocalFile, MAX_FILE_BYTES, MessageKind, OpenSlot,
   Person, PERSON_CATEGORY_LABEL, RELATION_LABEL, RequestKind, Rules, SEX_LABEL, MOBILITY_LABEL, ServiceType, Source, UserProfile, serviceLabel,
-  type ScanDetails,
+  NO_SCAN_DETAILS, SERVICE_TYPES, type ScanDetails,
 } from "../model";
 import type { PatientDriver } from "./driver";
 
@@ -46,10 +46,12 @@ export class PatientActions {
   }
 
   /** PET and gamma scans: a request with the requisition form, no date. Staff plan the date. */
-  async requestScan(person: Person, type: ServiceType, form: LocalFile, notes: string, source: Source, priorityReason: string) {
+  async requestScan(person: Person, type: ServiceType, form: LocalFile, notes: string, source: Source, priorityReason: string, details: ScanDetails = NO_SCAN_DETAILS) {
     const url = await this.d.saveFile(this.uid, form);
+    const pet = SERVICE_TYPES[type].category === "PET";
+    const scan = Object.fromEntries(Object.entries(details).map(([k, v]) => [k, String(v).trim()])) as ScanDetails;
     await this.d.add("appointments", {
-      ...this.baseAppointment(person), type, notes, requisitionUrl: url, requisitionName: form.name, source, priorityReason: priorityReason.trim(),
+      ...this.baseAppointment(person), ...scan, petCategory: pet ? scan.petCategory : "", type, notes, requisitionUrl: url, requisitionName: form.name, source, priorityReason: priorityReason.trim(),
     });
   }
 

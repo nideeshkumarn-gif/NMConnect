@@ -5,6 +5,7 @@ import { App } from "./App";
 import { PatientDemoDriver, PatientDriver, PatientFirebaseDriver } from "./driver";
 import "./patient.css";
 import { initTheme } from "./theme";
+import { registerServiceWorker } from "./update";
 
 initTheme();
 
@@ -12,9 +13,7 @@ initTheme();
 const forceDemo = new URLSearchParams(location.search).has("demo");
 const driver: PatientDriver = hasFirebaseConfig && !forceDemo ? new PatientFirebaseDriver() : new PatientDemoDriver();
 
-if ("serviceWorker" in navigator && import.meta.env.PROD) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(() => undefined));
-}
+if (import.meta.env.PROD) registerServiceWorker();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

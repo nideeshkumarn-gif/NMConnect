@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
   Appointment, CATEGORY_LABEL, DAY_NAMES, Dates, Doctor, LocalFile, Person, RELATION_LABEL, REQUEST_STATUS_LABEL,
-  RequestKind, SERVICE_TYPES, ServiceCategory, ServiceType, Source, isoWeekday, serviceLabel,
+  NO_SCAN_DETAILS, PET_CATEGORY_LABEL, PetCategory, RequestKind, SERVICE_TYPES, ScanDetails, ServiceCategory, ServiceType, Source, isoWeekday, serviceLabel,
 } from "../../model";
 import { isActive } from "../actions";
 import { addToCalendar } from "../calendar";
@@ -9,7 +9,8 @@ import { pickFile, toLocalFile } from "../files";
 import { PrepGuide } from "../guides";
 import { back, go } from "../router";
 import { useApp } from "../store";
-import { Bullets, Card, Chips, DayPicker, Empty, Field, Muted, Row, SectionTitle, StatusChip, Title, useFileViewer } from "../ui";
+import { GAMMA_INDICATIONS, PET_INDICATIONS, REFERRER_RANKS, SPECIALITIES } from "../../reporterLists";
+import { Bullets, Card, Chips, ComboField, DayPicker, Empty, Field, Muted, Row, SectionTitle, StatusChip, Title, useFileViewer } from "../ui";
 import { rebookPath, SlotOffers } from "./Home";
 
 const isScanType = (t: ServiceType) => ["PET", "GAMMA"].includes(SERVICE_TYPES[t].category);
@@ -152,6 +153,10 @@ function ScanRequest({ type, person }: { type: ServiceType | null; person: Perso
   const [notes, setNotes] = useState("");
   const [source, setSource] = useState<Source>("OPD");
   const [priority, setPriority] = useState("");
+  const [details, setDetails] = useState<ScanDetails>(NO_SCAN_DETAILS);
+  const setD = (k: keyof ScanDetails, v: string) => setDetails((d) => ({ ...d, [k]: v }));
+  const pet = !!type && SERVICE_TYPES[type].category === "PET";
+  const first = person.name.split(" ")[0];
   const attach = async (accept: string, capture = false) => {
     const f = await pickFile(accept, capture);
     if (!f) return;
@@ -160,6 +165,12 @@ function ScanRequest({ type, person }: { type: ServiceType | null; person: Perso
   };
   return (
     <div className="stack">
+      {(!person.id || person.age <= 0) && (
+        <Card highlight onClick={() => go(`person/${person.id || "self"}`)}>
+          <Title>Please add {first}'s details first</Title>
+          <Muted>Age, sex and service details help us plan the scan. Tap here.</Muted>
+        </Card>
+      )}
       <Card>
         <Title>How scan booking works</Title>
         <Bullets items={[
@@ -175,18 +186,38 @@ function ScanRequest({ type, person }: { type: ServiceType | null; person: Perso
         <button className="btn-outline" disabled={busy} onClick={() => attach("application/pdf")}>PDF</button>
       </Row>
       {form && <p className="ok-text">Attached: {form.name} ✓</p>}
-      <span className="field-label">Where is {person.name.split(" ")[0]} now?</span>
+      <span className="field-label">Where is {first} now?</span>
       <Chips options={["OPD", "WARD", "ICU"] as Source[]} value={source} onChange={setSource}
         label={(s) => (s === "OPD" ? "At home (OPD)" : `Admitted in ${s === "ICU" ? "ICU" : "Ward"}`)} />
       <Field label="Any reason it is urgent? (optional)" hint="For example: surgery planned, chemotherapy due, admitted and waiting.">
         <input value={priority} onChange={(e) => setPriority(e.target.value)} />
       </Field>
+      {type && (
+        <>
+          <h3 className="field-group">About the scan (if you know; you can copy from the doctor's form)</h3>
+          {pet && (
+            <>
+              <span className="field-label">Category</span>
+              <Chips options={Object.keys(PET_CATEGORY_LABEL) as Exclude<PetCategory, "">[]} value={details.petCategory || null}
+                label={(c) => PET_CATEGORY_LABEL[c]} onChange={(c) => setD("petCategory", details.petCategory === c ? "" : c)} />
+            </>
+          )}
+          <Field label="Diagnosis"><input value={details.diagnosis} onChange={(e) => setD("diagnosis", e.target.value)} /></Field>
+          <ComboField label="Indication" value={details.indication} options={pet ? PET_INDICATIONS : GAMMA_INDICATIONS} onChange={(v) => setD("indication", v)} />
+          <Field label="Referring doctor"><input value={details.referrerName} onChange={(e) => setD("referrerName", e.target.value)} /></Field>
+          <div className="two">
+            <ComboField label="Referrer rank" value={details.referrerRank} options={REFERRER_RANKS} onChange={(v) => setD("referrerRank", v)} />
+            <Field label="Previous scan ID"><input value={details.previousScanId} onChange={(e) => setD("previousScanId", e.target.value)} /></Field>
+          </div>
+          <ComboField label="Referrer speciality" value={details.referrerSpeciality} options={SPECIALITIES} onChange={(v) => setD("referrerSpeciality", v)} />
+        </>
+      )}
       <Field label="Anything else we should know? (optional)">
         <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
       </Field>
       <button className="btn btn-wide" disabled={busy || !type || !form}
         onClick={async () => {
-          if (type && form && await run(() => act.requestScan(person, type, form, notes.trim(), source, priority), "Thank you, we have your request. We'll let you know the date here.")) back("visits");
+          if (type && form && await run(() => act.requestScan(person, type, form, notes.trim(), source, priority, details), "Thank you, we have your request. We'll let you know the date here.")) back("visits");
         }}>
         {busy ? "Sending…" : "Send my request"}
       </button>

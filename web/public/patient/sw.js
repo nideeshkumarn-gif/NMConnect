@@ -1,11 +1,26 @@
-// NMConnect patient app: opens instantly and offline from the Home Screen.
-// Pages: network first (so updates arrive), cached copy when offline. Hashed /assets/: cache first.
+// NMConnect patient app: opens instantly and offline from the Home Screen, and never gets stuck on an old version.
+// - The page itself: network first (so each new release arrives), the cached copy only when offline.
+// - Hashed /assets/ files: cache first (their names change with every release).
+// - version.json and this file: never cached here, so the app can always see which version is live.
+// - Each release registers sw.js?v=<build>, so a fresh worker and cache come with it and old caches are removed.
 // Firestore and other sites are never cached here (Firestore keeps its own offline copy).
-const CACHE = "nmconnect-patient-v1";
+const VERSION = new URL(self.location.href).searchParams.get("v") || "1";
+const CACHE = "nmconnect-patient-" + VERSION;
 const SHELL = ["/patient/", "/patient/manifest.webmanifest", "/patient/apple-touch-icon.png", "/patient/icon-192.png"];
+const NEVER_CACHE = ["/patient/version.json", "/patient/sw.js"];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(
+    caches.open(CACHE)
+      .then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" }))))
+      // The very first install takes over at once. Later ones wait until the patient taps "Update" (or reopens the app),
+      // so a page that is open keeps working with the files it started with.
+      .then(() => { if (!self.registration.active) return self.skipWaiting(); }),
+  );
+});
+
+self.addEventListener("message", (e) => {
+  if (e.data === "skip-waiting") self.skipWaiting();
 });
 
 self.addEventListener("activate", (e) => {
@@ -20,13 +35,13 @@ self.addEventListener("fetch", (e) => {
   const req = e.request;
   const url = new URL(req.url);
   if (req.method !== "GET" || url.origin !== location.origin) return;
+  if (NEVER_CACHE.includes(url.pathname)) return;
 
   if (req.mode === "navigate") {
     e.respondWith(
       fetch(req)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put("/patient/", copy));
+          if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put("/patient/", copy)); }
           return res;
         })
         .catch(() => caches.match("/patient/")),

@@ -217,7 +217,7 @@ export class PatientDemoDriver extends DemoDriver implements PatientDriver {
   async register(email: string, _password: string, person: Omit<Person, "id" | "accountId" | "createdAt">) {
     const uid = `u${++this.seq}`;
     this.data.users.push({ id: uid, uid, name: person.name, email: email.trim(), phone: person.mobile, role: "PATIENT", hospitalId: person.hospitalId });
-    this.data.people.push({ ...person, id: `pp${++this.seq}`, accountId: uid, createdAt: Date.now() });
+    this.data.people.push({ ...person, id: `new-pp${++this.seq}`, accountId: uid, createdAt: Date.now() });
     return this.signIn(email);
   }
 
