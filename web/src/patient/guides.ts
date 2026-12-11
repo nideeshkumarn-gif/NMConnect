@@ -2,7 +2,8 @@
 // General sample text: the department must review it and replace it with its own approved protocols.
 import type { ServiceType } from "../model";
 
-const PREP_KEY: Record<ServiceType, string> = {
+/** Types not listed get the general preparation text. */
+const PREP_KEY: Partial<Record<ServiceType, string>> = {
   PET_CT_FDG: "fdg", PET_CT_PSMA: "psma", PET_CT_DOTA: "dota", BONE_SCAN: "bone", THYROID_SCAN: "thyroid",
   RENAL_DTPA: "renal", RENAL_DMSA: "renal", MYOCARDIAL_PERFUSION: "mpi", HIDA: "hida", PARATHYROID: "general",
   OPD_CONSULT: "opd", I131_THERAPY: "i131", LU177_PSMA: "lu177", LU177_DOTATATE: "lu177",
@@ -84,8 +85,8 @@ const EXPECT: Record<string, string> = {
 };
 
 export const PrepGuide = {
-  forType: (t: ServiceType) => [...(SPECIFIC[PREP_KEY[t]] ?? []), ...COMMON],
-  whatToExpect: (t: ServiceType) => EXPECT[PREP_KEY[t]] ?? "Our team will explain each step when you arrive. You can ask us anything.",
+  forType: (t: ServiceType) => [...(SPECIFIC[PREP_KEY[t] ?? "general"] ?? []), ...COMMON],
+  whatToExpect: (t: ServiceType) => EXPECT[PREP_KEY[t] ?? "general"] ?? "Our team will explain each step when you arrive. You can ask us anything.",
 };
 
 const COMFORT: string[] = [

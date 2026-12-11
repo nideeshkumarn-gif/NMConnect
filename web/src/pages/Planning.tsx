@@ -6,6 +6,8 @@ import {
 } from "../model";
 import { Card, Empty, Modal, Muted, OpenFileButton, PriorityFields, PriorityTag, Section } from "../ui";
 import { PlanningCalendar } from "./Calendar";
+import { ToPlanList } from "./PlanList";
+import { PrintScheduleDialog } from "./PrintSchedule";
 import { MobilityChip, usePeople } from "./Patients";
 
 /** Gamma scans are planned once a few similar requests have come in. */
@@ -16,6 +18,7 @@ export function Planning() {
   const { rows: slots } = useCollection("openSlots");
   const [calType, setCalType] = useState<ServiceType>("PET_CT_FDG");
   const [dates, setDates] = useState<Partial<Record<ServiceType, string>>>({});
+  const [printing, setPrinting] = useState(false);
 
   const waiting = appts.filter((a) => isUnplanned(a) && isScan(a.type));
   const groups = new Map<ServiceType, Appointment[]>();
@@ -28,11 +31,16 @@ export function Planning() {
 
   return (
     <>
-      <h1>Scan planning</h1>
-      <p className="muted" style={{ marginTop: -10, marginBottom: 20 }}>
-        Patients send their requisition form without a date. Group similar requests, pick a date and time, and everyone in the batch is told.
-      </p>
+      <div className="title-row">
+        <h1>Scan planning</h1>
+        <button className="btn-outline" onClick={() => setPrinting(true)}>Print schedule</button>
+      </div>
+      {printing && <PrintScheduleDialog onClose={() => setPrinting(false)} />}
 
+      <div className="plan-split">
+      <Section title="Still to be planned" count={waiting.length}>
+        <ToPlanList onDragType={(a) => setCalType(a.type)} />
+      </Section>
       <Section title="Planning calendar">
         <PlanningCalendar
           type={calType}
@@ -44,6 +52,7 @@ export function Planning() {
           }}
         />
       </Section>
+      </div>
 
       {liveSlots.length > 0 && (
         <Section title="Freed slots from cancellations" count={liveSlots.length}>
@@ -58,7 +67,7 @@ export function Planning() {
         </Section>
       )}
 
-      <Section title="Waiting for a date" count={waiting.length}>
+      <Section title="Plan a batch by scan type" count={waiting.length}>
         {loading ? <Empty>Loading…</Empty> : ordered.length === 0 ? <Card><Empty>No scan requests waiting. New requests appear here.</Empty></Card> : (
           ordered.map(([type, list]) => (
             <Group key={type} type={type} list={list} date={dates[type] ?? ""} setDate={(v) => setDates((d) => ({ ...d, [type]: v }))} onCalendar={() => { setCalType(type); window.scrollTo({ top: 0, behavior: "smooth" }); }} />

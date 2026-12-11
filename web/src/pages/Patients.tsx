@@ -9,18 +9,26 @@ import { Card, Chips, Empty, Modal, Muted, PriorityFields, StatusChip } from "..
 /** Patient profiles, plus older accounts that have no profile yet. */
 export function usePeople() {
   const { rows: people, loading } = useCollection("people");
-  const { rows: users } = useCollection("users");
+  const { rows: users, loading: usersLoading } = useCollection("users");
   const withProfile = new Set(people.map((p) => p.accountId));
   const legacy: Person[] = users.filter((u) => !withProfile.has(u.uid)).map((u) => ({
     id: "", accountId: u.uid, name: u.name, sex: "OTHER", age: 0, mobility: "WALKING", category: "CIVIL",
     servingName: "", servingRank: "", relation: "SELF", mobile: u.phone, hospitalId: u.hospitalId, createdAt: 0, serviceNumber: "", unit: "",
   }));
-  return { people: [...people, ...legacy], loading };
+  return { people: [...people, ...legacy], loading: loading || usersLoading };
 }
 
 export const personKey = (p: Person) => p.id || "acct:" + p.accountId;
 /** Appointments belonging to a profile (older ones without personId match by account). */
 export const isFor = (a: Appointment, p: Person) => (a.personId ? a.personId === p.id : a.patientId === p.accountId && (!p.id || p.relation === "SELF"));
+
+/** "Hav R. Kumar · Service · Son" — who the patient is entitled through, for lists. */
+export function servingLine(p: Person | undefined): string {
+  if (!p) return "";
+  const who = [p.servingRank, p.servingName].filter(Boolean).join(" ");
+  return [who, p.category !== "CIVIL" ? PERSON_CATEGORY_LABEL[p.category] : "", p.relation !== "SELF" ? RELATION_LABEL[p.relation] : ""]
+    .filter(Boolean).join(" · ");
+}
 
 export function MobilityChip({ m }: { m: Person["mobility"] }) {
   if (m === "WALKING") return <span className="muted">Walking</span>;

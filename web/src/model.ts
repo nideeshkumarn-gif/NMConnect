@@ -33,6 +33,38 @@ export const SERVICE_TYPES = {
   MYOCARDIAL_PERFUSION: { label: "Myocardial perfusion scan", category: "GAMMA" },
   HIDA: { label: "Hepatobiliary (HIDA) scan", category: "GAMMA" },
   PARATHYROID: { label: "Parathyroid scan", category: "GAMMA" },
+  // Round 4: the gamma reporting app's study list.
+  THREE_PHASE_BONE: { label: "Three-phase bone scan", category: "GAMMA" },
+  RAIU: { label: "Radioiodine uptake (RAIU)", category: "GAMMA" },
+  I131_WBS: { label: "I-131 whole body scan", category: "GAMMA" },
+  PARATHYROID_DUAL: { label: "Parathyroid scan (dual isotope)", category: "GAMMA" },
+  RENAL_DTPA_ACEI: { label: "Renal DTPA with ACE inhibitor", category: "GAMMA" },
+  RENAL_DTPA_DONOR: { label: "Renal DTPA (renal donor)", category: "GAMMA" },
+  RENAL_EC: { label: "Renal EC (dynamic)", category: "GAMMA" },
+  DRCG: { label: "Direct radionuclide cystography (DRCG)", category: "GAMMA" },
+  MPI_PHARMA: { label: "Myocardial perfusion (pharmacological stress)", category: "GAMMA" },
+  MPI_REST: { label: "Myocardial perfusion (rest / viability)", category: "GAMMA" },
+  MUGA: { label: "MUGA (gated blood pool)", category: "GAMMA" },
+  LUNG_VQ: { label: "Lung V/Q scan", category: "GAMMA" },
+  LUNG_PERFUSION: { label: "Lung perfusion scan", category: "GAMMA" },
+  MAA_SHUNT: { label: "MAA scan (right-to-left shunt)", category: "GAMMA" },
+  LIVER_SCAN: { label: "Liver scan (HIDA, sulphur colloid, RBC)", category: "GAMMA" },
+  GASTRIC_EMPTYING: { label: "Gastric emptying (solid)", category: "GAMMA" },
+  GASTRIC_EMPTYING_LIQUID: { label: "Gastric emptying (liquid)", category: "GAMMA" },
+  GE_REFLUX: { label: "GE reflux study", category: "GAMMA" },
+  GI_BLEED: { label: "GI bleed scan", category: "GAMMA" },
+  MECKELS: { label: "Meckel's scan", category: "GAMMA" },
+  HSA_PROTEIN_LOSS: { label: "Tc-99m HSA scan (protein loss)", category: "GAMMA" },
+  SALIVARY: { label: "Salivary scintigraphy", category: "GAMMA" },
+  LYMPHO_LIMBS: { label: "Lymphoscintigraphy (limbs)", category: "GAMMA" },
+  SENTINEL_NODE: { label: "Lymphoscintigraphy / sentinel node", category: "GAMMA" },
+  MIBG: { label: "MIBG scan", category: "GAMMA" },
+  BRAIN_SPECT: { label: "Brain perfusion SPECT", category: "GAMMA" },
+  DACRYO: { label: "Dacryoscintigraphy", category: "GAMMA" },
+  HSSG: { label: "Hysterosalpingoscintigraphy (HSSG)", category: "GAMMA" },
+  TESTICULAR: { label: "Testicular scintigraphy", category: "GAMMA" },
+  PLEURO_PERITONEAL: { label: "Pleuro-peritoneal scan", category: "GAMMA" },
+  OTHER_GAMMA: { label: "Other gamma scan", category: "GAMMA" },
   OPD_CONSULT: { label: "OPD consultation", category: "OPD" },
   I131_THERAPY: { label: "I-131 therapy (thyroid)", category: "THERAPY" },
   LU177_PSMA: { label: "Lu-177 PSMA therapy", category: "THERAPY" },
@@ -78,7 +110,25 @@ export interface Appointment {
   priorityReason: string;
   /** When the patient confirmed from the 2-day reminder, 0 = not yet. */
   patientConfirmedAt: number;
+  /** Scan details staff fill in for the reporting worklist (round 5). */
+  diagnosis: string;
+  indication: string;
+  referrerName: string;
+  referrerRank: string;
+  referrerSpeciality: string;
+  previousScanId: string;
+  /** PET only: why the scan is being done (round 6). "" = not set. */
+  petCategory: PetCategory;
 }
+
+export type PetCategory = "" | "FRESH" | "INTERIM" | "FOLLOW_UP" | "RECURRENCE";
+export const PET_CATEGORY_LABEL: Record<Exclude<PetCategory, "">, string> = {
+  FRESH: "Fresh case", INTERIM: "Interim response", FOLLOW_UP: "Follow-up", RECURRENCE: "Recurrence",
+};
+
+export const SCAN_DETAIL_FIELDS = ["diagnosis", "indication", "referrerRank", "referrerName", "referrerSpeciality", "previousScanId", "petCategory"] as const;
+export type ScanDetails = Pick<Appointment, (typeof SCAN_DETAIL_FIELDS)[number]>;
+export const NO_SCAN_DETAILS: ScanDetails = { diagnosis: "", indication: "", referrerName: "", referrerRank: "", referrerSpeciality: "", previousScanId: "", petCategory: "" };
 
 export type Source = "OPD" | "WARD" | "ICU";
 export const SOURCE_LABEL: Record<Source, string> = { OPD: "OPD", WARD: "Ward", ICU: "ICU" };
@@ -123,6 +173,11 @@ export interface Person {
   createdAt: number;
   serviceNumber: string;
   unit: string;
+  /** Added by staff for a patient without the app (round 5); accountId is then "". */
+  addedByStaff?: boolean;
+  /** Where the patient is staying now, and roughly how long it takes to reach the hospital (round 6). */
+  residence?: string;
+  travelTime?: string;
 }
 
 // ---------- Teleconsultation ----------
@@ -220,6 +275,36 @@ export function dayKind(sd: ScanDay, dayStart: number): DayKind {
 
 // ---------- Follow-up of scanned patients (staff only) ----------
 
+/** followUpRequests/{id}: a question the patient sees and answers in the app (round 4). */
+export interface FollowUpRequest {
+  id: string;
+  patientId: string;
+  personId: string;
+  patientName: string;
+  appointmentId: string;
+  reportId: string;
+  type: ServiceType;
+  message: string;
+  createdBy: string;
+  createdAt: number;
+  status: "OPEN" | "ANSWERED" | "CLOSED";
+  lastReplyAt: number;
+  lastReplyBy: string;
+}
+
+/** followUpRequests/{id}/replies/{id} */
+export interface FollowUpReply {
+  id: string;
+  fromUid: string;
+  fromName: string;
+  fromStaff: boolean;
+  text: string;
+  fileUrl: string;
+  fileName: string;
+  mime: string;
+  createdAt: number;
+}
+
 export interface FollowUp {
   id: string;
   appointmentId: string;
@@ -236,6 +321,9 @@ export interface FollowUp {
   status: "OPEN" | "CLOSED";
   updatedAt: number;
   updatedBy: string;
+  /** "REPORTER" when a reporting app created it (round 4 §5); kept on save. */
+  source?: string;
+  reason?: string;
 }
 
 /** PET and gamma scans are requested without a date; staff plan the date later. */
@@ -501,6 +589,13 @@ export const Messages = {
   followUpRequest(type: ServiceType): [string, string] {
     return ["A quick follow-up from us", `How are you doing after your ${serviceLabel(type)}? Please send us your histopathology report or any new test results in Send documents, and tell us how you're feeling.`];
   },
+  /** Default question for a new follow-up request. */
+  followUpQuestion(): string {
+    return "Please send your histopathology report and tell us how you are.";
+  },
+  followUpRequestCreated(message: string): [string, string] {
+    return ["A quick follow-up from us", `${message.trim()} You can reply or send documents in the app under Follow-up.`];
+  },
   doctorReplied(doctorName: string): [string, string] {
     return [`${doctorName} replied`, "You have a new message in your teleconsultation. Tap Teleconsult to read it."];
   },
@@ -513,6 +608,10 @@ export const Messages = {
   therapyPlanned(p: TherapyPlan, c: Cycle): [string, string] {
     const inv = p.investigationsNeeded.trim() ? ` (${p.investigationsNeeded.trim()})` : "";
     return ["Your therapy date is set", `${serviceLabel(p.type)}, cycle ${c.number} of ${p.totalCycles}, on ${Dates.dateTime(c.date)}. Before it, please send your recent investigations${inv} in Send documents, and tell us how you're feeling in My therapy.`];
+  },
+  appointmentMoved(a: Appointment, dateTime: number, reason: string): [string, string] {
+    const why = reason.trim() ? ` Reason: ${reason.trim().replace(/[.\s]+$/, "")}.` : "";
+    return ["Your appointment date has changed", `Your ${serviceLabel(a.type)} is now on ${Dates.dateTime(dateTime)} (it was ${Dates.date(a.dateTime)}).${why} We're sorry for any inconvenience. If the new date is difficult, just let us know in the app.`];
   },
   therapyMoved(p: TherapyPlan, c: Cycle, oldDate: number): [string, string] {
     return ["Your therapy date has changed", `${serviceLabel(p.type)}, cycle ${c.number}, is now on ${Dates.dateTime(c.date)} (it was ${Dates.date(oldDate)}). We're sorry for any inconvenience. Please let us know if the new date is difficult for you.`];

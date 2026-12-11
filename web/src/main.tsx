@@ -4,6 +4,7 @@ import { App } from "./App";
 import type { Driver } from "./backend";
 import { DemoDriver } from "./demoDriver";
 import { FirebaseDriver, hasFirebaseConfig } from "./firebaseDriver";
+import "@fontsource-variable/inter";
 import "./styles.css";
 import { initTheme } from "./theme";
 

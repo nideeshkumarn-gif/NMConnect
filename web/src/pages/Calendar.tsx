@@ -1,9 +1,19 @@
 import { useState } from "react";
 import { useApp, useCollection } from "../data";
 import {
-  Appointment, DAY_NAMES, Dates, SERVICE_TYPES, ServiceType, dayKind, isScan, scanDayFor, serviceLabel,
+  Appointment, DAY_NAMES, Dates, Messages, Rules, SERVICE_TYPES, ServiceType, dayKind, isScan, scanDayFor, serviceLabel,
 } from "../model";
-import { Card, Muted, PriorityTag, StatusChip } from "../ui";
+import { Card, Modal, Muted, OpenFileButton, PriorityTag, StatusChip } from "../ui";
+import { downloadText, worklistCsv, worklistFileName } from "../worklist";
+import { AddPatientDialog, DetailsDialog, MissingTag } from "./ScanDetails";
+import { isFor, servingLine, usePeople } from "./Patients";
+
+/** Drag data type for an appointment id (from the planning list or a calendar day). */
+export const DRAG_TYPE = "application/x-nm-appointment";
+export function dragAppt(e: React.DragEvent, a: Appointment) {
+  e.dataTransfer.setData(DRAG_TYPE, a.id);
+  e.dataTransfer.effectAllowed = "move";
+}
 
 export const SCAN_TYPES = (Object.keys(SERVICE_TYPES) as ServiceType[]).filter(isScan);
 const counted = (a: Appointment) => a.dateTime > 0 && a.status !== "CANCELLED" && a.status !== "NO_SHOW";
@@ -19,8 +29,24 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
   const { rows: appts } = useCollection("appointments");
   const { rows: scanDays } = useCollection("scanDays");
   const { rows: holidays } = useCollection("holidays");
+  const { people } = usePeople();
   const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).getTime(); });
   const [picked, setPicked] = useState<number | null>(null);
+  const [moving, setMoving] = useState<Appointment | null>(null);
+  const [editing, setEditing] = useState<Appointment | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [dropOn, setDropOn] = useState<number | null>(null);
+  const [planning, setPlanning] = useState<{ a: Appointment; day: number } | null>(null);
+  const [moveTo, setMoveTo] = useState(0);
+  /** A patient dropped on a day: plan an unplanned request, or move a planned one. */
+  const dropped = (id: string, day: number) => {
+    const a = appts.find((x) => x.id === id);
+    if (!a) return;
+    setPicked(day);
+    if (a.dateTime === 0) setPlanning({ a, day });
+    else if (!Dates.sameDay(a.dateTime, day)) { setMoveTo(day); setMoving(a); }
+  };
+  const personOf = (a: Appointment) => people.find((p) => isFor(a, p));
 
   const sd = scanDayFor(type, scanDays);
   const booked = appts.filter((a) => a.type === type && counted(a));
@@ -63,17 +89,21 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
           const holiday = holidays.find((h) => Dates.sameDay(h.date, day));
           const n = booked.filter((a) => Dates.sameDay(a.dateTime, day)).length;
           const past = day < Dates.today();
-          const full = sd.capacity > 0 && n >= sd.capacity;
+          const full = sd.capacity > 0 && n === sd.capacity;
+          const over = sd.capacity > 0 && n > sd.capacity;
           return (
             <button
               key={day}
               type="button"
-              className={`cal-day k-${holiday ? "closed" : kind} ${past ? "past" : ""} ${picked === day ? "sel" : ""} ${day === Dates.today() ? "today" : ""}`}
+              onDragOver={(e) => { if (!past && e.dataTransfer.types.includes(DRAG_TYPE)) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; setDropOn(day); } }}
+              onDragLeave={() => setDropOn((d) => (d === day ? null : d))}
+              onDrop={(e) => { e.preventDefault(); setDropOn(null); const id = e.dataTransfer.getData(DRAG_TYPE); if (id) dropped(id, day); }}
+              className={`cal-day k-${holiday ? "closed" : kind} ${past ? "past" : ""} ${picked === day ? "sel" : ""} ${day === Dates.today() ? "today" : ""} ${dropOn === day ? "drop" : ""}`}
               onClick={() => setPicked(day)}
             >
               <span className="cal-num">{new Date(day).getDate()}</span>
               {holiday ? <small>{holiday.name}</small> : kind === "extra" ? <small>Extra</small> : kind === "closed" ? <small>Closed</small> : null}
-              {n > 0 && <span className={`cal-count ${full ? "full" : ""}`}>{n}{sd.capacity ? `/${sd.capacity}` : ""}</span>}
+              {n > 0 && <span className={`cal-count ${full ? "full" : ""} ${over ? "over" : ""}`} title={sd.capacity ? `${n} of ${sd.capacity} booked` : `${n} booked`}>{n}{sd.capacity ? `/${sd.capacity}` : ""}</span>}
             </button>
           );
         })}
@@ -87,6 +117,7 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
               <Muted>
                 {pickedHoliday ? `Holiday: ${pickedHoliday.name}` : pickedKind === "regular" ? `Usual ${serviceLabel(type)} day` : pickedKind === "extra" ? "Extra day opened" : pickedKind === "closed" ? "Closed for this scan" : `Not a usual ${serviceLabel(type)} day`}
                 {" · "}{pickedList.length} booked{sd.capacity ? ` of ${sd.capacity}` : ""}
+                {sd.capacity > 0 && pickedList.length > sd.capacity && <b className="bad-text"> · {pickedList.length - sd.capacity} over capacity</b>}
               </Muted>
             </div>
             {picked >= Dates.today() && !pickedHoliday && (
@@ -95,6 +126,10 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
                 {pickedKind === "extra" && <button className="btn-outline" disabled={busy} onClick={() => save({ extraDates: sd.extraDates.filter((d) => !Dates.sameDay(d, picked)) }, "Extra day removed.")}>Remove extra day</button>}
                 {pickedKind === "regular" && <button className="btn-outline" disabled={busy} onClick={() => save({ closedDates: [...sd.closedDates, picked] }, "Day closed for this scan.")}>Close this day</button>}
                 {pickedKind === "closed" && <button className="btn-outline" disabled={busy} onClick={() => save({ closedDates: sd.closedDates.filter((d) => !Dates.sameDay(d, picked)) }, "Day reopened.")}>Reopen</button>}
+                <button className="btn-outline" onClick={() => setAdding(true)}>Add patient</button>
+                {pickedList.length > 0 && (
+                  <button className="btn-outline" onClick={() => downloadText(worklistFileName(type, picked), worklistCsv(type, pickedList, personOf))}>Export worklist</button>
+                )}
                 {(pickedKind === "regular" || pickedKind === "extra") && waiting > 0 && (
                   <button onClick={() => onPlanOn(picked)}>Plan {waiting} waiting on this day</button>
                 )}
@@ -105,11 +140,19 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
             <table className="table" style={{ marginTop: 8 }}>
               <tbody>
                 {pickedList.map((a) => (
-                  <tr key={a.id}>
+                  <tr key={a.id} draggable={a.status === "CONFIRMED" && a.dateTime >= Date.now()} onDragStart={(e) => dragAppt(e, a)} className={a.status === "CONFIRMED" && a.dateTime >= Date.now() ? "draggable" : ""}>
                     <td className="nowrap">{Dates.time(a.dateTime)}</td>
-                    <td><b>{a.patientName}</b><PriorityTag a={a} /></td>
+                    <td>
+                      <b>{a.patientName}</b><PriorityTag a={a} /> <MissingTag a={a} p={personOf(a)} />
+                      {servingLine(personOf(a)) && <Muted>{servingLine(personOf(a))}</Muted>}
+                    </td>
                     <td>{a.doctorName}</td>
                     <td><StatusChip status={a.status} /></td>
+                    <td className="nowrap">{a.requisitionUrl ? <OpenFileButton fileRef={a.requisitionUrl} label="Requisition" /> : <span className="muted">No form</span>}</td>
+                    <td className="nowrap actions">
+                      <button className="btn-outline" onClick={() => setEditing(a)}>Details</button>
+                      {a.dateTime >= Date.now() && a.status === "CONFIRMED" && <button className="btn-outline" onClick={() => setMoving(a)}>Move</button>}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -118,6 +161,10 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
         </div>
       )}
 
+      {moving && <MoveDialog a={moving} day={moveTo} onClose={() => { setMoving(null); setMoveTo(0); }} />}
+      {planning && <PlanDropDialog a={planning.a} day={planning.day} onClose={() => setPlanning(null)} />}
+      {editing && <DetailsDialog a={editing} onClose={() => setEditing(null)} />}
+      {adding && picked && <AddPatientDialog type={type} day={picked} onClose={() => setAdding(false)} />}
       <WeeklySettings key={type} type={type} />
     </Card>
   );
@@ -156,5 +203,82 @@ function WeeklySettings({ type }: { type: ServiceType }) {
         Save
       </button>
     </div>
+  );
+}
+
+/** Moves one planned patient to another day; the patient is told gently, with the reason if given. */
+function MoveDialog({ a, day: initialDay = 0, onClose }: { a: Appointment; day?: number; onClose: () => void }) {
+  const { staff, run, busy } = useApp();
+  const { rows: holidays } = useCollection("holidays");
+  const { rows: scanDays } = useCollection("scanDays");
+  const sd = scanDayFor(a.type, scanDays);
+  const old = new Date(a.dateTime);
+  const p = (n: number) => String(n).padStart(2, "0");
+  const [day, setDay] = useState(initialDay ? Dates.toInput(initialDay) : "");
+  const [time, setTime] = useState(`${p(old.getHours())}:${p(old.getMinutes())}`);
+  const [reason, setReason] = useState("");
+  const dayMs = day ? Dates.fromInput(day) : 0;
+  const kind = dayMs ? dayKind(sd, dayMs) : null;
+  const [hh, mm] = time.split(":").map(Number);
+  const newAt = dayMs ? Dates.at(dayMs, hh || 0, mm || 0) : 0;
+  return (
+    <Modal title={`Move ${a.patientName}`} onClose={onClose}>
+      <Muted>{serviceLabel(a.type)} · now {Dates.dateTime(a.dateTime)}</Muted>
+      <div className="row">
+        <label className="field" style={{ margin: 0 }}><span>New date</span>
+          <input type="date" min={Dates.toInput(Date.now())} value={day} onChange={(e) => setDay(e.target.value)} />
+        </label>
+        <label className="field" style={{ margin: 0 }}><span>Time</span>
+          <input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+        </label>
+      </div>
+      {kind && kind !== "regular" && kind !== "extra" && <div className="notice" style={{ marginTop: 10 }}>{kind === "closed" ? "This day is closed for this scan." : `Not a usual ${serviceLabel(a.type)} day.`}</div>}
+      <label className="field"><span>Reason (optional, shown to the patient)</span>
+        <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. tracer delivery delayed" />
+      </label>
+      {newAt > 0 && <Muted>The patient will be told: “{Messages.appointmentMoved(a, newAt, reason)[1]}”</Muted>}
+      <div className="modal-actions">
+        <button className="btn-outline" onClick={onClose}>Cancel</button>
+        <button disabled={busy || !newAt} onClick={async () => { if (await run(() => staff.moveAppointment(a, newAt, reason, holidays), `Moved. ${a.patientName} has been told.`)) onClose(); }}>Move and tell patient</button>
+      </div>
+    </Modal>
+  );
+}
+
+/** A waiting request dropped on a calendar day: pick a time and plan it. */
+function PlanDropDialog({ a, day, onClose }: { a: Appointment; day: number; onClose: () => void }) {
+  const { staff, run, busy } = useApp();
+  const { rows: holidays } = useCollection("holidays");
+  const { rows: doctors } = useCollection("doctors");
+  const { rows: appts } = useCollection("appointments");
+  const { rows: scanDays } = useCollection("scanDays");
+  const sd = scanDayFor(a.type, scanDays);
+  const [slot, setSlot] = useState(Dates.slots[0].join(":"));
+  const [doctor, setDoctor] = useState("");
+  const [hh, mm] = slot.split(":").map(Number);
+  const when = Dates.at(day, hh, mm);
+  const kind = dayKind(sd, day);
+  const err = Rules.validateDate(day, holidays);
+  const booked = appts.filter((x) => x.type === a.type && x.dateTime > 0 && Dates.sameDay(x.dateTime, day) && x.status !== "CANCELLED" && x.status !== "NO_SHOW").length;
+  return (
+    <Modal title={`Plan ${a.patientName}`} onClose={onClose}>
+      <Muted>{serviceLabel(a.type)} on {Dates.date(day)} · {booked}{sd.capacity ? `/${sd.capacity}` : ""} booked</Muted>
+      <div className="row">
+        <select value={slot} onChange={(e) => setSlot(e.target.value)} aria-label="Reporting time">
+          {Dates.slots.map((t) => <option key={t.join(":")} value={t.join(":")}>{Dates.slotLabel(t)}</option>)}
+        </select>
+        <select value={doctor} onChange={(e) => setDoctor(e.target.value)} aria-label="Doctor">
+          <option value="">Doctor (optional)</option>
+          {[...doctors].sort((x, y) => x.name.localeCompare(y.name)).map((d) => <option key={d.id} value={d.name}>{d.name}</option>)}
+        </select>
+      </div>
+      {err && <div className="error">{err}</div>}
+      {!err && (kind === "off" || kind === "closed") && <div className="notice" style={{ marginTop: 10 }}>Not a usual {serviceLabel(a.type)} day.</div>}
+      {!err && sd.capacity > 0 && booked >= sd.capacity && <div className="notice" style={{ marginTop: 10 }}>This goes over the limit of {sd.capacity}.</div>}
+      <div className="modal-actions">
+        <button className="btn-outline" onClick={onClose}>Cancel</button>
+        <button disabled={busy || !!err} onClick={async () => { if (await run(() => staff.plan([a], when, doctor, holidays), `Planned for ${Dates.dateTime(when)}. ${a.patientName} has been told.`)) onClose(); }}>Plan and notify</button>
+      </div>
+    </Modal>
   );
 }
