@@ -33,14 +33,29 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Free, serverless update check for the patient app: asks GitHub for the newest release
- * (made by publish.yml, tagged v0.2.<build number>) and compares it with this build.
+ * Free, serverless update check: asks GitHub for the newest release made by publish.yml and
+ * compares its build number with this build.
+ * - Patient app: the latest release, tagged v0.2.<build>, asset NMConnect.apk.
+ * - Staff app: the newest pre-release tagged staff-v0.2.<build>, asset NMConnect-Staff.apk
+ *   (a pre-release never becomes "latest", so the patient QR link is unaffected).
  */
 object AppUpdate {
-    private const val LATEST_API = "https://api.github.com/repos/nideeshkumarn-gif/NMConnect/releases/latest"
-    const val APK_URL = "https://github.com/nideeshkumarn-gif/NMConnect/releases/latest/download/NMConnect.apk"
+    private const val REPO_API = "https://api.github.com/repos/nideeshkumarn-gif/NMConnect/releases"
+    private val isStaff get() = BuildConfig.AUDIENCE == "STAFF"
+    val APK_URL: String
+        get() = if (isStaff) "https://github.com/nideeshkumarn-gif/NMConnect/releases" else
+            "https://github.com/nideeshkumarn-gif/NMConnect/releases/latest/download/NMConnect.apk"
     private const val PREFS = "app_update"
     private const val CHECK_EVERY_MS = 6 * 60 * 60 * 1000L
+
+    private fun get(url: String): String {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 8000; readTimeout = 8000
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("User-Agent", "NMConnect-app")
+        }
+        return try { conn.inputStream.bufferedReader().use { it.readText() } } finally { conn.disconnect() }
+    }
 
     /** The newest published build number, or null if unknown. Checks GitHub at most every 6 hours. */
     suspend fun latestBuild(context: Context): Int? = withContext(Dispatchers.IO) {
@@ -48,18 +63,32 @@ object AppUpdate {
         val cached = prefs.getInt("latest", 0)
         if (System.currentTimeMillis() - prefs.getLong("checkedAt", 0L) < CHECK_EVERY_MS) return@withContext cached.takeIf { it > 0 }
         runCatching {
-            val conn = (URL(LATEST_API).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 8000; readTimeout = 8000
-                setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "NMConnect-app")
+            val prefix = if (isStaff) "staff-v" else "v"
+            val asset = if (isStaff) "NMConnect-Staff.apk" else "NMConnect.apk"
+            val releases = if (isStaff) org.json.JSONArray(get("$REPO_API?per_page=30"))
+            else org.json.JSONArray().put(org.json.JSONObject(get("$REPO_API/latest")))
+            var best = 0
+            var url = ""
+            for (i in 0 until releases.length()) {
+                val r = releases.getJSONObject(i)
+                val tag = r.optString("tag_name")
+                if (!tag.startsWith(prefix)) continue
+                val n = tag.substringAfterLast('.').toIntOrNull() ?: continue
+                if (n <= best) continue
+                val assets = r.optJSONArray("assets") ?: continue
+                for (j in 0 until assets.length()) {
+                    val a = assets.getJSONObject(j)
+                    if (a.optString("name") == asset) { best = n; url = a.optString("browser_download_url") }
+                }
             }
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            conn.disconnect()
-            val tag = Regex("\"tag_name\"\\s*:\\s*\"v?[0-9]+\\.[0-9]+\\.([0-9]+)\"").find(body)?.groupValues?.get(1)?.toIntOrNull()
-            if (tag != null) prefs.edit().putInt("latest", tag).putLong("checkedAt", System.currentTimeMillis()).apply()
-            tag
+            if (best > 0) prefs.edit().putInt("latest", best).putString("url", url).putLong("checkedAt", System.currentTimeMillis()).apply()
+            best.takeIf { it > 0 }
         }.getOrNull() ?: cached.takeIf { it > 0 }
     }
+
+    private fun apkUrl(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("url", null)?.takeIf { it.isNotBlank() }
+            ?: "https://github.com/nideeshkumarn-gif/NMConnect/releases/latest/download/NMConnect.apk"
 
     /** Downloads the new APK into the app's own folder; returns the file when done. */
     suspend fun download(context: Context, onProgress: (Float) -> Unit): File? = withContext(Dispatchers.IO) {
@@ -68,7 +97,7 @@ object AppUpdate {
         file.delete()
         val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val id = dm.enqueue(
-            DownloadManager.Request(Uri.parse(APK_URL))
+            DownloadManager.Request(Uri.parse(apkUrl(context)))
                 .setTitle("NMConnect update")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
                 .setDestinationUri(Uri.fromFile(file))
@@ -102,7 +131,7 @@ object AppUpdate {
 /** A gentle card on Home when a newer version of the patient app is available. Shown only in release builds. */
 @Composable
 fun UpdateBanner() {
-    if (BuildConfig.DEBUG || BuildConfig.AUDIENCE == "STAFF") return
+    if (BuildConfig.DEBUG) return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var latest by remember { mutableStateOf<Int?>(null) }
@@ -118,7 +147,7 @@ fun UpdateBanner() {
             when {
                 failed -> "The download didn't finish. Please check your internet and try again."
                 progress != null -> "Downloading… When it's done, tap Install. You'll stay signed in."
-                else -> "It has small improvements and takes about a minute. You'll stay signed in."
+                else -> if (BuildConfig.AUDIENCE == "STAFF") "Tap Update now to install it. You'll stay signed in." else "It has small improvements and takes about a minute. You'll stay signed in."
             }
         )
         progress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }

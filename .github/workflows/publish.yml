@@ -2,7 +2,7 @@ name: Publish patient app
 
 # Every push to main publishes the patient app as the newest GitHub Release, so the
 # QR code link (releases/latest/download/NMConnect.apk) always gives the latest version.
-# The staff app is NOT published publicly; it is attached to the workflow run instead.
+# The staff app is published as a separate pre-release (staff-v0.2.N) for its in-app update banner.
 
 on:
   push:
@@ -71,7 +71,19 @@ jobs:
             --notes "Patient app. Scan the QR code at the department, or download NMConnect.apk below and open it on your Android phone." \
             --latest
 
-      - name: Keep the staff app with this run (not public)
+      - name: Publish the staff app as a pre-release (for the in-app update banner)
+        if: steps.key.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A pre-release never becomes "latest", so the patient QR / download link is unaffected.
+          # The staff app only works for logins marked STAFF, so having the file online is harmless.
+          gh release create "staff-v0.2.${{ github.run_number }}" NMConnect-Staff.apk \
+            --title "NMConnect Staff ${{ github.run_number }}" \
+            --notes "Staff app (department use only). Staff phones are told about this update inside the app." \
+            --prerelease --latest=false
+
+      - name: Keep the staff app with this run
         if: steps.key.outputs.ok == 'true'
         uses: actions/upload-artifact@v4
         with:

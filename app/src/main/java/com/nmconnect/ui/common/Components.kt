@@ -6,6 +6,10 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -304,4 +308,54 @@ fun <T> SearchPicker(title: String, options: List<T>, selected: T?, label: (T) -
         },
         confirmButton = { TextButton(onClick = { open = false }) { Text("Close") } },
     )
+}
+
+/**
+ * A raised, soft 3D tile: a gentle top-to-bottom gradient, a light top edge and a soft shadow,
+ * with an icon in a small raised circle. Sinks slightly when pressed.
+ */
+@Composable
+fun Tile3D(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier = Modifier,
+    badge: Int = 0,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val shape = RoundedCornerShape(22.dp)
+    val top = androidx.compose.ui.graphics.lerp(scheme.surfaceContainerLowest, scheme.primaryContainer, 0.35f)
+    val bottom = androidx.compose.ui.graphics.lerp(scheme.surfaceContainerLowest, scheme.primaryContainer, 0.95f)
+    Box(
+        modifier
+            .height(108.dp)
+            .graphicsLayer { val s = if (pressed) 0.96f else 1f; scaleX = s; scaleY = s }
+            .shadow(if (pressed) 2.dp else 8.dp, shape, ambientColor = scheme.primary, spotColor = scheme.primary)
+            .clip(shape)
+            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(top, bottom)))
+            .border(1.dp, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.9f), scheme.primary.copy(alpha = 0.12f))), shape)
+            .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple(), onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(
+                Modifier.size(44.dp)
+                    .shadow(4.dp, CircleShape, ambientColor = scheme.primary, spotColor = scheme.primary)
+                    .clip(CircleShape)
+                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(scheme.surfaceContainerLowest, top))),
+                contentAlignment = Alignment.Center,
+            ) { androidx.compose.material3.Icon(icon, null, tint = scheme.primary, modifier = Modifier.size(24.dp)) }
+            Text(
+                label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = scheme.onSurface,
+            )
+        }
+        if (badge > 0) Box(
+            Modifier.align(Alignment.TopEnd).size(22.dp).clip(CircleShape).background(scheme.error),
+            contentAlignment = Alignment.Center,
+        ) { Text("$badge", color = scheme.onError, style = MaterialTheme.typography.labelSmall) }
+    }
 }

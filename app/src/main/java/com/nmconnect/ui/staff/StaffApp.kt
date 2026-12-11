@@ -509,11 +509,13 @@ private fun ManageScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
                 OutlinedTextField(note, { note = it }, label = { Text("Note shown to patients (e.g. on leave till Monday)") }, modifier = Modifier.fillMaxWidth())
                 var editing by rememberSaveable(d.id) { mutableStateOf(false) }
                 var confirmRemove by remember { mutableStateOf(false) }
+                if (d.uid != user?.uid) androidx.compose.material3.OutlinedButton(onClick = { vm.linkDoctor(d) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("This is me", maxLines = 1)
+                }
                 Row {
-                    TextButton(onClick = { vm.saveDoctor(d.copy(note = note.trim())) }) { Text("Save note") }
-                    TextButton(onClick = { editing = !editing }) { Text(if (editing) "Close" else "Edit details") }
-                    TextButton(onClick = { confirmRemove = true }) { Text("Remove") }
-                    if (d.uid != user?.uid) TextButton(onClick = { vm.linkDoctor(d) }) { Text("This is me") }
+                    TextButton(onClick = { vm.saveDoctor(d.copy(note = note.trim())) }) { Text("Save note", maxLines = 1) }
+                    TextButton(onClick = { editing = !editing }) { Text(if (editing) "Close" else "Edit details", maxLines = 1) }
+                    TextButton(onClick = { confirmRemove = true }) { Text("Remove", maxLines = 1) }
                 }
                 if (editing) DoctorForm(vm, d) { editing = false }
                 if (confirmRemove) {
