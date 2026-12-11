@@ -277,9 +277,24 @@ fun ChoiceCard(title: String, subtitle: String, icon: androidx.compose.ui.graphi
     }
 }
 
-/** A button that opens a searchable list, for long lists such as gamma scans. */
+/** Lower-case words of [s], with hyphens and brackets treated as spaces ("Whole-body" finds "whole body"). */
+fun searchWords(s: String): List<String> =
+    s.lowercase().replace(Regex("[^\\p{L}\\p{N}']+"), " ").split(' ').filter { it.isNotBlank() }
+
+/**
+ * A button that opens a searchable list, for long lists such as gamma scans. With [group] the list
+ * shows a small heading at each change of group (e.g. "Heart"); search also matches the group and [keywords].
+ */
 @Composable
-fun <T> SearchPicker(title: String, options: List<T>, selected: T?, label: (T) -> String, onSelect: (T) -> Unit) {
+fun <T> SearchPicker(
+    title: String,
+    options: List<T>,
+    selected: T?,
+    label: (T) -> String,
+    group: ((T) -> String)? = null,
+    keywords: (T) -> String = { "" },
+    onSelect: (T) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     var q by remember { mutableStateOf("") }
     OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
@@ -293,9 +308,22 @@ fun <T> SearchPicker(title: String, options: List<T>, selected: T?, label: (T) -
             Column {
                 androidx.compose.material3.OutlinedTextField(q, { q = it }, placeholder = { Text("Search") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 androidx.compose.foundation.lazy.LazyColumn(Modifier.padding(top = 8.dp).height(360.dp)) {
-                    val shown = options.filter { q.isBlank() || label(it).contains(q, true) }
+                    val words = searchWords(q)
+                    val shown = options.filter { o ->
+                        val hay = searchWords(label(o) + " " + (group?.invoke(o) ?: "") + " " + keywords(o)).joinToString(" ")
+                        words.all { w -> hay.contains(w) }
+                    }
+                    if (shown.isEmpty()) item { Text("Nothing matches \"$q\"", modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     items(shown.size) { i ->
                         val o = shown[i]
+                        val g = group?.invoke(o).orEmpty()
+                        if (g.isNotEmpty() && (i == 0 || group?.invoke(shown[i - 1]) != g)) Text(
+                            g.uppercase(),
+                            modifier = Modifier.padding(top = if (i == 0) 4.dp else 16.dp, bottom = 2.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
                         Text(
                             label(o),
                             modifier = Modifier.fillMaxWidth().clickable { onSelect(o); open = false; q = "" }.padding(vertical = 12.dp),

@@ -128,7 +128,7 @@ fun AddScanPatientScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
         item { SectionTitle("Scan") }
         item {
             val scans = ServiceType.entries.filter { it.category == ServiceCategory.PET || it.category == ServiceCategory.GAMMA }
-            SearchPicker("Choose a scan", scans, type, { it.label }) { type = it }
+            SearchPicker("Choose a scan", scans, type, { it.label }, { it.group.ifEmpty { it.category.label } }, { it.keywords }) { type = it }
         }
         if (day != null) {
             item { Text("Time", style = MaterialTheme.typography.labelLarge) }

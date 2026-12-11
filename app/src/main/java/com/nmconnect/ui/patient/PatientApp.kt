@@ -482,7 +482,7 @@ private fun BookScreen(vm: AppViewModel, nav: NavHostController, padding: Paddin
                     if (category == ServiceCategory.PET) {
                         com.nmconnect.ui.common.OptionList(scans, type, { it.label }) { type = it }
                     } else {
-                        com.nmconnect.ui.common.SearchPicker(com.nmconnect.ui.common.tr("Choose a scan"), scans, type, { it.label }) { type = it }
+                        com.nmconnect.ui.common.SearchPicker(com.nmconnect.ui.common.tr("Choose a scan"), scans, type, { it.label }, { it.group }, { it.keywords }) { type = it }
                     }
                 }
                 item { StepTitle(4, com.nmconnect.ui.common.tr("Send the requisition form")) }
@@ -813,7 +813,7 @@ private fun DoctorsScreen(vm: AppViewModel, padding: PaddingValues) {
 private fun PrepScreen(padding: PaddingValues, typeArg: String?) {
     var type by rememberSaveable { mutableStateOf(ServiceType.entries.firstOrNull { it.name == typeArg } ?: ServiceType.PET_CT_FDG) }
     Screen(padding) {
-        item { com.nmconnect.ui.common.SearchPicker("Choose a scan or therapy", ServiceType.entries.filter { it != ServiceType.OPD_CONSULT }, type, { it.label }) { type = it } }
+        item { com.nmconnect.ui.common.SearchPicker("Choose a scan or therapy", ServiceType.entries.filter { it != ServiceType.OPD_CONSULT }, type, { it.label }, { it.group.ifEmpty { it.category.label } }, { it.keywords }) { type = it } }
         item { SectionTitle(type.label) }
         item { Bullets(PrepGuide.forType(type)) }
         item { Muted("General guidance. Always follow the specific instructions given by your department.") }

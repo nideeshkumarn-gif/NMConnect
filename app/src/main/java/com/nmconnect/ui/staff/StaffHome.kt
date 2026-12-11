@@ -375,7 +375,7 @@ fun PlanningCalendarScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
         item {
             val list = scanTypes.filter { it.category == category }
             if (category == ServiceCategory.PET) com.nmconnect.ui.common.WrapChips(list, type, { it.label }) { type = it; selectedDay = null }
-            else com.nmconnect.ui.common.SearchPicker("Choose a gamma scan", list, type, { it.label }) { type = it; selectedDay = null }
+            else com.nmconnect.ui.common.SearchPicker("Choose a gamma scan", list, type, { it.label }, { it.group }, { it.keywords }) { type = it; selectedDay = null }
         }
         item {
             InfoCard {

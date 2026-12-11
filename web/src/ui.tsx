@@ -1,7 +1,8 @@
-import { ReactNode, useEffect } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import { useApp } from "./data";
 import type { AppointmentStatus, LocalFile, Source } from "./model";
-import { MAX_FILE_BYTES, SOURCE_LABEL, STATUS_LABEL } from "./model";
+import { MAX_FILE_BYTES, SOURCE_LABEL, STATUS_LABEL, serviceGroup, serviceLabel, serviceMatches } from "./model";
+import type { ServiceType } from "./model";
 
 export function StatusChip({ status }: { status: AppointmentStatus }) {
   return <span className={`chip chip-${status.toLowerCase()}`}>{STATUS_LABEL[status]}</span>;
@@ -125,5 +126,34 @@ export function PriorityTag({ a }: { a: { source: Source; priorityReason: string
       {a.source !== "OPD" && <span className={`chip ${a.source === "ICU" ? "chip-cancelled" : "chip-requested"}`}>{SOURCE_LABEL[a.source]}</span>}
       {a.priorityReason && <span className="prio-reason" title={a.priorityReason}>⚑ {a.priorityReason}</span>}
     </span>
+  );
+}
+
+/**
+ * Scan choice. Gamma scans (long list) get a search box and small body-system headings
+ * ("Bone", "Heart"...); search ignores hyphens and also matches the group and keywords (e.g. "MPI").
+ */
+export function ScanChips({ options, value, onChange }: { options: readonly ServiceType[]; value: ServiceType | null | undefined; onChange: (t: ServiceType) => void }) {
+  const [q, setQ] = useState("");
+  const grouped = options.some((t) => serviceGroup(t));
+  if (!grouped) return <Chips options={options} value={value ?? null} label={serviceLabel} onChange={onChange} />;
+  const shown = options.filter((t) => serviceMatches(t, q));
+  const groups = shown.reduce<{ name: string; items: ServiceType[] }[]>((acc, t) => {
+    const g = serviceGroup(t);
+    if (acc.length && acc[acc.length - 1].name === g) acc[acc.length - 1].items.push(t);
+    else acc.push({ name: g, items: [t] });
+    return acc;
+  }, []);
+  return (
+    <div className="scan-chips">
+      <input type="search" placeholder="Search scans (e.g. bone, MPI, renal)" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search scans" />
+      {groups.length === 0 && <p className="muted">Nothing matches "{q}".</p>}
+      {groups.map((g) => (
+        <div key={g.name}>
+          <div className="scan-group">{g.name}</div>
+          <Chips options={g.items} value={value ?? null} label={serviceLabel} onChange={onChange} />
+        </div>
+      ))}
+    </div>
   );
 }

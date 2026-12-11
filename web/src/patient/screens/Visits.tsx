@@ -10,7 +10,7 @@ import { PrepGuide } from "../guides";
 import { back, go } from "../router";
 import { useApp } from "../store";
 import { GAMMA_INDICATIONS, PET_INDICATIONS, REFERRER_RANKS, SPECIALITIES } from "../../reporterLists";
-import { Bullets, Card, Chips, ComboField, DayPicker, Empty, Field, Muted, Row, SectionTitle, StatusChip, Title, useFileViewer } from "../ui";
+import { Bullets, Card, Chips, ComboField, DayPicker, Empty, Field, Muted, ScanChips, Row, SectionTitle, StatusChip, Title, useFileViewer } from "../ui";
 import { rebookPath, SlotOffers } from "./Home";
 
 const isScanType = (t: ServiceType) => ["PET", "GAMMA"].includes(SERVICE_TYPES[t].category);
@@ -131,7 +131,7 @@ export function BookScreen({ typeArg }: { typeArg?: string }) {
         : category === "OPD" ? <OpdBooking person={person} />
         : (
           <>
-            <Chips options={typesOf(category)} value={type} label={serviceLabel} onChange={setType} />
+            <ScanChips options={typesOf(category)} value={type} onChange={setType} />
             <ScanRequest type={type} person={person} />
           </>
         )}
