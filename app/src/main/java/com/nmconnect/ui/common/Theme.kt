@@ -30,30 +30,30 @@ enum class Palette(
     val primary: Color, val primaryContainer: Color, val secondary: Color, val secondaryContainer: Color, val background: Color,
     val darkPrimary: Color, val darkPrimaryContainer: Color, val darkSecondary: Color, val darkSecondaryContainer: Color, val darkBackground: Color,
 ) {
-    TERRACOTTA(
-        "Warm terracotta",
-        Color(0xFFB5543C), Color(0xFFFFE3D6), Color(0xFF5E8466), Color(0xFFDDEBDD), Color(0xFFFFF8F2),
-        Color(0xFFFFB59E), Color(0xFF7A3523), Color(0xFFB4D3B9), Color(0xFF3B5A42), Color(0xFF1C1715),
+    TEAL(
+        "Clinical teal",
+        Color(0xFF0E7490), Color(0xFFD9F1F6), Color(0xFF475569), Color(0xFFE6EBF1), Color(0xFFF6F8FA),
+        Color(0xFF6CCFE3), Color(0xFF0B4A5C), Color(0xFFC3CDD9), Color(0xFF334155), Color(0xFF0D1117),
     ),
-    OCEAN(
-        "Calm ocean",
-        Color(0xFF1F6F8B), Color(0xFFCDEBF5), Color(0xFFC0675A), Color(0xFFFFE1DB), Color(0xFFF6FAFC),
-        Color(0xFF8FD1EA), Color(0xFF0D4F66), Color(0xFFFFB4A8), Color(0xFF6B2F27), Color(0xFF0F1A1F),
-    ),
-    LAVENDER(
-        "Soft lavender",
-        Color(0xFF6B5CA5), Color(0xFFE8E1FF), Color(0xFFA0577A), Color(0xFFFFD8E8), Color(0xFFFBF8FF),
-        Color(0xFFCBBEFF), Color(0xFF4C3F86), Color(0xFFFFB0CF), Color(0xFF6E2F4E), Color(0xFF16141D),
-    ),
-    FOREST(
-        "Quiet forest",
-        Color(0xFF3F6F4F), Color(0xFFD4ECD9), Color(0xFF8C6A3F), Color(0xFFF3E3CC), Color(0xFFF7FAF5),
-        Color(0xFFA6D6B3), Color(0xFF1F4F31), Color(0xFFE8C79C), Color(0xFF5A4424), Color(0xFF121915),
+    NAVY(
+        "Navy",
+        Color(0xFF2B4C9B), Color(0xFFDDE5F8), Color(0xFF5B6475), Color(0xFFE7EAF0), Color(0xFFF6F7FA),
+        Color(0xFFA9BFF2), Color(0xFF1F3672), Color(0xFFC6CCD8), Color(0xFF363D4B), Color(0xFF0E1116),
     ),
     GRAPHITE(
-        "Elegant graphite",
-        Color(0xFF3E4A59), Color(0xFFDDE3EC), Color(0xFFB08D57), Color(0xFFF4E7D0), Color(0xFFF8F9FB),
-        Color(0xFFBCC7D6), Color(0xFF2A3644), Color(0xFFE3C48F), Color(0xFF5A4520), Color(0xFF121418),
+        "Graphite",
+        Color(0xFF334155), Color(0xFFE2E8F0), Color(0xFF0E7490), Color(0xFFD9F1F6), Color(0xFFF7F8FA),
+        Color(0xFFCBD5E1), Color(0xFF334155), Color(0xFF6CCFE3), Color(0xFF0B4A5C), Color(0xFF0F1115),
+    ),
+    FOREST(
+        "Forest",
+        Color(0xFF2F6B4F), Color(0xFFD8EEE2), Color(0xFF52606D), Color(0xFFE5EAEE), Color(0xFFF6F8F7),
+        Color(0xFF8FD3AE), Color(0xFF1C4A33), Color(0xFFC4CDD5), Color(0xFF353E47), Color(0xFF0E1311),
+    ),
+    TERRACOTTA(
+        "Warm terracotta",
+        Color(0xFFB5543C), Color(0xFFFBE3DA), Color(0xFF5E8466), Color(0xFFE1EEE2), Color(0xFFFBF7F3),
+        Color(0xFFFFB59E), Color(0xFF7A3523), Color(0xFFC6CDD4), Color(0xFF39414A), Color(0xFF141110),
     ),
 }
 
@@ -82,66 +82,84 @@ object ThemeSettings {
     }
 }
 
+// Neutral, clean surfaces: white cards on a very light grey, colour used only for accents.
 private fun schemeFor(p: Palette, dark: Boolean): ColorScheme = if (!dark) {
     val bg = p.background
+    val ink = Color(0xFF0F172A)
     lightColorScheme(
         primary = p.primary, onPrimary = Color.White,
-        primaryContainer = p.primaryContainer, onPrimaryContainer = lerp(p.primary, Color.Black, 0.6f),
+        primaryContainer = p.primaryContainer, onPrimaryContainer = lerp(p.primary, Color.Black, 0.55f),
         secondary = p.secondary, onSecondary = Color.White,
-        secondaryContainer = p.secondaryContainer, onSecondaryContainer = lerp(p.secondary, Color.Black, 0.6f),
-        tertiary = Warm.Honey, tertiaryContainer = Warm.HoneyLight,
-        background = bg, onBackground = Color(0xFF1F1B19),
-        surface = bg, onSurface = Color(0xFF1F1B19),
-        surfaceVariant = lerp(bg, p.primaryContainer, 0.45f), onSurfaceVariant = Color(0xFF5B5450),
+        secondaryContainer = p.secondaryContainer, onSecondaryContainer = lerp(p.secondary, Color.Black, 0.55f),
+        tertiary = Color(0xFFB7791F), tertiaryContainer = Color(0xFFFDF3DC),
+        background = bg, onBackground = ink,
+        surface = bg, onSurface = ink,
+        surfaceVariant = Color(0xFFEEF1F5), onSurfaceVariant = Color(0xFF5B6576),
         surfaceContainerLowest = Color.White,
-        surfaceContainerLow = lerp(bg, Color.White, 0.5f),
-        surfaceContainer = lerp(bg, p.primaryContainer, 0.25f),
-        surfaceContainerHigh = lerp(bg, p.primaryContainer, 0.35f),
-        surfaceContainerHighest = lerp(bg, p.primaryContainer, 0.45f),
-        outline = lerp(Color(0xFFB8AFA9), p.primary, 0.15f), outlineVariant = lerp(bg, Color(0xFFB8AFA9), 0.5f),
-        error = Warm.Rose, errorContainer = Warm.RoseLight,
+        surfaceContainerLow = Color(0xFFFBFCFD),
+        surfaceContainer = Color(0xFFF0F3F6),
+        surfaceContainerHigh = Color(0xFFE9EDF2),
+        surfaceContainerHighest = Color(0xFFE2E7ED),
+        outline = Color(0xFFB9C2CE), outlineVariant = Color(0xFFE3E8EE),
+        error = Color(0xFFC0392B), errorContainer = Color(0xFFFCE8E6), onErrorContainer = Color(0xFF7A1D14),
     )
 } else {
     val bg = p.darkBackground
     darkColorScheme(
-        primary = p.darkPrimary, onPrimary = lerp(p.darkPrimary, Color.Black, 0.75f),
-        primaryContainer = p.darkPrimaryContainer, onPrimaryContainer = lerp(p.darkPrimary, Color.White, 0.6f),
-        secondary = p.darkSecondary, onSecondary = lerp(p.darkSecondary, Color.Black, 0.75f),
-        secondaryContainer = p.darkSecondaryContainer, onSecondaryContainer = lerp(p.darkSecondary, Color.White, 0.6f),
-        tertiary = Color(0xFFFFCF7A),
-        background = bg, onBackground = Color(0xFFECE6E2),
-        surface = bg, onSurface = Color(0xFFECE6E2),
-        surfaceVariant = lerp(bg, Color.White, 0.10f), onSurfaceVariant = Color(0xFFC9C1BC),
-        surfaceContainerLowest = lerp(bg, Color.White, 0.05f),
-        surfaceContainerLow = lerp(bg, Color.White, 0.04f),
-        surfaceContainer = lerp(bg, Color.White, 0.07f),
-        surfaceContainerHigh = lerp(bg, Color.White, 0.10f),
-        surfaceContainerHighest = lerp(bg, Color.White, 0.14f),
-        outline = Color(0xFF8E8782), outlineVariant = lerp(bg, Color.White, 0.18f),
+        primary = p.darkPrimary, onPrimary = lerp(p.darkPrimary, Color.Black, 0.8f),
+        primaryContainer = p.darkPrimaryContainer, onPrimaryContainer = lerp(p.darkPrimary, Color.White, 0.65f),
+        secondary = p.darkSecondary, onSecondary = lerp(p.darkSecondary, Color.Black, 0.8f),
+        secondaryContainer = p.darkSecondaryContainer, onSecondaryContainer = lerp(p.darkSecondary, Color.White, 0.65f),
+        tertiary = Color(0xFFF2C46D), tertiaryContainer = Color(0xFF4A3A16),
+        background = bg, onBackground = Color(0xFFE6EAF0),
+        surface = bg, onSurface = Color(0xFFE6EAF0),
+        surfaceVariant = Color(0xFF1E242C), onSurfaceVariant = Color(0xFF9AA5B4),
+        surfaceContainerLowest = Color(0xFF151A21),
+        surfaceContainerLow = Color(0xFF141920),
+        surfaceContainer = Color(0xFF1A2028),
+        surfaceContainerHigh = Color(0xFF212833),
+        surfaceContainerHighest = Color(0xFF29313D),
+        outline = Color(0xFF4A5563), outlineVariant = Color(0xFF262E39),
+        error = Color(0xFFF28B82), errorContainer = Color(0xFF5C1B16),
     )
 }
 
 private val SoftShapes = Shapes(
-    extraSmall = RoundedCornerShape(10.dp),
-    small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(22.dp),
-    large = RoundedCornerShape(28.dp),
-    extraLarge = RoundedCornerShape(32.dp),
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(28.dp),
 )
 
-/** Clean modern type: sans-serif throughout, slightly tighter headings, airy body text. */
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+private fun inter(w: Int) = androidx.compose.ui.text.font.Font(
+    com.nmconnect.R.font.inter,
+    weight = FontWeight(w),
+    variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(androidx.compose.ui.text.font.FontVariation.weight(w)),
+)
+
+/** Inter, the same typeface as the web apps (SIL Open Font License, see docs/FONT_LICENSE_OFL.txt). */
+private val AppFont = FontFamily(inter(300), inter(400), inter(500), inter(600), inter(700), inter(800))
+
 private val ModernType: Typography = Typography().let { b ->
-    val sans = FontFamily.SansSerif
+    val f = AppFont
     b.copy(
-        displaySmall = b.displaySmall.copy(fontFamily = sans, fontWeight = FontWeight.Light),
-        headlineLarge = b.headlineLarge.copy(fontFamily = sans, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.5).sp),
-        headlineMedium = b.headlineMedium.copy(fontFamily = sans, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.4).sp),
-        headlineSmall = b.headlineSmall.copy(fontFamily = sans, fontWeight = FontWeight.Medium, letterSpacing = (-0.2).sp),
-        titleLarge = b.titleLarge.copy(fontFamily = sans, fontWeight = FontWeight.Medium),
-        titleMedium = b.titleMedium.copy(fontFamily = sans, fontWeight = FontWeight.Medium, letterSpacing = 0.sp),
-        bodyLarge = b.bodyLarge.copy(lineHeight = 24.sp, letterSpacing = 0.2.sp),
-        bodyMedium = b.bodyMedium.copy(lineHeight = 21.sp, letterSpacing = 0.2.sp),
-        labelLarge = b.labelLarge.copy(fontWeight = FontWeight.Medium, letterSpacing = 0.3.sp),
+        displayLarge = b.displayLarge.copy(fontFamily = f),
+        displayMedium = b.displayMedium.copy(fontFamily = f),
+        displaySmall = b.displaySmall.copy(fontFamily = f, fontWeight = FontWeight.SemiBold),
+        headlineLarge = b.headlineLarge.copy(fontFamily = f, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp),
+        headlineMedium = b.headlineMedium.copy(fontFamily = f, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
+        headlineSmall = b.headlineSmall.copy(fontFamily = f, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp),
+        titleLarge = b.titleLarge.copy(fontFamily = f, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp),
+        titleMedium = b.titleMedium.copy(fontFamily = f, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
+        titleSmall = b.titleSmall.copy(fontFamily = f, fontWeight = FontWeight.SemiBold),
+        bodyLarge = b.bodyLarge.copy(fontFamily = f, lineHeight = 24.sp, letterSpacing = 0.sp),
+        bodyMedium = b.bodyMedium.copy(fontFamily = f, lineHeight = 20.sp, letterSpacing = 0.sp),
+        bodySmall = b.bodySmall.copy(fontFamily = f, lineHeight = 18.sp, letterSpacing = 0.sp),
+        labelLarge = b.labelLarge.copy(fontFamily = f, fontWeight = FontWeight.SemiBold, letterSpacing = 0.1.sp),
+        labelMedium = b.labelMedium.copy(fontFamily = f, fontWeight = FontWeight.Medium),
+        labelSmall = b.labelSmall.copy(fontFamily = f, fontWeight = FontWeight.Medium),
     )
 }
 

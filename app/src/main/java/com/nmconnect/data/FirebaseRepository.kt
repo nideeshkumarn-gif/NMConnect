@@ -191,14 +191,17 @@ class FirebaseRepository : Repository {
 
     override suspend fun requestScan(
         user: UserProfile, person: Person, type: ServiceType, requisition: LocalFile, notes: String,
-        source: PatientSource, priorityReason: String,
+        source: PatientSource, priorityReason: String, details: Appointment,
     ): Result<Unit> = runCatching {
         val url = saveFile(user.uid, requisition)
         val ref = col("appointments").document()
         ref.set(
             Appointment(ref.id, user.uid, person.name, type, 0L, "", AppointmentStatus.REQUESTED, notes, 0, now(),
                 requisitionUrl = url, requisitionName = requisition.name,
-                personId = person.id, source = source, priorityReason = priorityReason.trim()).toMap()
+                personId = person.id, source = source, priorityReason = priorityReason.trim(),
+                diagnosis = details.diagnosis, indication = details.indication, referrerName = details.referrerName,
+                referrerRank = details.referrerRank, referrerSpeciality = details.referrerSpeciality,
+                previousScanId = details.previousScanId, petCategory = details.petCategory).toMap()
         ).await()
     }
 
@@ -323,6 +326,7 @@ class FirebaseRepository : Repository {
 
     // ---------- Staff actions ----------
     private suspend fun notify(userId: String, title: String, body: String) {
+        if (userId.isBlank()) return // patient added by staff, without the app
         val ref = col("notifications").document()
         ref.set(AppNotification(ref.id, userId, title, body, now(), false).toMap()).await()
     }
@@ -389,9 +393,79 @@ class FirebaseRepository : Repository {
         ref.set(followUp.copy(id = ref.id, updatedAt = now(), updatedBy = _currentUser.value?.name.orEmpty()).toMap()).await()
     }
 
-    override suspend fun askForFollowUp(appointment: Appointment): Result<Unit> = runCatching {
-        val (t, b) = Messages.followUpAsk(appointment)
-        notify(appointment.patientId, t, b)
+    override suspend fun askForFollowUp(appointment: Appointment, message: String): Result<Unit> = runCatching {
+        val ref = col("followUpRequests").document()
+        val r = FollowUpRequest(
+            ref.id, appointment.patientId, appointment.personId, appointment.patientName, appointment.id, "",
+            appointment.type, message.trim(), _currentUser.value?.name.orEmpty(), now(),
+        )
+        ref.set(r.toMap()).await()
+        notify(appointment.patientId, Messages.followUpTitle(), Messages.followUpBody(r.message))
+    }
+
+    override suspend fun saveScanDetails(appointment: Appointment, person: Person): Result<Unit> = runCatching {
+        val ref = if (person.id.isBlank()) col("people").document() else col("people").document(person.id)
+        val p = person.copy(
+            id = ref.id,
+            accountId = if (person.id.isBlank()) appointment.patientId else person.accountId,
+            createdAt = if (person.createdAt == 0L) now() else person.createdAt,
+        )
+        ref.set(p.toMap()).await()
+        col("appointments").document(appointment.id).update(
+            mapOf(
+                "personId" to ref.id, "patientName" to p.name.ifBlank { appointment.patientName },
+                "diagnosis" to appointment.diagnosis, "indication" to appointment.indication,
+                "referrerName" to appointment.referrerName, "referrerRank" to appointment.referrerRank,
+                "referrerSpeciality" to appointment.referrerSpeciality, "previousScanId" to appointment.previousScanId,
+                "source" to appointment.source.name, "priorityReason" to appointment.priorityReason,
+                "petCategory" to appointment.petCategory,
+            )
+        ).await()
+    }
+
+    override suspend fun addScanPatient(person: Person, appointment: Appointment): Result<Unit> = runCatching {
+        if (appointment.isPlanned) Rules.validateDate(appointment.dateTime, holidays().first())?.let { error(it) }
+        val pRef = if (person.id.isBlank()) col("people").document() else col("people").document(person.id)
+        val p = if (person.id.isBlank()) person.copy(id = pRef.id, accountId = "", addedByStaff = true, createdAt = now()) else person
+        if (person.id.isBlank()) pRef.set(p.toMap()).await()
+        val ref = col("appointments").document()
+        val a = appointment.copy(
+            id = ref.id, patientId = p.accountId, personId = p.id, patientName = p.name, createdAt = now(),
+            status = if (appointment.isPlanned) AppointmentStatus.CONFIRMED else AppointmentStatus.REQUESTED,
+        )
+        ref.set(a.toMap()).await()
+        if (a.isPlanned) notify(a.patientId, Messages.scheduledTitle(a.type), Messages.scheduledBody(a.type, a.dateTime))
+    }
+
+    override suspend fun moveAppointment(appointment: Appointment, newDateTime: Long, reason: String): Result<Unit> = runCatching {
+        Rules.validateDate(newDateTime, holidays().first())?.let { error(it) }
+        if (appointment.dateTime > now()) openSlotFor(appointment)
+        col("appointments").document(appointment.id).update(mapOf("dateTime" to newDateTime, "patientConfirmedAt" to 0L)).await()
+        notify(appointment.patientId, Messages.movedTitle(), Messages.movedBody(appointment, newDateTime, reason))
+    }
+
+    override fun followUpRequests(user: UserProfile) =
+        listen(scoped("followUpRequests", user)) { it.toFollowUpRequest() }.map { l -> l.sortedByDescending { maxOf(it.createdAt, it.lastReplyAt) } }
+
+    override fun followUpReplies(requestId: String) =
+        listen(col("followUpRequests").document(requestId).collection("replies")) { it.toFollowUpReply() }.map { l -> l.sortedBy { it.createdAt } }
+
+    override suspend fun replyFollowUp(user: UserProfile, request: FollowUpRequest, text: String, file: LocalFile?): Result<Unit> = runCatching {
+        val staff = user.role == Role.STAFF
+        val url = file?.let { saveFile(request.patientId, it) } ?: ""
+        val reqRef = col("followUpRequests").document(request.id)
+        val ref = reqRef.collection("replies").document()
+        val reply = FollowUpReply(ref.id, user.uid, if (staff) user.name else request.patientName.ifBlank { user.name }, staff, text.trim(),
+            url, file?.name.orEmpty(), file?.mime.orEmpty(), now())
+        ref.set(reply.toMap()).await()
+        val update = mutableMapOf<String, Any>("lastReplyAt" to reply.createdAt, "lastReplyBy" to user.uid)
+        if (!staff && request.status == FollowUpRequestStatus.OPEN) update["status"] = FollowUpRequestStatus.ANSWERED.name
+        reqRef.update(update).await()
+        if (staff) notify(request.patientId, Messages.followUpReplyTitle(), Messages.followUpReplyBody(reply.text))
+    }
+
+    override suspend fun setFollowUpStatus(request: FollowUpRequest, status: FollowUpRequestStatus): Result<Unit> = runCatching {
+        col("followUpRequests").document(request.id).update("status", status.name).await()
     }
 
     // ---------- Teleconsultation ----------
@@ -527,12 +601,16 @@ private fun Appointment.toMap() = mapOf(
     "doctorName" to doctorName, "status" to status.name, "notes" to notes, "queueNumber" to queueNumber, "createdAt" to createdAt,
     "requisitionUrl" to requisitionUrl, "requisitionName" to requisitionName, "doctorId" to doctorId,
     "personId" to personId, "source" to source.name, "priorityReason" to priorityReason, "patientConfirmedAt" to patientConfirmedAt,
+    "diagnosis" to diagnosis, "indication" to indication, "referrerName" to referrerName, "referrerRank" to referrerRank,
+    "referrerSpeciality" to referrerSpeciality, "previousScanId" to previousScanId, "petCategory" to petCategory,
 )
 private fun DocumentSnapshot.toAppointment() = Appointment(
     id, str("patientId"), str("patientName"), enumOr(getString("type"), ServiceType.OPD_CONSULT), long("dateTime"),
     str("doctorName"), enumOr(getString("status"), AppointmentStatus.REQUESTED), str("notes"), long("queueNumber").toInt(), long("createdAt"),
     str("requisitionUrl"), str("requisitionName"), str("doctorId"),
     str("personId"), enumOr(getString("source"), PatientSource.OPD), str("priorityReason"), long("patientConfirmedAt"),
+    str("diagnosis"), str("indication"), str("referrerName"), str("referrerRank"), str("referrerSpeciality"), str("previousScanId"),
+    str("petCategory"),
 )
 
 private fun OpenSlot.toMap() = mapOf(
@@ -570,11 +648,13 @@ private fun Person.toMap() = mapOf(
     "accountId" to accountId, "name" to name, "sex" to sex.name, "age" to age, "mobility" to mobility.name,
     "category" to category.name, "servingName" to servingName, "servingRank" to servingRank, "relation" to relation.name,
     "mobile" to mobile, "hospitalId" to hospitalId, "createdAt" to createdAt, "serviceNumber" to serviceNumber, "unit" to unit,
+    "addedByStaff" to addedByStaff, "residence" to residence, "travelTime" to travelTime,
 )
 private fun DocumentSnapshot.toPerson() = Person(
     id, str("accountId"), str("name"), enumOr(getString("sex"), Sex.MALE), long("age").toInt(), enumOr(getString("mobility"), Mobility.WALKING),
     enumOr(getString("category"), PersonCategory.SERVICE), str("servingName"), str("servingRank"), enumOr(getString("relation"), Relation.SELF),
-    str("mobile"), str("hospitalId"), long("createdAt"), str("serviceNumber"), str("unit"),
+    str("mobile"), str("hospitalId"), long("createdAt"), str("serviceNumber"), str("unit"), getBoolean("addedByStaff") ?: false,
+    str("residence"), str("travelTime"),
 )
 
 private fun ScanDays.toMap() = mapOf(
@@ -593,12 +673,31 @@ private fun FollowUp.toMap() = mapOf(
     "appointmentId" to appointmentId, "patientId" to patientId, "personId" to personId, "patientName" to patientName,
     "type" to type.name, "histopathStatus" to histopathStatus, "investigations" to investigations,
     "presentCondition" to presentCondition, "notes" to notes, "nextDate" to nextDate, "status" to status.name,
-    "updatedAt" to updatedAt, "updatedBy" to updatedBy,
+    "updatedAt" to updatedAt, "updatedBy" to updatedBy, "source" to source, "reason" to reason,
 )
 private fun DocumentSnapshot.toFollowUp() = FollowUp(
     id, str("appointmentId"), str("patientId"), str("personId"), str("patientName"), enumOr(getString("type"), ServiceType.PET_CT_FDG),
     str("histopathStatus"), str("investigations"), str("presentCondition"), str("notes"), long("nextDate"),
-    enumOr(getString("status"), FollowUpStatus.OPEN), long("updatedAt"), str("updatedBy"),
+    enumOr(getString("status"), FollowUpStatus.OPEN), long("updatedAt"), str("updatedBy"), str("source"), str("reason"),
+)
+
+private fun FollowUpRequest.toMap() = mapOf(
+    "patientId" to patientId, "personId" to personId, "patientName" to patientName, "appointmentId" to appointmentId,
+    "reportId" to reportId, "type" to type.name, "message" to message, "createdBy" to createdBy, "createdAt" to createdAt,
+    "status" to status.name, "lastReplyAt" to lastReplyAt, "lastReplyBy" to lastReplyBy,
+)
+private fun DocumentSnapshot.toFollowUpRequest() = FollowUpRequest(
+    id, str("patientId"), str("personId"), str("patientName"), str("appointmentId"), str("reportId"),
+    enumOr(getString("type"), ServiceType.OTHER_GAMMA), str("message"), str("createdBy"), long("createdAt"),
+    enumOr(getString("status"), FollowUpRequestStatus.OPEN), long("lastReplyAt"), str("lastReplyBy"),
+)
+private fun FollowUpReply.toMap() = mapOf(
+    "fromUid" to fromUid, "fromName" to fromName, "fromStaff" to fromStaff, "text" to text,
+    "fileUrl" to fileUrl, "fileName" to fileName, "mime" to mime, "createdAt" to createdAt,
+)
+private fun DocumentSnapshot.toFollowUpReply() = FollowUpReply(
+    id, str("fromUid"), str("fromName"), getBoolean("fromStaff") ?: false, str("text"),
+    str("fileUrl"), str("fileName"), str("mime"), long("createdAt"),
 )
 
 private fun PatientDocument.toMap() = mapOf(

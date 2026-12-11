@@ -97,7 +97,7 @@ private val tabs = listOf(
 private val titles = mapOf(
     "home" to "NMConnect", "appointments" to "Your visits", "reports" to "Your reports", "more" to "More for you",
     "book" to "Book a visit", "change" to "Change your visit", "therapy" to "Your therapy",
-    "documents" to "Send us documents", "doctors" to "Our doctors", "prep" to "Getting ready",
+    "documents" to "Send us documents", "followups" to "Follow-up", "followup" to "Follow-up", "language" to "Language", "doctors" to "Our doctors", "prep" to "Getting ready",
     "safety" to "Staying safe after", "contact" to "Reach us", "notifications" to "Messages for you", "appearance" to "Appearance",
     "family" to "Patients on this account", "person" to "Patient details", "otherdoctor" to "See another doctor",
     "consults" to "Teleconsultation", "newconsult" to "Ask a doctor", "consult" to "Teleconsultation",
@@ -136,6 +136,9 @@ fun PatientApp(vm: AppViewModel) {
             composable("contact") { ContactScreen(padding) }
             composable("notifications") { NotificationsScreen(vm, padding) }
             composable("appearance") { com.nmconnect.ui.AppearanceScreen(padding) }
+            composable("language") { LanguageScreen(padding) }
+            composable("followups") { FollowUpsListScreen(vm, nav, padding) }
+            composable("followup/{id}") { e -> com.nmconnect.ui.common.FollowUpThread(vm, padding, e.arguments?.getString("id").orEmpty(), asStaff = false) }
             composable("family") { FamilyScreen(vm, nav, padding) }
             composable("person/{id}") { e -> PersonScreen(vm, nav, padding, e.arguments?.getString("id").orEmpty()) }
         }
@@ -195,22 +198,24 @@ private fun HomeScreen(vm: AppViewModel, nav: NavHostController, padding: Paddin
                 com.nmconnect.ui.common.CareIllustration(Modifier.size(84.dp))
                 Spacer(Modifier.width(16.dp))
                 Column {
-                    Text("${greeting()},", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${com.nmconnect.ui.common.tr(greeting())},", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(firstName, style = MaterialTheme.typography.headlineMedium)
-                    Muted("We're glad you're here.")
+                    Muted(com.nmconnect.ui.common.tr("We're glad you're here."))
                 }
             }
         }
 
+        item { com.nmconnect.ui.common.UpdateBanner() }
         item { ConfirmCards(vm, nav) }
+        item { FollowUpCards(vm, nav) }
         item { ConsultReplies(vm, nav) }
         item { CompleteDetailsCard(vm, nav) }
         item { SlotOffers(vm) }
         val waitingScans = appts.filter { it.isScan && !it.isPlanned && it.status == AppointmentStatus.REQUESTED }
         if (waitingScans.isNotEmpty()) item {
             InfoCard(onClick = { nav.navigate("appointments") }) {
-                Text("We're planning your ${waitingScans.joinToString { it.type.label }}", fontWeight = FontWeight.SemiBold)
-                Muted("We have your request and form. We'll let you know the date here as soon as it's planned.")
+                Text("Being planned: ${waitingScans.joinToString { it.type.label }}", fontWeight = FontWeight.SemiBold)
+                Muted("We're finding the best date for you and will let you know here.")
             }
         }
 
@@ -222,17 +227,15 @@ private fun HomeScreen(vm: AppViewModel, nav: NavHostController, padding: Paddin
                     Spacer(Modifier.width(14.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            if (a.status == AppointmentStatus.NO_SHOW) "We missed you, ${firstName.ifBlank { "friend" }}"
-                            else "We're sorry about your ${a.type.label}",
+                            if (a.status == AppointmentStatus.NO_SHOW) "Missed visit"
+                            else "${a.type.label} cancelled",
                             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                         )
                         Text(
                             if (a.status == AppointmentStatus.NO_SHOW)
-                                "We hope everything is alright. Your health still matters to us, so whenever you're ready, we'll find you a new time."
+                                "We hope all is well. Book a new time whenever you're ready."
                             else
-                                "Your visit on ${Dates.date(a.dateTime)} couldn't go ahead" +
-                                    (if (a.notes.isNotBlank()) " (${a.notes.replaceFirstChar { it.lowercase() }})" else "") +
-                                    ". We know plans matter, and we've kept room for you. Pick a time that suits you and we'll take care of the rest.",
+                                "We're sorry, ${Dates.date(a.dateTime)} had to be cancelled" + (if (a.notes.isNotBlank()) " (${a.notes.replaceFirstChar { it.lowercase() }})." else ".") + " We'll help you find a new time.",
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -253,7 +256,7 @@ private fun HomeScreen(vm: AppViewModel, nav: NavHostController, padding: Paddin
                     if (next.doctorName.isNotBlank()) Muted("With ${next.doctorName}")
                     StatusChip(next.status, forPatient = true)
                     if (next.status == AppointmentStatus.CHECKED_IN && next.queueNumber > 0) {
-                        Text("Your token: ${next.queueNumber}. Please relax, we'll call you soon.",
+                        Text("Token ${next.queueNumber}",
                             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
                     Text(PrepGuide.whatToExpect(next.type), style = MaterialTheme.typography.bodyMedium)
@@ -265,8 +268,7 @@ private fun HomeScreen(vm: AppViewModel, nav: NavHostController, padding: Paddin
             } else if (toRebook.isEmpty()) {
                 InfoCard {
                     Text("Nothing booked right now", style = MaterialTheme.typography.titleMedium)
-                    Muted("Whenever you need us, booking takes less than a minute.")
-                    Button(onClick = { nav.navigate("book/NONE") }) { Text("Book a visit") }
+                                        Button(onClick = { nav.navigate("book/NONE") }) { Text("Book a visit") }
                 }
             }
         }
@@ -285,15 +287,6 @@ private fun HomeScreen(vm: AppViewModel, nav: NavHostController, padding: Paddin
             }
         }
 
-        item {
-            InfoCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    SoftIcon(Icons.Filled.Spa, Warm.Sage, Warm.SageLight)
-                    Spacer(Modifier.width(14.dp))
-                    Text(Comfort.forToday(), style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-        }
 
         item { SectionTitle("How can we help?") }
         item {
@@ -317,7 +310,7 @@ private fun HomeScreen(vm: AppViewModel, nav: NavHostController, padding: Paddin
             }
         }
         if (nextHoliday != null) item {
-            Muted("A small heads-up: we're closed on ${Dates.date(nextHoliday.date)} for ${nextHoliday.name}.")
+            Muted("Closed on ${Dates.date(nextHoliday.date)} (${nextHoliday.name}).")
         }
     }
 }
@@ -363,7 +356,7 @@ private fun AppointmentCard(a: Appointment, nav: NavHostController, pendingReque
         if (a.isActive && a.isPlanned && a.patientConfirmedAt > 0) Text("You've confirmed you'll come ✓", color = MaterialTheme.colorScheme.primary)
         if (a.notes.isNotBlank()) Muted(a.notes)
         if (a.isScan && !a.isPlanned && a.status == AppointmentStatus.REQUESTED) {
-            Muted("We have your request. We'll plan the best date and let you know here. For some scans we wait until a few patients need the same test, so the medicine can be prepared for everyone together.")
+            Muted("Date to be planned by the department.")
         }
         StatusChip(a.status, forPatient = true)
         if (vm != null && a.requisitionUrl.isNotBlank()) {
@@ -375,8 +368,7 @@ private fun AppointmentCard(a: Appointment, nav: NavHostController, pendingReque
             else TextButton(onClick = { nav.navigate("change/${a.id}") }) { Text(if (a.isPlanned) "Need to change it?" else "Cancel request") }
         }
         if (a.status == AppointmentStatus.CANCELLED || a.status == AppointmentStatus.NO_SHOW) {
-            Muted("We'd be glad to see you at another time.")
-            TextButton(onClick = { nav.navigate(if (a.type.category == ServiceCategory.THERAPY) "contact" else "book/${a.type.name}") }) { Text("Find a new time") }
+                        TextButton(onClick = { nav.navigate(if (a.type.category == ServiceCategory.THERAPY) "contact" else "book/${a.type.name}") }) { Text("Find a new time") }
         }
     }
 }
@@ -397,7 +389,7 @@ private fun SlotOffers(vm: AppViewModel) {
             InfoCard {
                 Text("We're confirming your time", fontWeight = FontWeight.SemiBold)
                 Text("${s.type.label} · ${Dates.dateTime(s.dateTime)}")
-                Muted("You asked for this time. We'll confirm it very soon.")
+                Muted("Awaiting confirmation.")
             }
         }
         offers.forEach { s ->
@@ -405,7 +397,7 @@ private fun SlotOffers(vm: AppViewModel) {
             InfoCard(highlight = true) {
                 Text("A time just opened up for you", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text("${s.type.label} · ${Dates.dateTime(s.dateTime)}")
-                Muted("Someone couldn't make it, so this time is free. Would you like it? If not, no problem, we'll still plan a date for you.")
+                Muted("Freed by a cancellation. Optional.")
                 Button(onClick = { vm.claimSlot(s, w) }, enabled = !busy) { Text("Yes, I'd like this time") }
             }
         }
@@ -446,36 +438,64 @@ private fun AppointmentsScreen(vm: AppViewModel, nav: NavHostController, padding
 @Composable
 private fun BookScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues, typeArg: String?) {
     val initial = ServiceType.entries.firstOrNull { it.name == typeArg && it.category != ServiceCategory.THERAPY }
-    var category by rememberSaveable { mutableStateOf(initial?.category ?: ServiceCategory.PET) }
+    var category by rememberSaveable { mutableStateOf(initial?.category) }
     var type by rememberSaveable { mutableStateOf(initial) }
     val people by vm.people.collectAsStateWithLifecycle()
     var personId by rememberSaveable { mutableStateOf<String?>(null) }
     val person = people.firstOrNull { it.id == personId } ?: people.firstOrNull()
-    val bookable = listOf(ServiceCategory.PET, ServiceCategory.GAMMA, ServiceCategory.OPD)
 
     Screen(padding) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("How can we help?", style = MaterialTheme.typography.headlineSmall)
-                Muted("Therapy is planned with you by your doctor after a consultation.")
+                Text(com.nmconnect.ui.common.tr("How can we help?"), style = MaterialTheme.typography.headlineSmall)
+                Muted("Take it one step at a time. We're here with you.")
             }
         }
-        item { SectionTitle("Who is this for?") }
+        item { StepTitle(1, com.nmconnect.ui.common.tr("Who is this for?")) }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                ChoiceChips(people, person, { it.name + if (it.relation != com.nmconnect.data.Relation.SELF && it.id.isNotEmpty()) " (${it.relation.label})" else "" }) { personId = it.id }
-                TextButton(onClick = { nav.navigate("person/new") }) { Text("+ Add another patient") }
+                if (people.isNotEmpty()) com.nmconnect.ui.common.OptionList(
+                    people, person,
+                    label = { it.name },
+                    sub = { if (it.relation != com.nmconnect.data.Relation.SELF && it.id.isNotEmpty()) it.relation.label else "Myself" },
+                ) { personId = it.id }
+                TextButton(onClick = { nav.navigate("person/new") }) { Text("+ Add a family member") }
             }
         }
-        item { SectionTitle("What do you need?") }
-        item { ChoiceChips(bookable, category, { it.label }) { category = it; type = if (it == ServiceCategory.OPD) ServiceType.OPD_CONSULT else null } }
         if (person == null) {
             item { Muted("Please add the patient's details first.") }
-        } else if (category == ServiceCategory.OPD) {
-            item { OpdBooking(vm, nav, person) }
-        } else {
-            item { ChoiceChips(ServiceType.entries.filter { it.category == category }, type, { it.label }) { type = it } }
-            item { ScanRequest(vm, nav, type, person) }
+            return@Screen
+        }
+        item { StepTitle(2, com.nmconnect.ui.common.tr("What do you need?")) }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.nmconnect.ui.common.ChoiceCard(com.nmconnect.ui.common.tr("PET-CT scan"), "FDG, PSMA or DOTA", Icons.Filled.Spa, category == ServiceCategory.PET) {
+                    if (category != ServiceCategory.PET) { category = ServiceCategory.PET; type = null }
+                }
+                com.nmconnect.ui.common.ChoiceCard(com.nmconnect.ui.common.tr("Gamma camera scan"), "Bone, thyroid, renal, heart and more", Icons.Filled.Favorite, category == ServiceCategory.GAMMA) {
+                    if (category != ServiceCategory.GAMMA) { category = ServiceCategory.GAMMA; type = null }
+                }
+                com.nmconnect.ui.common.ChoiceCard(com.nmconnect.ui.common.tr("See a doctor (OPD)"), "Choose your doctor and day", Icons.Filled.Groups, category == ServiceCategory.OPD) {
+                    category = ServiceCategory.OPD; type = ServiceType.OPD_CONSULT
+                }
+            }
+        }
+        when (category) {
+            null -> {}
+            ServiceCategory.OPD -> item { OpdBooking(vm, nav, person) }
+            else -> {
+                item { StepTitle(3, com.nmconnect.ui.common.tr("Which scan did your doctor ask for?")) }
+                item {
+                    val scans = ServiceType.entries.filter { it.category == category }
+                    if (category == ServiceCategory.PET) {
+                        com.nmconnect.ui.common.OptionList(scans, type, { it.label }) { type = it }
+                    } else {
+                        com.nmconnect.ui.common.SearchPicker(com.nmconnect.ui.common.tr("Choose a scan"), scans, type, { it.label }) { type = it }
+                    }
+                }
+                item { StepTitle(4, com.nmconnect.ui.common.tr("Send the requisition form")) }
+                item { ScanRequest(vm, nav, type, person) }
+            }
         }
         type?.takeIf { it != ServiceType.OPD_CONSULT }?.let { t ->
             item { SectionTitle("What to expect") }
@@ -487,6 +507,18 @@ private fun BookScreen(vm: AppViewModel, nav: NavHostController, padding: Paddin
 }
 
 @Composable
+private fun StepTitle(n: Int, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+        androidx.compose.foundation.layout.Box(
+            Modifier.size(26.dp).clip(androidx.compose.foundation.shape.CircleShape).background(MaterialTheme.colorScheme.primary),
+            contentAlignment = Alignment.Center,
+        ) { Text("$n", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelLarge) }
+        Spacer(Modifier.width(10.dp))
+        Text(text, style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+@Composable
 private fun ScanRequest(vm: AppViewModel, nav: NavHostController, type: ServiceType?, person: com.nmconnect.data.Person) {
     val context = LocalContext.current
     val busy by vm.busy.collectAsStateWithLifecycle()
@@ -494,40 +526,36 @@ private fun ScanRequest(vm: AppViewModel, nav: NavHostController, type: ServiceT
     var notes by rememberSaveable { mutableStateOf("") }
     var source by rememberSaveable { mutableStateOf(com.nmconnect.data.PatientSource.OPD) }
     var priority by rememberSaveable { mutableStateOf("") }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { if (it != null) form = it }
+    val details = remember(type?.category) { com.nmconnect.ui.common.ScanForm(com.nmconnect.data.Appointment()) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        InfoCard {
-            Text("How scan booking works", fontWeight = FontWeight.SemiBold)
-            Bullets(
-                listOf(
-                    "Send us a photo or PDF of your doctor's requisition form.",
-                    "We plan the date for you. For some scans we wait until a few patients need the same test, so the medicine can be prepared for everyone together.",
-                    "We'll tell you the date and time here in the app, with simple steps to prepare.",
-                    "If a time opens up earlier because someone cancels, we'll offer it to you.",
-                )
-            )
+        if (person.age <= 0) InfoCard(onClick = { nav.navigate("person/${person.id.ifEmpty { "self" }}") }) {
+            Text("Please add ${person.name.substringBefore(" ")}'s details first", fontWeight = FontWeight.SemiBold)
+            Muted("Age, sex and service details help us plan the scan. Tap here.")
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { picker.launch("image/*") }, enabled = !busy) { Text("Photo of form") }
-            OutlinedButton(onClick = { picker.launch("application/pdf") }, enabled = !busy) { Text("PDF") }
-        }
+        Muted("A clear photo or PDF of your doctor's form is enough. We'll plan the date and let you know here.")
+        com.nmconnect.ui.common.AttachButtons(enabled = !busy, onFile = { form = it })
         form?.let { Muted("Attached: ${displayName(context, it)} ✓") }
         Text("Where is ${person.name.substringBefore(" ")} now?", style = MaterialTheme.typography.titleSmall)
-        ChoiceChips(listOf(com.nmconnect.data.PatientSource.OPD, com.nmconnect.data.PatientSource.WARD, com.nmconnect.data.PatientSource.ICU), source,
-            { if (it == com.nmconnect.data.PatientSource.OPD) "At home (OPD)" else "Admitted in ${it.label}" }) { source = it }
+        com.nmconnect.ui.common.OptionList(
+            listOf(com.nmconnect.data.PatientSource.OPD, com.nmconnect.data.PatientSource.WARD, com.nmconnect.data.PatientSource.ICU), source,
+            { if (it == com.nmconnect.data.PatientSource.OPD) "At home (OPD)" else "Admitted in ${it.label}" },
+        ) { source = it }
         OutlinedTextField(priority, { priority = it }, label = { Text("Any reason it is urgent? (optional)") },
-            supportingText = { Text("For example: surgery planned, chemotherapy due, admitted and waiting.") },
             modifier = Modifier.fillMaxWidth(), minLines = 1)
+        type?.let { t ->
+            Text("About the scan (if you know; you can copy from the doctor's form)", style = MaterialTheme.typography.titleSmall)
+            com.nmconnect.ui.common.ScanFields(details, t, askWhere = false)
+        }
         OutlinedTextField(notes, { notes = it }, label = { Text("Anything else we should know? (optional)") },
             modifier = Modifier.fillMaxWidth(), minLines = 2)
         Button(
             enabled = !busy && type != null && form != null,
             onClick = {
                 val t = type; val f = form
-                if (t != null && f != null) vm.requestScan(context, person, t, f, notes.trim(), source, priority.trim()) { nav.popBackStack() }
+                if (t != null && f != null) vm.requestScan(context, person, t, f, notes.trim(), source, priority.trim(), details.apply(com.nmconnect.data.Appointment())) { nav.popBackStack() }
             },
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("Send my request") }
+        ) { Text(com.nmconnect.ui.common.tr("Send my request")) }
         if (type == null) Muted("Choose the scan your doctor asked for.")
         else if (form == null) Muted("Please attach the requisition form to continue.")
     }
@@ -548,7 +576,7 @@ private fun OpdBooking(vm: AppViewModel, nav: NavHostController, person: com.nmc
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionTitle("Which doctor would you like to see?")
-        if (doctors.isEmpty()) Muted("Our doctor list is being updated. Please call us to book.")
+        if (doctors.isEmpty()) Muted("Please call us to book.")
         doctors.forEach { d ->
             val selected = d.id == doctorId
             InfoCard(highlight = selected, onClick = { doctorId = d.id; date = null }) {
@@ -563,8 +591,7 @@ private fun OpdBooking(vm: AppViewModel, nav: NavHostController, person: com.nmc
             DateField("Pick a date", date, { date = it }, selectable = { day ->
                 !day.isBefore(Dates.today()) && day.dayOfWeek.value in doctor.opdDays && day !in holidayDates
             })
-            Muted("Only ${doctor.name}'s OPD days can be chosen.")
-            ChoiceChips(Dates.slots, slot, { Dates.slotLabel(it) }) { slot = it }
+            com.nmconnect.ui.common.WrapChips(Dates.slots, slot, { Dates.slotLabel(it) }) { slot = it }
             OutlinedTextField(notes, { notes = it }, label = { Text("Anything we should know? (optional)") },
                 modifier = Modifier.fillMaxWidth(), minLines = 2)
             val d = date; val s = slot
@@ -596,17 +623,16 @@ private fun ChangeScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
                 Text(whenText(a))
             }
         }
-        item { Muted("Life happens, and that's okay. Let us know what works for you.") }
-        item { SectionTitle("What would you like to do?") }
+                item { SectionTitle("What would you like to do?") }
         val isOpd = a.type == ServiceType.OPD_CONSULT
         val kinds = if (a.isPlanned) RequestKind.entries.filter { it != RequestKind.CHANGE_DOCTOR || isOpd } else listOf(RequestKind.CANCEL)
         val k = if (kind in kinds) kind else kinds.first()
         item { ChoiceChips(kinds, k, { it.label }) { kind = it } }
         if (k == RequestKind.RESCHEDULE && !a.isScan) item { DateField("Preferred new date", date, { date = it }) }
-        if (k == RequestKind.RESCHEDULE && a.isScan) item { Muted("No problem. We'll plan a new date for you and let you know here.") }
+        if (k == RequestKind.RESCHEDULE && a.isScan) item { Muted("The department will plan a new date.") }
         val others = doctors.filter { it.id != a.doctorId && it.name != a.doctorName }
         if (k == RequestKind.CHANGE_DOCTOR) {
-            item { Muted("Same day and time, with another doctor. If you'd rather not travel, you can also ask for a teleconsultation.") }
+            item { Muted("Same day and time.") }
             items(others, key = { "d" + it.id }) { d ->
                 InfoCard(highlight = d.id == newDoctorId, onClick = { newDoctorId = d.id }) {
                     Text(d.name, style = MaterialTheme.typography.titleMedium)
@@ -614,7 +640,7 @@ private fun ChangeScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
                 }
             }
         }
-        if (k == RequestKind.UNABLE_TO_COME) item { Muted("Thank you for telling us. It lets us offer the slot (and the medicine prepared for it) to someone else, and we'll happily find you another time.") }
+        if (k == RequestKind.UNABLE_TO_COME) item { Muted("We'll offer the slot to someone else.") }
         item {
             OutlinedTextField(reason, { reason = it }, label = { Text("Would you like to tell us why? (optional)") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
         }
@@ -627,8 +653,7 @@ private fun ChangeScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(if (k == RequestKind.CHANGE_DOCTOR) "Ask to see this doctor" else "Send ${k.label.lowercase()} request") }
         }
-        item { Muted("No need to worry. We'll look at your request soon and let you know here in the app.") }
-    }
+            }
 }
 
 // ---------------- Reports ----------------
@@ -643,7 +668,7 @@ private fun ReportsScreen(vm: AppViewModel, padding: PaddingValues) {
         if (inProgress.isNotEmpty()) {
             item { SectionTitle("Being reported") }
             items(inProgress, key = { "p" + it.id }) { a ->
-                InfoCard { Text(a.type.label); Muted("Your scan on ${Dates.date(a.dateTime)} was completed successfully. Your report will be uploaded here as soon as it's ready.") }
+                InfoCard { Text(a.type.label); Muted("Scanned ${Dates.date(a.dateTime)}. Report pending.") }
             }
         }
         item { SectionTitle("Ready") }
@@ -669,8 +694,7 @@ private fun ReportsScreen(vm: AppViewModel, padding: PaddingValues) {
                 }
             }
         }
-        item { Muted("Reports can be hard to read. Please go over yours with your doctor, or visit our OPD, and we'll gladly explain.") }
-    }
+            }
 }
 
 // ---------------- More ----------------
@@ -687,12 +711,14 @@ private fun MoreScreen(nav: NavHostController, padding: PaddingValues) {
         "safety" to ("Radiation safety" to "Precautions after a scan or therapy"),
         "contact" to ("Contact & directions" to "Phone, email, timings, map"),
         "notifications" to ("Notifications" to "Messages from the department"),
+        "followups" to ("Follow-up" to "Questions from your doctors after a scan"),
+        "language" to ("Settings: language" to "English and Indian languages"),
         "appearance" to ("Settings: appearance" to "Light or dark, colour theme"),
     )
     Screen(padding) {
         items(entries) { (route, text) ->
             ListItem(
-                headlineContent = { Text(text.first) },
+                headlineContent = { Text(com.nmconnect.ui.common.tr(text.first)) },
                 supportingContent = { Text(text.second) },
                 modifier = Modifier.clickable { nav.navigate(route) },
             )
@@ -719,7 +745,7 @@ private fun TherapyScreen(vm: AppViewModel, nav: NavHostController, padding: Pad
         item { SectionTitle("Documents for therapy") }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Muted("Send consent forms, blood test results, previous treatment summaries and anything your doctor asked for.")
+                Muted("Consent forms, blood tests, treatment summaries.")
                 OutlinedButton(onClick = { nav.navigate("documents") }) { Text("Send therapy documents") }
             }
         }
@@ -739,18 +765,12 @@ private fun DocumentsScreen(vm: AppViewModel, padding: PaddingValues) {
     val context = LocalContext.current
     var kind by rememberSaveable { mutableStateOf(DocKind.FOLLOW_UP_REPORT) }
     var note by rememberSaveable { mutableStateOf("") }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) vm.upload(context, kind, uri, note.trim()) { note = "" }
-    }
     Screen(padding) {
-        item { Muted("Send us PDFs or photos of your documents (up to 5 MB each; large photos are shrunk for you). Only our care team can see them.") }
-        item { ChoiceChips(DocKind.entries, kind, { it.label }) { kind = it } }
+        item { Muted("PDF or photo, up to 5 MB.") }
+        item { com.nmconnect.ui.common.OptionList(DocKind.entries, kind, { it.label }) { kind = it } }
         item { OutlinedTextField(note, { note = it }, label = { Text("Note (optional)") }, modifier = Modifier.fillMaxWidth()) }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = !busy, onClick = { picker.launch("application/pdf") }) { Text("Choose PDF") }
-                OutlinedButton(enabled = !busy, onClick = { picker.launch("image/*") }) { Text("Choose photo") }
-            }
+            com.nmconnect.ui.common.AttachButtons(enabled = !busy) { uri -> vm.upload(context, kind, uri, note.trim()) { note = "" } }
         }
         item { SectionTitle("Sent") }
         emptyState(docs.isEmpty(), "You haven't sent anything yet.")
@@ -801,7 +821,7 @@ private fun DoctorsScreen(vm: AppViewModel, padding: PaddingValues) {
 private fun PrepScreen(padding: PaddingValues, typeArg: String?) {
     var type by rememberSaveable { mutableStateOf(ServiceType.entries.firstOrNull { it.name == typeArg } ?: ServiceType.PET_CT_FDG) }
     Screen(padding) {
-        item { ChoiceChips(ServiceType.entries, type, { it.label }) { type = it } }
+        item { com.nmconnect.ui.common.SearchPicker("Choose a scan or therapy", ServiceType.entries.filter { it != ServiceType.OPD_CONSULT }, type, { it.label }) { type = it } }
         item { SectionTitle(type.label) }
         item { Bullets(PrepGuide.forType(type)) }
         item { Muted("General guidance. Always follow the specific instructions given by your department.") }
@@ -860,12 +880,12 @@ private fun ConfirmCards(vm: AppViewModel, nav: NavHostController) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         due.forEach { a ->
             InfoCard(highlight = true) {
-                Text("Can you make it?", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(com.nmconnect.ui.common.tr("Please confirm your visit"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text("${a.type.label}${if (a.patientName.isNotBlank()) " for " + a.patientName else ""} · ${Dates.dateTime(a.dateTime)}")
-                Muted("Please confirm so we can keep everything ready for you. If the day doesn't work, just ask to reschedule.")
+                Muted("A quick yes helps us get everything ready for you.")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { vm.confirmAttendance(a) }, enabled = !busy) { Text("Yes, I'll come") }
-                    OutlinedButton(onClick = { nav.navigate("change/${a.id}") }) { Text("Reschedule") }
+                    Button(onClick = { vm.confirmAttendance(a) }, enabled = !busy) { Text(com.nmconnect.ui.common.tr("Yes, I'll come")) }
+                    OutlinedButton(onClick = { nav.navigate("change/${a.id}") }) { Text(com.nmconnect.ui.common.tr("Reschedule")) }
                 }
             }
         }
@@ -876,10 +896,11 @@ private fun ConfirmCards(vm: AppViewModel, nav: NavHostController) {
 @Composable
 private fun CompleteDetailsCard(vm: AppViewModel, nav: NavHostController) {
     val people by vm.people.collectAsStateWithLifecycle()
-    if (people.size == 1 && people[0].id.isEmpty()) {
-        InfoCard(onClick = { nav.navigate("person/self") }) {
-            Text("Please complete your details", fontWeight = FontWeight.SemiBold)
-            Muted("Age, present condition and service details help us plan your scans with the right care.")
+    val incomplete = people.firstOrNull { it.id.isEmpty() || it.age <= 0 }
+    if (incomplete != null) {
+        InfoCard(onClick = { nav.navigate("person/${incomplete.id.ifEmpty { "self" }}") }) {
+            Text("Please complete ${if (people.size > 1) incomplete.name.substringBefore(" ") + "'s" else "your"} details", fontWeight = FontWeight.SemiBold)
+            Muted("Age, service details and where you're staying, so we can plan your visit well.")
         }
     }
 }
@@ -888,7 +909,7 @@ private fun CompleteDetailsCard(vm: AppViewModel, nav: NavHostController) {
 private fun FamilyScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues) {
     val people by vm.people.collectAsStateWithLifecycle()
     Screen(padding) {
-        item { Muted("You can look after the whole family from this one login. Add each person once, then choose them when you book.") }
+        item { Muted("Family members under this login.") }
         items(people, key = { it.id.ifEmpty { "self" } }) { p ->
             InfoCard(onClick = { nav.navigate("person/${p.id.ifEmpty { "self" }}") }) {
                 Text(p.name, style = MaterialTheme.typography.titleMedium)
@@ -941,6 +962,49 @@ private fun ConsultReplies(vm: AppViewModel, nav: NavHostController) {
                 Text("${c.doctorName} replied", fontWeight = FontWeight.SemiBold)
                 Muted(c.lastMessagePreview + " · tap to read")
             }
+        }
+    }
+}
+
+/** A gentle card on Home for each follow-up question the department is waiting on. */
+@Composable
+private fun FollowUpCards(vm: AppViewModel, nav: NavHostController) {
+    val requests by vm.followUpRequests.collectAsStateWithLifecycle()
+    val open = requests.filter { it.status == com.nmconnect.data.FollowUpRequestStatus.OPEN }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        open.forEach { r ->
+            InfoCard(highlight = true, onClick = { nav.navigate("followup/${r.id}") }) {
+                Text("A quick follow-up from us", fontWeight = FontWeight.SemiBold)
+                Text(r.message, maxLines = 3, style = MaterialTheme.typography.bodyMedium)
+                Muted((if (r.patientName.isNotBlank()) "For ${r.patientName} · " else "") + "Tap to reply or send a report")
+            }
+        }
+    }
+}
+
+@Composable
+private fun FollowUpsListScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues) {
+    val requests by vm.followUpRequests.collectAsStateWithLifecycle()
+    Screen(padding) {
+        emptyState(requests.isEmpty(), "Nothing here yet. If your doctor would like to hear how you are after a scan, it will appear here.")
+        items(requests, key = { it.id }) { r ->
+            com.nmconnect.ui.common.FollowUpListItem(r, forStaff = false) { nav.navigate("followup/${r.id}") }
+        }
+    }
+}
+
+/** Patient app only: choose the language for the main screens. */
+@Composable
+private fun LanguageScreen(padding: PaddingValues) {
+    val current = com.nmconnect.ui.common.LangSettings.current
+    Screen(padding) {
+        item { Muted("The main screens and buttons change to your language. Some details stay in English for now.") }
+        item {
+            com.nmconnect.ui.common.OptionList(
+                com.nmconnect.ui.common.Language.entries, current,
+                label = { it.nativeName },
+                sub = { if (it == com.nmconnect.ui.common.Language.EN) null else it.englishName },
+            ) { com.nmconnect.ui.common.LangSettings.set(it) }
         }
     }
 }

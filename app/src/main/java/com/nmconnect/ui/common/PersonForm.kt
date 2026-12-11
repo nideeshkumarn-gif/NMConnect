@@ -36,6 +36,8 @@ class PersonFormState(initial: Person) {
     var hospitalId by mutableStateOf(initial.hospitalId)
     var serviceNumber by mutableStateOf(initial.serviceNumber)
     var unit by mutableStateOf(initial.unit)
+    var residence by mutableStateOf(initial.residence)
+    var travelTime by mutableStateOf(initial.travelTime)
 
     val isMilitary get() = category != PersonCategory.CIVIL
 
@@ -50,6 +52,7 @@ class PersonFormState(initial: Person) {
         relation = relation, mobile = mobile.trim(), hospitalId = hospitalId.trim(),
         serviceNumber = if (isMilitary) serviceNumber.trim() else "",
         unit = if (isMilitary) unit.trim() else "",
+        residence = residence.trim(), travelTime = travelTime.trim(),
     )
 }
 
@@ -82,10 +85,9 @@ fun PersonFields(f: PersonFormState, askRelation: Boolean = true) {
             OutlinedTextField(f.servingName, { f.servingName = it }, label = { Text("Name of serving person / veteran") },
                 modifier = Modifier.fillMaxWidth(), singleLine = true)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(f.servingRank, { f.servingRank = it }, label = { Text("Rank") }, modifier = Modifier.weight(1f), singleLine = true)
-                OutlinedTextField(f.serviceNumber, { f.serviceNumber = it.uppercase() }, label = { Text("Service number") }, modifier = Modifier.weight(1f), singleLine = true)
+                ComboField("Rank", f.servingRank, ReporterLists.ranks, Modifier.weight(1f)) { f.servingRank = it }
+                OutlinedTextField(f.unit, { f.unit = it }, label = { Text("Unit") }, modifier = Modifier.weight(1f), singleLine = true)
             }
-            OutlinedTextField(f.unit, { f.unit = it }, label = { Text("Unit") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             if (askRelation) {
                 Label("Patient's relation to them")
                 ChoiceChips(Relation.entries, f.relation, { it.label }) { f.relation = it }
@@ -95,6 +97,11 @@ fun PersonFields(f: PersonFormState, askRelation: Boolean = true) {
             ChoiceChips(Relation.entries, f.relation, { it.label }) { f.relation = it }
         }
         OutlinedTextField(f.hospitalId, { f.hospitalId = it }, label = { Text("Hospital ID / UHID (if you have one)") },
+            modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Label("For visits from home (OPD)")
+        OutlinedTextField(f.residence, { f.residence = it }, label = { Text("Where are you staying now? (town / area)") },
+            modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(f.travelTime, { f.travelTime = it }, label = { Text("About how long to reach the hospital? (e.g. 2 h)") },
             modifier = Modifier.fillMaxWidth(), singleLine = true)
     }
 }

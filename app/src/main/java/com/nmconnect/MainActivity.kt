@@ -12,7 +12,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            NMTheme { NMConnectRoot() }
+            val rtl = com.nmconnect.ui.common.LangSettings.current.rtl
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalLayoutDirection provides
+                    if (rtl) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr,
+            ) {
+                NMTheme { NMConnectRoot() }
+            }
         }
     }
 }

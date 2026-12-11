@@ -1,0 +1,192 @@
+package com.nmconnect.ui.staff
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavHostController
+import com.nmconnect.data.Appointment
+import com.nmconnect.data.Dates
+import com.nmconnect.data.PatientSource
+import com.nmconnect.data.Person
+import com.nmconnect.data.PersonCategory
+import com.nmconnect.data.ServiceCategory
+import com.nmconnect.data.ServiceType
+import com.nmconnect.ui.AppViewModel
+import com.nmconnect.ui.common.ComboField
+import com.nmconnect.ui.common.InfoCard
+import com.nmconnect.ui.common.ReporterLists
+import com.nmconnect.ui.common.ScanFields
+import com.nmconnect.ui.common.ScanForm
+import com.nmconnect.ui.common.Muted
+import com.nmconnect.ui.common.OptionList
+import com.nmconnect.ui.common.PersonFields
+import com.nmconnect.ui.common.SearchPicker
+import com.nmconnect.ui.common.SectionTitle
+import com.nmconnect.ui.common.WrapChips
+import com.nmconnect.ui.common.rememberPersonForm
+import java.time.LocalDate
+import java.time.LocalTime
+
+/** Which worklist columns would be blank for this patient. */
+fun missingDetails(a: Appointment, p: Person?): List<String> {
+    val out = mutableListOf<String>()
+    if (p == null || p.id.isEmpty()) out += "patient details"
+    else {
+        if (p.age <= 0) out += "age"
+        if (p.mobile.count { it.isDigit() } < 10) out += "mobile"
+        if (p.category != PersonCategory.CIVIL) {
+            if (p.servingName.isBlank()) out += "ser/vet name"
+            if (p.servingRank.isBlank()) out += "rank"
+            if (p.unit.isBlank()) out += "unit"
+        }
+    }
+    if (a.diagnosis.isBlank()) out += "diagnosis"
+    if (a.indication.isBlank() && a.priorityReason.isBlank()) out += "indication"
+    if (a.referrerName.isBlank()) out += "referring doctor"
+    if (a.referrerSpeciality.isBlank()) out += "speciality"
+    return out
+}
+
+/** Staff fill in missing patient and scan details so the exported worklist is complete. */
+@Composable
+fun ScanDetailsScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues, id: String) {
+    val appts by vm.appointments.collectAsStateWithLifecycle()
+    val people by vm.people.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    val a = appts.firstOrNull { it.id == id }
+    if (a == null) { Muted("Loading…"); return }
+    val existing = people.firstOrNull { it.id == a.personId && a.personId.isNotEmpty() }
+    val pf = rememberPersonForm(existing ?: Person(name = a.patientName, accountId = a.patientId), key = id + (existing?.id ?: ""))
+    val sf = remember(id) { ScanForm(a) }
+    LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            InfoCard {
+                Text("${a.type.label} · ${if (a.isPlanned) Dates.dateTime(a.dateTime) else "not planned yet"}", fontWeight = FontWeight.SemiBold)
+                val missing = missingDetails(sf.apply(a), pf.build().copy(id = existing?.id ?: "x"))
+                if (missing.isEmpty()) Muted("Everything the reporting apps need is filled in.")
+                else Text("Still missing: ${missing.joinToString()}", color = MaterialTheme.colorScheme.error)
+            }
+        }
+        item { SectionTitle("Patient") }
+        item { PersonFields(pf) }
+        item { SectionTitle("Scan details") }
+        item { ScanFields(sf, a.type) }
+        item {
+            Button(
+                enabled = !busy && pf.name.isNotBlank(),
+                onClick = { vm.saveScanDetails(sf.apply(a), pf.build()) { nav.popBackStack() } },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Save details") }
+        }
+    }
+}
+
+/** Add a patient for a scan by hand: an existing patient's profile, or someone without the app. */
+@Composable
+fun AddScanPatientScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues, typeName: String, epochDay: Long) {
+    val people by vm.people.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    var type by rememberSaveable { mutableStateOf(ServiceType.entries.firstOrNull { it.name == typeName } ?: ServiceType.PET_CT_FDG) }
+    val day = if (epochDay > 0) LocalDate.ofEpochDay(epochDay) else null
+    var existingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var isNew by rememberSaveable { mutableStateOf(true) }
+    var time by remember { mutableStateOf<LocalTime?>(null) }
+    val existing = people.firstOrNull { it.id == existingId }
+    val pf = rememberPersonForm(Person(), key = "new")
+    val sf = remember { ScanForm(Appointment()) }
+    LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            InfoCard {
+                Text(if (day != null) "For ${Dates.date(Dates.millis(day))}" else "Added to the waiting list", fontWeight = FontWeight.SemiBold)
+                Muted("Patients without the app get no messages; please tell them the date by phone.")
+            }
+        }
+        item { SectionTitle("Scan") }
+        item {
+            val scans = ServiceType.entries.filter { it.category == ServiceCategory.PET || it.category == ServiceCategory.GAMMA }
+            SearchPicker("Choose a scan", scans, type, { it.label }) { type = it }
+        }
+        if (day != null) {
+            item { Text("Time", style = MaterialTheme.typography.labelLarge) }
+            item { WrapChips(Dates.slots, time, { Dates.slotLabel(it) }) { time = it } }
+        }
+        item { SectionTitle("Patient") }
+        item { OptionList(listOf(true, false), isNew, { if (it) "New patient (no app account)" else "Patient already in NMConnect" }) { isNew = it } }
+        if (isNew) {
+            item { PersonFields(pf, askRelation = true) }
+        } else {
+            item {
+                SearchPicker("Find the patient", people.filter { it.id.isNotEmpty() }, existing,
+                    { it.name + (it.mobile.takeIf { m -> m.isNotBlank() }?.let { m -> " · $m" } ?: "") + (servingLine(it)?.let { s -> " · $s" } ?: "") }) { existingId = it.id }
+            }
+            existing?.let { p -> item { Muted("${p.sex.label}, ${p.age} y" + (servingLine(p)?.let { " · $it" } ?: "")) } }
+        }
+        item { SectionTitle("Scan details") }
+        item { ScanFields(sf, type) }
+        item {
+            val t = time
+            val person = if (isNew) pf.build() else existing
+            val ready = person != null && person.name.isNotBlank() && (day == null || t != null)
+            Button(
+                enabled = !busy && ready,
+                onClick = {
+                    if (person != null) vm.addScanPatient(
+                        person,
+                        sf.apply(Appointment(type = type, dateTime = if (day != null && t != null) Dates.millis(day, t) else 0L)),
+                    ) { nav.popBackStack() }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(if (day != null) "Add to this day" else "Add to waiting list") }
+            if (day != null && t == null) Muted("Choose a time.")
+        }
+    }
+}
+
+/** "3 / 6" with a bar; red when over capacity. Shows just the count when no capacity is set. */
+@Composable
+fun CapacityBar(booked: Int, capacity: Int, modifier: Modifier = Modifier.fillMaxWidth()) {
+    val over = capacity in 1 until booked
+    val color = when {
+        over -> MaterialTheme.colorScheme.error
+        capacity in 1..booked -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.primary
+    }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (capacity > 0) "$booked / $capacity booked" else "$booked booked (no limit set)", color = color, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f))
+            if (over) Text("Over by ${booked - capacity}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
+            else if (capacity > 0 && booked == capacity) Text("Full", color = color, style = MaterialTheme.typography.labelMedium)
+            else if (capacity > 0) Text("${capacity - booked} free", style = MaterialTheme.typography.labelMedium)
+        }
+        if (capacity > 0) LinearProgressIndicator(
+            progress = { (booked.toFloat() / capacity).coerceAtMost(1f) },
+            modifier = Modifier.fillMaxWidth().height(8.dp), color = color,
+            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+        )
+    }
+}
