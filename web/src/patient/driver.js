@@ -1,0 +1,191 @@
+import { initializeApp } from "firebase/app";
+import { browserLocalPersistence, createUserWithEmailAndPassword, getAuth, indexedDBLocalPersistence, initializeAuth, onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signOut, } from "firebase/auth";
+import { Bytes, addDoc, collection, doc, getDoc, getDocs, initializeFirestore, onSnapshot, orderBy, persistentLocalCache, query, setDoc, updateDoc, where, } from "firebase/firestore";
+import { DemoDriver } from "../demoDriver";
+import { firebaseConfig } from "../firebaseDriver";
+import { MAX_FILE_BYTES } from "../model";
+const CHUNK_BYTES = 700 * 1024; // same as the Android app
+const NOT_PATIENT = "This is a staff login. Please use the staff dashboard instead.";
+const toProfile = (uid, d) => ({
+    uid, name: String(d.name ?? ""), email: String(d.email ?? ""), phone: String(d.phone ?? ""),
+    role: d.role === "STAFF" ? "STAFF" : "PATIENT", hospitalId: String(d.hospitalId ?? ""),
+});
+export class PatientFirebaseDriver {
+    isDemo = false;
+    // Its own app name, so the patient's sign-in is kept apart from the staff dashboard on the same site.
+    app = initializeApp(firebaseConfig, "patient");
+    // Patients stay signed in on their own phone, like the Android app.
+    auth = (() => {
+        try {
+            return initializeAuth(this.app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] });
+        }
+        catch {
+            return getAuth(this.app);
+        }
+    })();
+    db = (() => {
+        try {
+            // Works offline and opens quickly from the home screen.
+            return initializeFirestore(this.app, { localCache: persistentLocalCache() });
+        }
+        catch {
+            return initializeFirestore(this.app, {});
+        }
+    })();
+    async profile(uid) {
+        const snap = await getDoc(doc(this.db, "users", uid));
+        return snap.exists() ? toProfile(uid, snap.data()) : null;
+    }
+    onAuth(cb) {
+        return onAuthStateChanged(this.auth, async (u) => {
+            if (!u)
+                return cb(null);
+            await this.registering?.catch(() => undefined); // a new account: wait until its profile is written
+            const p = await this.profile(u.uid).catch(() => null);
+            if (p?.role === "PATIENT")
+                cb(p);
+            else if (p) {
+                await signOut(this.auth);
+                cb(null);
+            }
+            else
+                cb(null);
+        });
+    }
+    async signIn(email, password) {
+        const res = await signInWithEmailAndPassword(this.auth, email.trim(), password);
+        const p = await this.profile(res.user.uid);
+        if (!p)
+            throw new Error("Profile not found. Please contact the department.");
+        if (p.role !== "PATIENT") {
+            await signOut(this.auth);
+            throw new Error(NOT_PATIENT);
+        }
+        return p;
+    }
+    registering = null;
+    register(email, password, person) {
+        const job = this.createAccount(email, password, person);
+        this.registering = job;
+        return job.finally(() => { this.registering = null; });
+    }
+    async createAccount(email, password, person) {
+        const res = await createUserWithEmailAndPassword(this.auth, email.trim(), password);
+        const profile = {
+            uid: res.user.uid, name: person.name, email: email.trim(), phone: person.mobile, role: "PATIENT", hospitalId: person.hospitalId,
+        };
+        await setDoc(doc(this.db, "users", profile.uid), { ...profile });
+        await addDoc(collection(this.db, "people"), { ...person, accountId: profile.uid, createdAt: Date.now() });
+        return profile;
+    }
+    signOut() {
+        return signOut(this.auth);
+    }
+    sendPasswordReset(email) {
+        return sendPasswordResetEmail(this.auth, email.trim());
+    }
+    listen(col, cb, onError, filter) {
+        const ref = collection(this.db, col);
+        const q = filter ? query(ref, where(filter[0], Array.isArray(filter[1]) ? "in" : "==", filter[1])) : ref;
+        return onSnapshot(q, (snap) => cb(snap.docs.map((d) => ({ ...d.data(), id: d.id }))), onError);
+    }
+    listenMessages(consultId, cb, onError) {
+        return onSnapshot(query(collection(this.db, "consults", consultId, "messages"), orderBy("createdAt")), (snap) => cb(snap.docs.map((d) => ({ ...d.data(), id: d.id }))), onError);
+    }
+    async messagesOnce(consultId) {
+        const snap = await getDocs(collection(this.db, "consults", consultId, "messages"));
+        return snap.docs.map((d) => ({ ...d.data(), id: d.id }));
+    }
+    async addMessage(consultId, data) {
+        return (await addDoc(collection(this.db, "consults", consultId, "messages"), data)).id;
+    }
+    async get(col, id) {
+        const snap = await getDoc(doc(this.db, col, id));
+        return snap.exists() ? { ...snap.data(), id: snap.id } : null;
+    }
+    async add(col, data) {
+        return (await addDoc(collection(this.db, col), data)).id;
+    }
+    update(col, id, patch) {
+        return updateDoc(doc(this.db, col, id), patch);
+    }
+    async set(col, id, data) {
+        const ref = id ? doc(this.db, col, id) : doc(collection(this.db, col));
+        await setDoc(ref, data);
+        return ref.id;
+    }
+    // files/{id} + files/{id}/chunks/{n}, exactly like FirebaseRepository.kt.
+    async saveFile(patientId, file) {
+        if (file.bytes.length > MAX_FILE_BYTES)
+            throw new Error("Files can be up to 5 MB.");
+        const meta = doc(collection(this.db, "files"));
+        const count = Math.ceil(file.bytes.length / CHUNK_BYTES);
+        await setDoc(meta, { patientId, name: file.name, mime: file.mime, size: file.bytes.length, chunkCount: count, createdAt: Date.now() });
+        for (let i = 0; i < count; i++) {
+            const part = file.bytes.subarray(i * CHUNK_BYTES, Math.min(file.bytes.length, (i + 1) * CHUNK_BYTES));
+            await setDoc(doc(meta, "chunks", String(i)), { data: Bytes.fromUint8Array(part) });
+        }
+        return "fs://" + meta.id;
+    }
+    async fetchFile(ref) {
+        if (!ref.startsWith("fs://"))
+            throw new Error("Unknown file");
+        const meta = doc(this.db, "files", ref.slice(5));
+        const info = await getDoc(meta);
+        if (!info.exists())
+            throw new Error("File not found");
+        const d = info.data();
+        const parts = [];
+        for (let i = 0; i < Number(d.chunkCount ?? 0); i++) {
+            const c = await getDoc(doc(meta, "chunks", String(i)));
+            parts.push(c.get("data").toUint8Array());
+        }
+        const bytes = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+        let off = 0;
+        for (const p of parts) {
+            bytes.set(p, off);
+            off += p.length;
+        }
+        return { name: String(d.name ?? "file"), mime: String(d.mime ?? "application/octet-stream"), bytes };
+    }
+}
+/** Sample data in memory (the same sample as the staff dashboard). Sign in as patient@demo. */
+export class PatientDemoDriver extends DemoDriver {
+    constructor() {
+        super();
+        const now = Date.now();
+        this.data.notifications = [
+            { id: "n1", userId: "p1", title: "Your report is ready", body: "Anita Sharma's Whole-body bone scan report is ready to view in the app. Please collect the ink-signed hard copy of the report, with images, from the department.", createdAt: now - 8 * 86_400_000, read: true },
+            { id: "n2", userId: "p1", title: "We're sorry, your appointment was cancelled", body: "Your Renal scan (DTPA) couldn't go ahead. Your care still matters to us. Whenever you're ready, tap Find a new time and we'll make room for you.", createdAt: now - 3_600_000, read: false },
+        ];
+    }
+    async signIn(email) {
+        const e = email.trim().toLowerCase();
+        const u = this.data.users.find((r) => String(r.email).toLowerCase() === e);
+        if (!u)
+            throw new Error("Demo mode: sign in as patient@demo with any password, or create an account.");
+        this.user = { uid: u.id, name: String(u.name), email: String(u.email), phone: String(u.phone), role: "PATIENT", hospitalId: String(u.hospitalId) };
+        this.authCbs.forEach((cb) => cb(this.user));
+        return this.user;
+    }
+    async register(email, _password, person) {
+        const uid = `u${++this.seq}`;
+        this.data.users.push({ id: uid, uid, name: person.name, email: email.trim(), phone: person.mobile, role: "PATIENT", hospitalId: person.hospitalId });
+        this.data.people.push({ ...person, id: `new-pp${++this.seq}`, accountId: uid, createdAt: Date.now() });
+        return this.signIn(email);
+    }
+    async sendPasswordReset() {
+        throw new Error("Password reset isn't available in Demo mode.");
+    }
+    listen(col, cb, onError, filter) {
+        if (!filter || !Array.isArray(filter[1]))
+            return super.listen(col, cb, onError, filter);
+        const [field, values] = filter;
+        return super.listen(col, (rows) => cb(rows.filter((r) => values.includes(String(r[field])))), onError);
+    }
+    async messagesOnce(consultId) {
+        return new Promise((resolve) => {
+            const off = this.listenMessages(consultId, (rows) => { resolve(rows); queueMicrotask(off); });
+        });
+    }
+}

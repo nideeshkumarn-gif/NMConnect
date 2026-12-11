@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { UserProfile } from "../../model";
 import type { PatientDriver } from "../driver";
-import { emptyPerson, PersonFields, personFormHint, usePersonForm } from "../PersonForm";
+import { emptyPerson } from "../PersonForm";
 import { friendly } from "../store";
 import { Card, CareIllustration, Field, Muted, Sheet } from "../ui";
 
@@ -13,7 +13,10 @@ export function AuthScreen({ driver, onSignedIn }: { driver: PatientDriver; onSi
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [reset, setReset] = useState(false);
-  const form = usePersonForm(emptyPerson());
+  const [name, setName] = useState("");
+  const [mobile, setMobile] = useState("");
+  const mobileOk = (mobile.match(/\d/g)?.length ?? 0) >= 10;
+  const canCreate = consent && !!name.trim() && mobileOk && !!email.trim() && password.length >= 6;
 
   const go = async (job: () => Promise<UserProfile | void>, done?: string) => {
     setBusy(true);
@@ -35,7 +38,7 @@ export function AuthScreen({ driver, onSignedIn }: { driver: PatientDriver; onSi
       <h1>{registering ? "Lovely to meet you" : "Welcome, we're glad you're here"}</h1>
       <p className="lead">
         {registering
-          ? "A few details help us plan your care. They stay with our care team."
+          ? "Just a few details to start. They stay with our care team."
           : "Your Nuclear Medicine care team, right in your pocket. Appointments, reports and answers, all in one gentle place."}
       </p>
 
@@ -49,18 +52,22 @@ export function AuthScreen({ driver, onSignedIn }: { driver: PatientDriver; onSi
       <form className="stack auth-form" onSubmit={(e) => {
         e.preventDefault();
         if (registering) {
-          if (consent && form.valid && email.trim() && password.length >= 6) {
-            const { id: _i, accountId: _a, createdAt: _c, ...person } = form.build();
+          if (canCreate) {
+            // Simple sign-up (round 6): only name and mobile now; the patient completes the details after signing in.
+            const { id: _i, accountId: _a, createdAt: _c, ...person } = emptyPerson({ name: name.trim(), mobile: mobile.trim(), relation: "SELF", age: 0 });
             void go(() => driver.register(email, password, person));
           }
         } else if (email.trim()) void go(() => driver.signIn(email, password));
       }}>
         {registering && (
           <>
-            <h2 className="section-title">Patient details</h2>
-            <PersonFields f={form} />
-            <Muted>You can add family members (spouse, parents, children) after signing in, all under this one login.</Muted>
-            <h2 className="section-title">Your login</h2>
+            <Field label="Your name">
+              <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
+            </Field>
+            <Field label="Mobile number">
+              <input type="tel" inputMode="tel" autoComplete="tel" value={mobile} onChange={(e) => setMobile(e.target.value.replace(/[^\d+ ]/g, "").slice(0, 16))} />
+            </Field>
+            <Muted>That's all for now. You can add the patient's details, and family members, after signing in.</Muted>
           </>
         )}
         <Field label="Email">
@@ -75,10 +82,10 @@ export function AuthScreen({ driver, onSignedIn }: { driver: PatientDriver; onSi
               <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
               <span>I'm happy for the care team to keep my appointments, reports and documents here, only to look after me.</span>
             </label>
-            <button className="btn btn-wide" disabled={busy || !consent || !form.valid || !email.trim() || password.length < 6}>
+            <button className="btn btn-wide" disabled={busy || !canCreate}>
               {busy ? "Creating your account…" : "Create my account"}
             </button>
-            {!form.valid && <Muted>{personFormHint(form.military)}</Muted>}
+            {!canCreate && <Muted>Please fill in your name, a 10-digit mobile number, email and a password of 6 or more characters, and tick the box.</Muted>}
             <button type="button" className="btn-text" onClick={() => { setRegistering(false); setMessage(""); }}>I already have an account</button>
           </>
         ) : (

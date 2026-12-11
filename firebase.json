@@ -54,7 +54,7 @@
         ]
       },
       {
-        "source": "/patient{,/,/index.html,/sw.js,/manifest.webmanifest}",
+        "source": "/patient{,/,/index.html,/sw.js,/version.json,/manifest.webmanifest}",
         "headers": [
           {
             "key": "Cache-Control",

@@ -187,11 +187,13 @@ function ConsultReplies() {
 
 function CompleteDetailsCard() {
   const { people } = useApp();
-  if (!(people.length === 1 && people[0].id === "")) return null;
+  // Same rule as the Android app: a patient signed up with name and mobile only (age 0) still needs the full details.
+  const p = people.find((x) => !x.id || x.age <= 0);
+  if (!p) return null;
   return (
-    <Card onClick={() => go("person/self")}>
-      <Title>Please complete your details</Title>
-      <Muted>Age, present condition and service details help us plan your scans with the right care.</Muted>
+    <Card onClick={() => go(`person/${p.id || "self"}`)}>
+      <Title>Please complete {people.length > 1 ? `${p.name.split(" ")[0]}'s` : "your"} details</Title>
+      <Muted>Age, service details and where you're staying, so we can plan your visit well.</Muted>
     </Card>
   );
 }

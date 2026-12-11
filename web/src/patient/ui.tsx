@@ -191,3 +191,36 @@ export function CareIllustration({ size = 84 }: { size?: number }) {
     </svg>
   );
 }
+
+/** A text box with a searchable list (▾), like ComboField in the Android app: pick from the list or type your own. */
+export function ComboField({ label, value, options, onChange, hint }: {
+  label: string; value: string; options: readonly string[]; onChange: (v: string) => void; hint?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const shown = options.filter((o) => o.toLowerCase().includes(q.trim().toLowerCase()));
+  return (
+    <>
+      <Field label={label} hint={hint}>
+        <div className="combo">
+          <input value={value} onChange={(e) => onChange(e.target.value)} />
+          <button type="button" className="combo-btn" aria-label={`Choose ${label.toLowerCase()} from the list`}
+            onClick={(e) => { e.preventDefault(); setQ(""); setOpen(true); }}>▾</button>
+        </div>
+      </Field>
+      {open && (
+        <Sheet title={label} onClose={() => setOpen(false)}>
+          <input placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search" />
+          <div className="combo-list">
+            {shown.map((o) => (
+              <button type="button" key={o} className={`combo-item ${o === value ? "on" : ""}`} onClick={() => { onChange(o); setOpen(false); }}>
+                {o === value && <span aria-hidden>✓ </span>}{o}
+              </button>
+            ))}
+            {!shown.length && <Muted>Nothing matches. You can type it in the box instead.</Muted>}
+          </div>
+        </Sheet>
+      )}
+    </>
+  );
+}
