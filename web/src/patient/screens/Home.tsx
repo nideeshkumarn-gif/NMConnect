@@ -30,7 +30,7 @@ export function HomeScreen() {
   const next = appts.find((a) => isActive(a) && a.dateTime >= Dates.today());
   const toRebook = needsNewTime(appts, now);
   const nextHoliday = holidays.find((h) => h.date >= Dates.today());
-  const firstName = user.name.split(" ")[0];
+  const firstName = user.name.trim(); // full name, so titles/ranks ("Lt Col", "Dr") are not shown alone
   const waiting = waitingScans(appts);
   const fresh = reports.filter((r) => now - r.readyAt < 14 * DAY);
 
