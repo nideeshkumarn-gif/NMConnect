@@ -12,7 +12,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,7 +45,8 @@ object AppUpdate {
         get() = if (isStaff) "https://github.com/nideeshkumarn-gif/NMConnect/releases" else
             "https://github.com/nideeshkumarn-gif/NMConnect/releases/latest/download/NMConnect.apk"
     private const val PREFS = "app_update"
-    private const val CHECK_EVERY_MS = 6 * 60 * 60 * 1000L
+    // Short, so a new release shows within minutes of opening the app (GitHub allows 60 checks an hour per phone).
+    private const val CHECK_EVERY_MS = 10 * 60 * 1000L
 
     private fun get(url: String): String {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -57,7 +57,7 @@ object AppUpdate {
         return try { conn.inputStream.bufferedReader().use { it.readText() } } finally { conn.disconnect() }
     }
 
-    /** The newest published build number, or null if unknown. Checks GitHub at most every 6 hours. */
+    /** The newest published build number, or null if unknown. Checks GitHub at most every 10 minutes. */
     suspend fun latestBuild(context: Context): Int? = withContext(Dispatchers.IO) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val cached = prefs.getInt("latest", 0)
@@ -138,7 +138,11 @@ fun UpdateBanner() {
     var progress by remember { mutableStateOf<Float?>(null) }
     var failed by remember { mutableStateOf(false) }
     var later by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { latest = AppUpdate.latestBuild(context) }
+    // Check when Home opens and every time the app comes back to the screen (not just once per launch).
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        val job = scope.launch { latest = AppUpdate.latestBuild(context) }
+        onPauseOrDispose { job.cancel() }
+    }
     val newer = latest?.let { it > BuildConfig.VERSION_CODE } == true
     if (!newer || later) return
     InfoCard(highlight = true) {
