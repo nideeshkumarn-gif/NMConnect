@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useApp, useCollection } from "../data";
 import {
-  Appointment, DAY_NAMES, Dates, Messages, Rules, SERVICE_TYPES, ServiceType, dayKind, isScan, scanDayFor, serviceLabel,
+  Appointment, DAY_NAMES, Dates, Messages, Rules, SERVICE_TYPES, ServiceType, dayKind, isScan, scanDayFor, serviceGroup, serviceLabel,
 } from "../model";
 import { Card, Modal, Muted, OpenFileButton, PriorityTag, StatusChip } from "../ui";
 import { downloadText, worklistCsv, worklistFileName } from "../worklist";
@@ -16,6 +16,12 @@ export function dragAppt(e: React.DragEvent, a: Appointment) {
 }
 
 export const SCAN_TYPES = (Object.keys(SERVICE_TYPES) as ServiceType[]).filter(isScan);
+/** Scan types under a heading: "PET-CT", then the gamma body-system groups, in list order. */
+const SCAN_GROUPS: [string, ServiceType[]][] = SCAN_TYPES.reduce<[string, ServiceType[]][]>((acc, t) => {
+  const g = serviceGroup(t) || "PET-CT";
+  if (acc.length && acc[acc.length - 1][0] === g) acc[acc.length - 1][1].push(t); else acc.push([g, [t]]);
+  return acc;
+}, []);
 const counted = (a: Appointment) => a.dateTime > 0 && a.status !== "CANCELLED" && a.status !== "NO_SHOW";
 
 /**
@@ -67,7 +73,9 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
     <Card>
       <div className="cal-head">
         <select value={type} onChange={(e) => { onType(e.target.value as ServiceType); setPicked(null); }} aria-label="Scan">
-          {SCAN_TYPES.map((t) => <option key={t} value={t}>{serviceLabel(t)}</option>)}
+          {SCAN_GROUPS.map(([g, ts]) => (
+            <optgroup key={g} label={g}>{ts.map((t) => <option key={t} value={t}>{serviceLabel(t)}</option>)}</optgroup>
+          ))}
         </select>
         <div className="cal-nav">
           <button className="btn-outline icon" onClick={() => shiftMonth(-1)} aria-label="Previous month">‹</button>

@@ -10,7 +10,7 @@ import { PrepGuide } from "../guides";
 import { back, go } from "../router";
 import { useApp } from "../store";
 import { GAMMA_INDICATIONS, PET_INDICATIONS, REFERRER_RANKS, SPECIALITIES } from "../../reporterLists";
-import { Bullets, Card, Chips, ComboField, DayPicker, Empty, Field, Muted, Row, SectionTitle, StatusChip, Title, useFileViewer } from "../ui";
+import { Bullets, Card, Chips, ComboField, DayPicker, Empty, Field, Muted, ScanChips, Row, SectionTitle, StatusChip, Title, useFileViewer } from "../ui";
 import { rebookPath, SlotOffers } from "./Home";
 
 const isScanType = (t: ServiceType) => ["PET", "GAMMA"].includes(SERVICE_TYPES[t].category);
@@ -106,10 +106,16 @@ export function VisitsScreen() {
 }
 
 const BOOKABLE: ServiceCategory[] = ["PET", "GAMMA", "OPD"];
+const SCANS: ServiceCategory[] = ["PET", "GAMMA"];
 
+/**
+ * #/book shows everything. #/book/SCAN (Home "Scan request") and a scan type show scans only;
+ * #/book/OPD_CONSULT (Home "OPD visit") shows the doctors only.
+ */
 export function BookScreen({ typeArg }: { typeArg?: string }) {
   const { people } = useApp();
   const initial = typeArg && typeArg in SERVICE_TYPES && SERVICE_TYPES[typeArg as ServiceType].category !== "THERAPY" ? (typeArg as ServiceType) : null;
+  const mode: "ALL" | "SCAN" | "OPD" = typeArg === "SCAN" ? "SCAN" : !initial ? "ALL" : SERVICE_TYPES[initial].category === "OPD" ? "OPD" : "SCAN";
   const [category, setCategory] = useState<ServiceCategory>(initial ? SERVICE_TYPES[initial].category : "PET");
   const [type, setType] = useState<ServiceType | null>(initial);
   const [personId, setPersonId] = useState<string | null>(null);
@@ -124,14 +130,18 @@ export function BookScreen({ typeArg }: { typeArg?: string }) {
       <Chips options={people} value={person} onChange={(p) => setPersonId(p.id)}
         label={(p) => p.name + (p.relation !== "SELF" && p.id ? ` (${RELATION_LABEL[p.relation]})` : "")} />
       <button className="btn-text" onClick={() => go("person/new")}>+ Add another patient</button>
-      <SectionTitle>What do you need?</SectionTitle>
-      <Chips options={BOOKABLE} value={category} label={(c) => CATEGORY_LABEL[c]}
-        onChange={(c) => { setCategory(c); setType(c === "OPD" ? "OPD_CONSULT" : null); }} />
+      {mode !== "OPD" && (
+        <>
+          <SectionTitle>What do you need?</SectionTitle>
+          <Chips options={mode === "SCAN" ? SCANS : BOOKABLE} value={category} label={(c) => CATEGORY_LABEL[c]}
+            onChange={(c) => { setCategory(c); setType(c === "OPD" ? "OPD_CONSULT" : null); }} />
+        </>
+      )}
       {!person ? <Muted>Please add the patient's details first.</Muted>
         : category === "OPD" ? <OpdBooking person={person} />
         : (
           <>
-            <Chips options={typesOf(category)} value={type} label={serviceLabel} onChange={setType} />
+            <ScanChips options={typesOf(category)} value={type} onChange={setType} />
             <ScanRequest type={type} person={person} />
           </>
         )}

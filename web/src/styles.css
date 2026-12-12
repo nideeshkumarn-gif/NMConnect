@@ -407,3 +407,7 @@ tr.draggable:active { cursor: grabbing; }
   .print-sheet footer { margin-top: 24pt; display: flex; justify-content: space-between; font-size: 10pt; }
   @page { size: A4 landscape; margin: 12mm; }
 }
+
+/* Gamma scan picker: body-system headings */
+.scan-chips input[type="search"] { width: 100%; margin-bottom: 6px; }
+.scan-group { font-size: 0.78rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--accent); margin: 10px 0 4px; }

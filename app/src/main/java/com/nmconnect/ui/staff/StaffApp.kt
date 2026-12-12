@@ -512,10 +512,16 @@ private fun ManageScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
                 if (d.uid != user?.uid) androidx.compose.material3.OutlinedButton(onClick = { vm.linkDoctor(d) }, modifier = Modifier.fillMaxWidth()) {
                     Text("This is me", maxLines = 1)
                 }
-                Row {
-                    TextButton(onClick = { vm.saveDoctor(d.copy(note = note.trim())) }) { Text("Save note", maxLines = 1) }
-                    TextButton(onClick = { editing = !editing }) { Text(if (editing) "Close" else "Edit details", maxLines = 1) }
-                    TextButton(onClick = { confirmRemove = true }) { Text("Remove", maxLines = 1) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.OutlinedButton(onClick = { vm.saveDoctor(d.copy(note = note.trim())) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp)) {
+                        Text("Save note", maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    }
+                    androidx.compose.material3.OutlinedButton(onClick = { editing = !editing }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp)) {
+                        Text(if (editing) "Close" else "Edit details", maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    }
+                    androidx.compose.material3.OutlinedButton(onClick = { confirmRemove = true }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp)) {
+                        Text("Remove", maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    }
                 }
                 if (editing) DoctorForm(vm, d) { editing = false }
                 if (confirmRemove) {

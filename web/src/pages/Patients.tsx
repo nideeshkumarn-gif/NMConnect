@@ -4,7 +4,7 @@ import {
   Appointment, CATEGORY_LABEL, Dates, MOBILITY_LABEL, PERSON_CATEGORY_LABEL, Person, RELATION_LABEL, Rules, SERVICE_TYPES,
   SEX_LABEL, ServiceCategory, ServiceType, Source, serviceLabel,
 } from "../model";
-import { Card, Chips, Empty, Modal, Muted, PriorityFields, StatusChip } from "../ui";
+import { Card, Chips, Empty, Modal, Muted, PriorityFields, ScanChips, StatusChip } from "../ui";
 
 /** Patient profiles, plus older accounts that have no profile yet. */
 export function usePeople() {
@@ -123,7 +123,7 @@ function Schedule({ patient, onClose }: { patient: Person; onClose: () => void }
         <Chips options={Object.keys(CATEGORY_LABEL) as ServiceCategory[]} value={category} label={(c) => CATEGORY_LABEL[c]} onChange={(c) => { setCategory(c); setType(null); }} />
       </div>
       <div className="field"><span>Service</span>
-        <Chips options={types} value={type} label={serviceLabel} onChange={setType} />
+        <ScanChips options={types} value={type} onChange={setType} />
       </div>
       <label className="field"><span>Date</span>
         <input type="date" min={Dates.toInput(Date.now())} value={date} onChange={(e) => setDate(e.target.value)} />
