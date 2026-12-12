@@ -2,3 +2,5 @@ node_modules
 dist
 .env.local
 *.tsbuildinfo
+# tsc output must never sit next to the .ts/.tsx sources (Vite would load it first)
+src/**/*.js

@@ -123,7 +123,7 @@ export function HomeScreen() {
 
       <SectionTitle>How can we help?</SectionTitle>
       <div className="tiles">
-        <Tile label="Scan request" icon="scan" to="book" />
+        <Tile label="Scan request" icon="scan" to="book/SCAN" />
         <Tile label="OPD visit" icon="doctor" to="book/OPD_CONSULT" />
         <Tile label="Teleconsult" icon="chat" to="consults" />
         <Tile label="My therapy" icon="spa" to="therapy" />

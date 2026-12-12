@@ -96,7 +96,7 @@ private val tabs = listOf(
 
 private val titles = mapOf(
     "home" to "NMConnect", "appointments" to "Your visits", "reports" to "Your reports", "more" to "More for you",
-    "book" to "Book a visit", "change" to "Change your visit", "therapy" to "Your therapy",
+    "book" to "Book a visit", "scan" to "Scan request", "opd" to "See a doctor (OPD)", "change" to "Change your visit", "therapy" to "Your therapy",
     "documents" to "Send us documents", "followups" to "Follow-up", "followup" to "Follow-up", "language" to "Language", "doctors" to "Our doctors", "prep" to "Getting ready",
     "safety" to "Staying safe after", "contact" to "Reach us", "notifications" to "Messages for you", "appearance" to "Appearance",
     "family" to "Patients on this account", "person" to "Patient details", "otherdoctor" to "See another doctor",
@@ -123,6 +123,9 @@ fun PatientApp(vm: AppViewModel) {
             composable("reports") { ReportsScreen(vm, padding) }
             composable("more") { MoreScreen(nav, padding) }
             composable("book/{type}") { e -> BookScreen(vm, nav, padding, e.arguments?.getString("type")) }
+            // From the Home tiles: a scan request shows only scans, an OPD visit shows only doctors.
+            composable("scan") { BookScreen(vm, nav, padding, null, BookMode.SCAN) }
+            composable("opd") { BookScreen(vm, nav, padding, ServiceType.OPD_CONSULT.name, BookMode.OPD) }
             composable("change/{id}") { e -> ChangeScreen(vm, nav, padding, e.arguments?.getString("id").orEmpty()) }
             composable("otherdoctor/{id}") { e -> ChangeScreen(vm, nav, padding, e.arguments?.getString("id").orEmpty(), RequestKind.CHANGE_DOCTOR) }
             composable("consults") { ConsultsScreen(vm, nav, padding) }
@@ -292,8 +295,8 @@ private fun HomeScreen(vm: AppViewModel, nav: NavHostController, padding: Paddin
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    HelpTile("Scan request", Icons.Filled.CalendarMonth, Modifier.weight(1f)) { nav.navigate("book/NONE") }
-                    HelpTile("OPD visit", Icons.Filled.Groups, Modifier.weight(1f)) { nav.navigate("book/OPD_CONSULT") }
+                    HelpTile("Scan request", Icons.Filled.CalendarMonth, Modifier.weight(1f)) { nav.navigate("scan") }
+                    HelpTile("OPD visit", Icons.Filled.Groups, Modifier.weight(1f)) { nav.navigate("opd") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     HelpTile("Teleconsult", Icons.Filled.Call, Modifier.weight(1f)) { nav.navigate("consults") }
@@ -427,9 +430,18 @@ private fun AppointmentsScreen(vm: AppViewModel, nav: NavHostController, padding
     }
 }
 
+/** What the booking screen offers: everything, only scans (PET-CT / gamma), or only an OPD doctor visit. */
+private enum class BookMode { ALL, SCAN, OPD }
+
 @Composable
-private fun BookScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues, typeArg: String?) {
+private fun BookScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues, typeArg: String?, modeArg: BookMode? = null) {
     val initial = ServiceType.entries.firstOrNull { it.name == typeArg && it.category != ServiceCategory.THERAPY }
+    // "Find a new time" for a scan opens scans only; for an OPD visit, doctors only.
+    val mode = modeArg ?: when (initial?.category) {
+        null -> BookMode.ALL
+        ServiceCategory.OPD -> BookMode.OPD
+        else -> BookMode.SCAN
+    }
     var category by rememberSaveable { mutableStateOf(initial?.category) }
     var type by rememberSaveable { mutableStateOf(initial) }
     val people by vm.people.collectAsStateWithLifecycle()
@@ -458,8 +470,8 @@ private fun BookScreen(vm: AppViewModel, nav: NavHostController, padding: Paddin
             item { Muted("Please add the patient's details first.") }
             return@Screen
         }
-        item { StepTitle(2, com.nmconnect.ui.common.tr("What do you need?")) }
-        item {
+        if (mode != BookMode.OPD) item { StepTitle(2, com.nmconnect.ui.common.tr("What do you need?")) }
+        if (mode != BookMode.OPD) item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 com.nmconnect.ui.common.ChoiceCard(com.nmconnect.ui.common.tr("PET-CT scan"), "FDG, PSMA or DOTA", Icons.Filled.Spa, category == ServiceCategory.PET) {
                     if (category != ServiceCategory.PET) { category = ServiceCategory.PET; type = null }
@@ -467,12 +479,12 @@ private fun BookScreen(vm: AppViewModel, nav: NavHostController, padding: Paddin
                 com.nmconnect.ui.common.ChoiceCard(com.nmconnect.ui.common.tr("Gamma camera scan"), "Bone, thyroid, renal, heart and more", Icons.Filled.Favorite, category == ServiceCategory.GAMMA) {
                     if (category != ServiceCategory.GAMMA) { category = ServiceCategory.GAMMA; type = null }
                 }
-                com.nmconnect.ui.common.ChoiceCard(com.nmconnect.ui.common.tr("See a doctor (OPD)"), "Choose your doctor and day", Icons.Filled.Groups, category == ServiceCategory.OPD) {
+                if (mode == BookMode.ALL) com.nmconnect.ui.common.ChoiceCard(com.nmconnect.ui.common.tr("See a doctor (OPD)"), "Choose your doctor and day", Icons.Filled.Groups, category == ServiceCategory.OPD) {
                     category = ServiceCategory.OPD; type = ServiceType.OPD_CONSULT
                 }
             }
         }
-        when (category) {
+        when (if (mode == BookMode.OPD) ServiceCategory.OPD else category) {
             null -> {}
             ServiceCategory.OPD -> item { OpdBooking(vm, nav, person) }
             else -> {

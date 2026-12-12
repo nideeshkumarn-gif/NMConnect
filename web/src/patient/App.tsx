@@ -103,7 +103,7 @@ function Shell() {
         {isTab ? <span className="topbar-spacer" /> : (
           <button className="icon-btn" aria-label="Back" onClick={() => back()}><Icon name="back" /></button>
         )}
-        <h1 className="topbar-title">{TITLES[page] ?? "NMConnect"}</h1>
+        <h1 className="topbar-title">{(page === "book" && arg === "SCAN" ? "Scan request" : page === "book" && arg === "OPD_CONSULT" ? "See a doctor (OPD)" : TITLES[page]) ?? "NMConnect"}</h1>
         <button className="icon-btn bell" aria-label={`Messages${unread ? `, ${unread} new` : ""}`} onClick={() => go("notifications")}>
           <Icon name="bell" />
           {unread > 0 && <span className="badge">{unread > 9 ? "9+" : unread}</span>}
