@@ -190,7 +190,7 @@ private fun HomeScreen(vm: AppViewModel, nav: NavHostController, padding: Paddin
     val next = upcoming.firstOrNull()
     val toRebook = needsNewTime(appts, now)
     val nextHoliday = holidays.firstOrNull { it.date >= Dates.startOfDay(now) }
-    val firstName = user?.name?.substringBefore(" ").orEmpty()
+    val firstName = user?.name?.trim().orEmpty() // full name, so titles/ranks ("Lt Col", "Dr") are not shown alone
 
     Screen(padding) {
         item {

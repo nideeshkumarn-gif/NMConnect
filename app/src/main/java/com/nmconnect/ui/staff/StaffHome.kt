@@ -196,7 +196,11 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
     val scanDays by vm.scanDays.collectAsStateWithLifecycle()
     val consults by vm.consults.collectAsStateWithLifecycle()
     val plans by vm.therapyPlans.collectAsStateWithLifecycle()
+    val doctors by vm.doctors.collectAsStateWithLifecycle()
     val today = Dates.today()
+    // Greet with the linked doctor record (has rank, e.g. "Lt Col ..."), else the full login name.
+    val myName = doctors.firstOrNull { user?.uid?.isNotBlank() == true && it.uid == user?.uid }?.name?.trim()?.takeIf { it.isNotBlank() }
+        ?: user?.name?.trim().orEmpty()
     val now = System.currentTimeMillis()
     val consultWaiting = consults.count { it.isOpen && it.lastMessageBy == it.patientId }
     val therapySoon = plans.count { p -> p.active && p.nextCycle?.let { !Dates.toLocalDate(it.date).isAfter(today.plusDays(14)) } == true }
@@ -224,7 +228,7 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
         item {
             Column(Modifier.padding(vertical = 4.dp)) {
                 Text(Dates.date(Dates.millis(today)), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Hello, ${user?.name?.substringBefore(" ").orEmpty()}", style = MaterialTheme.typography.headlineMedium)
+                Text(if (myName.isBlank()) "Hello" else "Hello, $myName", style = MaterialTheme.typography.headlineMedium)
             }
         }
         item {
