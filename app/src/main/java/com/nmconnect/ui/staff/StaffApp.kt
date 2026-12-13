@@ -86,11 +86,13 @@ private val titles = mapOf(
     "therapy" to "Therapy planning", "therapyplan" to "Therapy plan",
     "today" to "Day list", "requests" to "Requests", "patients" to "Patients & documents", "manage" to "Manage & settings",
     "report" to "Publish report", "schedule" to "Schedule for patient", "notifications" to "Notifications", "appearance" to "Appearance",
+    "team" to "Team board", "post" to "Team board", "notes" to "Staff notes", "staffnotes" to "Staff notes",
 )
 
 @Composable
 fun StaffApp(vm: AppViewModel) {
     val nav = rememberNavController()
+    val team: TeamViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val notifications by vm.notifications.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.checkReminders(context) }
@@ -101,6 +103,7 @@ fun StaffApp(vm: AppViewModel) {
         ) askPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         else vm.checkReminders(context)
     }
+    androidx.compose.runtime.CompositionLocalProvider(LocalTeam provides team, LocalStaffNav provides nav) {
     AppFrame(vm, nav, tabs, titles, notifications.count { !it.read }, onNotifications = { nav.navigate("notifications") }) { padding ->
         NavHost(nav, startDestination = "home") {
             composable("home") { DashboardScreen(vm, nav, padding) }
@@ -125,9 +128,14 @@ fun StaffApp(vm: AppViewModel) {
             composable("manage") { ManageScreen(vm, nav, padding) }
             composable("report/{id}") { e -> PublishReportScreen(vm, nav, padding, e.arguments?.getString("id").orEmpty()) }
             composable("schedule/{uid}") { e -> ScheduleScreen(vm, nav, padding, e.arguments?.getString("uid").orEmpty()) }
-            composable("notifications") { NotificationsScreen(vm, padding) }
+            composable("notifications") { NotificationsScreen(vm, padding) { link -> nav.navigate(link) } }
             composable("appearance") { com.nmconnect.ui.AppearanceScreen(padding) }
+            composable("team") { TeamBoardScreen(team, nav, padding) }
+            composable("post/{id}") { e -> TeamPostScreen(team, nav, padding, e.arguments?.getString("id").orEmpty()) }
+            composable("notes/{id}") { e -> PatientNotesScreen(vm, team, padding, e.arguments?.getString("id").orEmpty()) }
+            composable("staffnotes") { AllNotesScreen(team, nav, padding) }
         }
+    }
     }
 }
 
@@ -179,6 +187,7 @@ private fun DayListScreen(vm: AppViewModel, nav: NavHostController, padding: Pad
                     if (a.queueNumber > 0) Text("  Token ${a.queueNumber}")
                 }
                 StatusActions(vm, nav, a, nextToken)
+                NotesButton(a)
             }
         }
         if (toReport.isNotEmpty()) {
@@ -265,6 +274,7 @@ private fun RequestsScreen(vm: AppViewModel, padding: PaddingValues) {
                     Button(onClick = { vm.setStatus(a, AppointmentStatus.CONFIRMED) }) { Text("Confirm") }
                     OutlinedButton(onClick = { vm.setStatus(a, AppointmentStatus.CANCELLED) }) { Text("Decline") }
                 }
+                NotesButton(a)
             }
         }
         item { SectionTitle("Reschedule / cancel requests (${pending.size})") }

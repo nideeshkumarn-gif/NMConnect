@@ -374,6 +374,8 @@ data class AppNotification(
     val body: String = "",
     val createdAt: Long = 0L,
     val read: Boolean = false,
+    /** Staff app only: where tapping it goes, e.g. "notes/<appointmentId>" or "post/<postId>". */
+    val link: String = "",
 )
 
 enum class SlotStatus { OPEN, CLAIMED, FILLED, WITHDRAWN }

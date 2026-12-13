@@ -151,6 +151,36 @@ service cloud.firestore {
       allow write: if isStaff();
     }
 
+    // ---- Staff teamwork (staff only; patients can never read these) ----
+    function isAuthorNew() { return request.resource.data.authorUid == request.auth.uid; }
+    function isAuthor() { return resource.data.authorUid == request.auth.uid; }
+
+    // Staff notes on a patient's appointment (planned or waiting), with @tagged colleagues.
+    match /staffNotes/{id} {
+      allow read: if isStaff();
+      allow create: if isStaff() && isAuthorNew() && request.resource.data.text is string && request.resource.data.text.size() <= 4000;
+      allow update: if false;
+      allow delete: if isStaff() && isAuthor();
+    }
+
+    // Team board: announcements and questions everyone on the staff can see and comment on.
+    match /teamPosts/{postId} {
+      allow read: if isStaff();
+      allow create: if isStaff() && isAuthorNew() && request.resource.data.kind in ['ANNOUNCEMENT', 'QUESTION'] &&
+        request.resource.data.text is string && request.resource.data.text.size() <= 4000;
+      // The author may edit or mark answered; anyone on the staff may bump the comment count.
+      allow update: if isStaff() && request.resource.data.authorUid == resource.data.authorUid && (isAuthor() ||
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['commentCount', 'lastActivityAt']));
+      allow delete: if isStaff() && isAuthor();
+
+      match /comments/{commentId} {
+        allow read: if isStaff();
+        allow create: if isStaff() && isAuthorNew() && request.resource.data.text is string && request.resource.data.text.size() <= 4000;
+        allow update: if false;
+        allow delete: if isStaff() && isAuthor();
+      }
+    }
+
     // userId == "" means a notice for everyone.
     match /notifications/{id} {
       allow read: if signedIn() &&

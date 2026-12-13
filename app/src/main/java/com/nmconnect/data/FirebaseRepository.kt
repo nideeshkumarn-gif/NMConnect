@@ -726,7 +726,7 @@ private fun AppNotification.toMap() = mapOf(
     "userId" to userId, "title" to title, "body" to body, "createdAt" to createdAt, "read" to read,
 )
 private fun DocumentSnapshot.toNotification() = AppNotification(
-    id, str("userId"), str("title"), str("body"), long("createdAt"), getBoolean("read") ?: false,
+    id, str("userId"), str("title"), str("body"), long("createdAt"), getBoolean("read") ?: false, str("link"),
 )
 
 private fun Consult.toMap() = mapOf(

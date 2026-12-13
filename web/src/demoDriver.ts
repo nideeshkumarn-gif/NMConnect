@@ -25,6 +25,9 @@ export class DemoDriver implements Driver {
     this.messages.set("fur:fr1", [
       { id: "r1", fromUid: "p2", fromName: "Rahul Menon", fromStaff: false, text: "Biopsy report attached. I'm feeling better, mild cough only.", fileUrl: "fs://demo-psa", fileName: "Histopath_report.pdf", mime: "application/pdf", createdAt: t0 - 86_400_000 },
     ]);
+    this.messages.set("teamPosts/tp1/comments", [
+      { id: "tc1", text: "Noted. I'll move Thursday's thyroid scans to Friday.", authorUid: "s3", authorName: "Sr. Mary Thomas", mentions: [], createdAt: t0 - 20 * 3_600_000 },
+    ]);
     this.messages.set("c2", [
       { id: "m5", fromUid: "s1", fromName: "Dr. K. Rao", fromDoctor: true, kind: "ADVICE", text: "", fileUrl: "", fileName: "", mime: "", durationSec: 0, createdAt: t0 - 2 * 86_400_000,
         advice: { investigations: "S. Calcium\nALP", medicines: [{ name: "Paracetamol 650 mg", dose: "1 tab", frequency: "SOS", duration: "5 days" }], advice: "The scan dose does not cause pain. Keep active and drink water.", followUp: "Review in OPD with reports" } },
@@ -77,6 +80,16 @@ export class DemoDriver implements Driver {
         { id: "h2", date: new Date(year + 1, 0, 26).getTime(), name: "Republic Day" },
       ],
       notifications: [],
+      staffNotes: [
+        { id: "sn1", appointmentId: "a10", personId: "pp2", patientName: p2, about: "Bone scan (whole body) · not planned yet",
+          text: "Surgery is on Monday. @Arun Kumar (technologist) can we fit him in on Friday morning?", authorUid: "s2", authorName: "Dr. S. Iyer", mentions: ["s4"], createdAt: now - 3 * 3_600_000 },
+      ],
+      teamPosts: [
+        { id: "tp1", kind: "ANNOUNCEMENT", text: "Gamma camera service visit on Thursday, 9 to 11 AM. Please don't plan gamma scans in that window.",
+          authorUid: "s2", authorName: "Dr. S. Iyer", mentions: [], createdAt: now - 26 * 3_600_000, lastActivityAt: now - 20 * 3_600_000, commentCount: 1, answered: false },
+        { id: "tp2", kind: "QUESTION", text: "Has the new Tc-99m generator arrived? @Sr. Mary Thomas",
+          authorUid: "s4", authorName: "Arun Kumar (technologist)", mentions: ["s3"], createdAt: now - 5 * 3_600_000, lastActivityAt: now - 5 * 3_600_000, commentCount: 0, answered: false },
+      ],
       people: [
         { id: "pp1", accountId: "p1", name: p1, sex: "FEMALE", age: 52, mobility: "WALKING", category: "SERVICE", servingName: "Suresh Sharma", servingRank: "Lt Col", relation: "SPOUSE", mobile: "+91 90000 00001", hospitalId: "NM-2026-0142", createdAt: now },
         { id: "pp1b", accountId: "p1", name: "Suresh Sharma", sex: "MALE", age: 55, mobility: "WALKING", category: "SERVICE", servingName: "Suresh Sharma", servingRank: "Lt Col", relation: "SELF", mobile: "+91 90000 00001", hospitalId: "NM-2026-0311", createdAt: now },
@@ -173,6 +186,34 @@ export class DemoDriver implements Driver {
 
   addReply(requestId: string, data: Record<string, unknown>) {
     return this.addMessage("fur:" + requestId, data);
+  }
+
+  listenSub(col: Collection, id: string, sub: string, cb: (rows: Row[]) => void) {
+    return this.listenMessages(`${col}/${id}/${sub}`, cb);
+  }
+
+  addSub(col: Collection, id: string, sub: string, data: Record<string, unknown>) {
+    return this.addMessage(`${col}/${id}/${sub}`, data);
+  }
+
+  async removeSub(col: Collection, id: string, sub: string, subId: string) {
+    const key = `${col}/${id}/${sub}`;
+    this.messages.set(key, (this.messages.get(key) ?? []).filter((r) => r.id !== subId));
+    this.msgListeners.get(key)?.forEach((cb) => cb([...(this.messages.get(key) ?? [])]));
+  }
+
+  async increment(col: Collection, id: string, field: string, by: number, extra: Record<string, unknown> = {}) {
+    const row = this.data[col].find((r) => r.id === id);
+    await this.update(col, id, { ...extra, [field]: Number(row?.[field] ?? 0) + by });
+  }
+
+  listenStaff(cb: (rows: Row[]) => void) {
+    queueMicrotask(() => cb([
+      { id: "s1", uid: "s1", name: "Dept. Front Desk" }, { id: "s2", uid: "s2", name: "Dr. S. Iyer" },
+      { id: "s3", uid: "s3", name: "Sr. Mary Thomas" }, { id: "s4", uid: "s4", name: "Arun Kumar (technologist)" },
+      { id: "s5", uid: "s5", name: "Dr. K. Rao" },
+    ]));
+    return () => {};
   }
 
   async get(col: Collection, id: string) {

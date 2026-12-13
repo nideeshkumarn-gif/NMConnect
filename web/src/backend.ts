@@ -4,7 +4,7 @@ import {
 } from "./model";
 
 export type Collection =
-  | "users" | "appointments" | "changeRequests" | "reports" | "documents" | "doctors" | "holidays" | "notifications" | "openSlots" | "people" | "scanDays" | "followUps" | "consults" | "therapyPlans" | "followUpRequests";
+  | "users" | "appointments" | "changeRequests" | "reports" | "documents" | "doctors" | "holidays" | "notifications" | "openSlots" | "people" | "scanDays" | "followUps" | "consults" | "therapyPlans" | "followUpRequests" | "staffNotes" | "teamPosts";
 
 export type Row = Record<string, unknown> & { id: string };
 
@@ -27,6 +27,14 @@ export interface Driver {
   /** followUpRequests/{id}/replies, live. */
   listenReplies(requestId: string, cb: (rows: Row[]) => void, onError: (e: Error) => void): () => void;
   addReply(requestId: string, data: Record<string, unknown>): Promise<string>;
+  /** A subcollection such as teamPosts/{id}/comments, live. */
+  listenSub(col: Collection, id: string, sub: string, cb: (rows: Row[]) => void, onError: (e: Error) => void): () => void;
+  addSub(col: Collection, id: string, sub: string, data: Record<string, unknown>): Promise<string>;
+  removeSub(col: Collection, id: string, sub: string, subId: string): Promise<void>;
+  /** Adds `by` to a number field (safe when two people do it at once), plus any other fields. */
+  increment(col: Collection, id: string, field: string, by: number, extra?: Record<string, unknown>): Promise<void>;
+  /** Everyone with a staff login, for @tagging: rows with uid and name. */
+  listenStaff(cb: (rows: Row[]) => void, onError: (e: Error) => void): () => void;
   get(col: Collection, id: string): Promise<Row | null>;
   add(col: Collection, data: Record<string, unknown>): Promise<string>;
   update(col: Collection, id: string, patch: Record<string, unknown>): Promise<void>;

@@ -411,3 +411,20 @@ tr.draggable:active { cursor: grabbing; }
 /* Gamma scan picker: body-system headings */
 .scan-chips input[type="search"] { width: 100%; margin-bottom: 6px; }
 .scan-group { font-size: 0.78rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--accent); margin: 10px 0 4px; }
+
+/* Team board and staff notes */
+.team-list { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+button.team-post { display: flex; flex-direction: column; gap: 6px; text-align: left; width: 100%; font: inherit; font-weight: inherit; color: var(--text);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; margin: 0; cursor: pointer; }
+button.team-post.card-hl { border-color: var(--warn-strong); }
+button.team-post:hover:not(:disabled) { background: var(--surface-2); border-color: var(--line); }
+button.team-post:disabled { opacity: 1; cursor: default; }
+.team-text { white-space: pre-wrap; line-height: 1.5; }
+.mention { color: var(--accent); }
+.mention-box { margin-top: 10px; }
+.mention-box .chips { margin-top: 6px; align-items: center; }
+.staff-notes { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 6px; }
+.bubble { background: var(--surface-2); border-radius: 14px; padding: 8px 12px; margin: 8px 0; max-width: 85%; }
+.bubble.mine { background: var(--accent-soft); margin-left: auto; }
+.bubble > b { font-size: 0.85rem; color: var(--accent); }
+.share-text { white-space: pre-wrap; background: var(--surface-2); padding: 10px 12px; border-radius: 10px; font: inherit; font-size: 0.9rem; margin: 6px 0; }

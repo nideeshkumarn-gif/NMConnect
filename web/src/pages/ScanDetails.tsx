@@ -7,6 +7,7 @@ import {
 import { GAMMA_INDICATIONS, PET_INDICATIONS, RANKS, REFERRER_RANKS, SPECIALITIES } from "../reporterLists";
 import { Modal, Muted, PriorityFields } from "../ui";
 import { isFor, usePeople } from "./Patients";
+import { StaffNotes } from "./Team";
 
 /** Worklist columns the reporting apps want, and whether this patient/scan still lacks them. */
 export function missingDetails(a: Appointment, p: Person | undefined): string[] {
@@ -135,6 +136,7 @@ function DetailsForm({ a, found, onClose }: { a: Appointment; found: Person | un
         <button className="btn-outline" onClick={onClose}>Cancel</button>
         <button disabled={busy || !p.name.trim()} onClick={async () => { if (await run(() => staff.saveDetails(a, p, d, source), "Details saved.")) onClose(); }}>Save</button>
       </div>
+      <StaffNotes a={a} />
     </Modal>
   );
 }

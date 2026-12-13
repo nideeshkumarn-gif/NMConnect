@@ -4,7 +4,7 @@ import {
   signInWithEmailAndPassword, signOut,
 } from "firebase/auth";
 import {
-  Bytes, addDoc, collection, deleteDoc, doc, getDoc, getFirestore, onSnapshot, orderBy, query, setDoc, updateDoc, where,
+  Bytes, addDoc, collection, deleteDoc, doc, getDoc, getFirestore, increment, onSnapshot, orderBy, query, setDoc, updateDoc, where,
 } from "firebase/firestore";
 import type { Collection, Driver, Row } from "./backend";
 import { LocalFile, MAX_FILE_BYTES, UserProfile } from "./model";
@@ -104,6 +104,34 @@ export class FirebaseDriver implements Driver {
 
   async addReply(requestId: string, data: Record<string, unknown>) {
     return (await addDoc(collection(this.db, "followUpRequests", requestId, "replies"), data)).id;
+  }
+
+  listenSub(col: Collection, id: string, sub: string, cb: (rows: Row[]) => void, onError: (e: Error) => void) {
+    return onSnapshot(
+      collection(this.db, col, id, sub),
+      (snap) => cb(snap.docs.map((d) => ({ ...d.data(), id: d.id }))),
+      onError,
+    );
+  }
+
+  async addSub(col: Collection, id: string, sub: string, data: Record<string, unknown>) {
+    return (await addDoc(collection(this.db, col, id, sub), data)).id;
+  }
+
+  removeSub(col: Collection, id: string, sub: string, subId: string) {
+    return deleteDoc(doc(this.db, col, id, sub, subId));
+  }
+
+  increment(col: Collection, id: string, field: string, by: number, extra: Record<string, unknown> = {}) {
+    return updateDoc(doc(this.db, col, id), { ...extra, [field]: increment(by) });
+  }
+
+  listenStaff(cb: (rows: Row[]) => void, onError: (e: Error) => void) {
+    return onSnapshot(
+      query(collection(this.db, "users"), where("role", "==", "STAFF")),
+      (snap) => cb(snap.docs.map((d) => ({ ...d.data(), id: d.id, uid: d.id }))),
+      onError,
+    );
   }
 
   async get(col: Collection, id: string) {

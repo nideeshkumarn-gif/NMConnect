@@ -19,6 +19,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.EditCalendar
+import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.LocalHospital
@@ -81,6 +84,7 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 private const val DAY = 86_400_000L
+private const val SHARE_ROUTE = "#share"
 
 @Composable
 private fun Screen(padding: PaddingValues, content: LazyListScope.() -> Unit) {
@@ -149,6 +153,7 @@ fun PlanPatientRow(vm: AppViewModel, a: Appointment, p: Person?, leading: String
                 p.travelTime.takeIf { it.isNotBlank() }?.let { "about $it to reach" }).joinToString(" · "))
         listOf(com.nmconnect.data.PetCategory.labelOf(a.petCategory), a.diagnosis, a.indication).filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.let { Muted(it.joinToString(" · ")) }
         PriorityTag(a, p)
+        NotesButton(a)
         if (onDetails != null) {
             val missing = missingDetails(a, p)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -222,6 +227,16 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
     }
     val followDue = followUps.count { it.status == FollowUpStatus.OPEN && it.nextDate in 1..(Dates.millis(today.plusDays(1))) }
     val needFollowUp = scannedForFollowUp(appts).count { a -> followUps.none { it.appointmentId == a.id } }
+    // Team board: posts or comments by others since you last looked; staff notes tagging you since then.
+    val team = checkNotNull(LocalTeam.current)
+    val posts by team.posts.collectAsStateWithLifecycle()
+    val staffNotes by team.notes.collectAsStateWithLifecycle()
+    val boardSeen by team.boardSeen.collectAsStateWithLifecycle()
+    val notesSeen by team.notesSeen.collectAsStateWithLifecycle()
+    val boardNew = posts.count { maxOf(it.lastActivityAt, it.createdAt) > boardSeen && it.authorUid != user?.uid }
+    val notesForMe = staffNotes.count { it.createdAt > notesSeen && (user?.uid ?: "") in it.mentions }
+    var sharing by remember { mutableStateOf(false) }
+    if (sharing) com.nmconnect.ui.common.ShareChoiceDialog { sharing = false }
 
     Screen(padding) {
         item { com.nmconnect.ui.common.UpdateBanner() }
@@ -246,11 +261,16 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
                         Nav("Reports", "collect", Icons.Filled.Description), Nav("Follow-ups", "followups", Icons.Filled.Update),
                         Nav("Patients", "patients", Icons.Filled.Groups),
                     ),
+                    listOf(
+                        Nav("Team board", "team", Icons.Filled.Forum, boardNew), Nav("Staff notes", "staffnotes", Icons.Filled.EditNote, notesForMe),
+                        Nav("Share app", SHARE_ROUTE, Icons.Filled.Share),
+                    ),
                 ).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         row.forEach { n ->
                             com.nmconnect.ui.common.Tile3D(n.label, n.icon, Modifier.weight(1f), n.badge) {
-                                com.nmconnect.ui.goToTab(nav, n.route, "home")
+                                if (n.route == SHARE_ROUTE) sharing = true
+                                else com.nmconnect.ui.goToTab(nav, n.route, "home")
                             }
                         }
                     }

@@ -15,6 +15,7 @@ import { Reports } from "./pages/Reports";
 import { Teleconsult, awaitingReply } from "./pages/Teleconsult";
 import { Therapy } from "./pages/Therapy";
 import { Requests } from "./pages/Requests";
+import { ShareAppButton, TeamBoard, useTeamBadge } from "./pages/Team";
 import { Icon } from "./theme";
 
 const PAGES = {
@@ -27,6 +28,7 @@ const PAGES = {
   reports: { label: "Reports", Page: Reports },
   followups: { label: "Follow-ups", Page: FollowUps },
   patients: { label: "Patients", Page: Patients },
+  team: { label: "Team board", Page: TeamBoard },
   documents: { label: "Documents", Page: Documents },
   manage: { label: "Settings", Page: Manage },
 } as const;
@@ -171,6 +173,7 @@ function Shell({ driver, user }: { driver: Driver; user: UserProfile }) {
           <Nav page={page} />
           <div className="side-foot">
             <div className="who"><b>{user.name || user.email}</b><small>{user.email}</small></div>
+            <ShareAppButton />
             <button className="btn-outline" onClick={() => driver.signOut()}>Sign out</button>
           </div>
         </aside>
@@ -192,12 +195,14 @@ function Nav({ page }: { page: PageKey }) {
   const { due } = useFollowUpsDue();
   const { rows: consults } = useMyConsults();
   const { user } = useApp();
+  const team = useTeamBadge();
   const badges: Partial<Record<PageKey, number>> = {
     planning: appts.filter((a) => isUnplanned(a) && isScan(a.type)).length + slots.filter((x) => x.status === "CLAIMED").length,
     requests: appts.filter((a) => a.status === "REQUESTED" && a.dateTime > 0).length + reqs.filter((r) => r.status === "PENDING").length,
     documents: docs.filter((d) => !d.reviewed).length,
     followups: due.length,
     teleconsult: consults.filter((c) => awaitingReply(c, user.uid)).length,
+    team,
   };
   return (
     <nav>
