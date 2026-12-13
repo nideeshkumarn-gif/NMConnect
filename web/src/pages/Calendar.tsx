@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useApp, useCollection } from "../data";
 import {
-  Appointment, DAY_NAMES, Dates, Messages, Rules, SERVICE_TYPES, ServiceType, dayKind, isScan, scanDayFor, serviceGroup, serviceLabel,
+  Appointment, DAY_NAMES, Dates, Messages, PET_CATEGORY_LABEL, Rules, SERVICE_TYPES, ServiceType, dayKind, isScan, scanDayFor, serviceGroup, serviceLabel,
 } from "../model";
 import { Card, Modal, Muted, OpenFileButton, PriorityTag, StatusChip } from "../ui";
 import { downloadText, worklistCsv, worklistFileName } from "../worklist";
@@ -158,6 +158,7 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
                       <b>{a.patientName}</b><PriorityTag a={a} /> <MissingTag a={a} p={personOf(a)} />
                       {servingLine(personOf(a)) && <Muted>{servingLine(personOf(a))}</Muted>}
                     </td>
+                    <td>{SERVICE_TYPES[a.type].category === "PET" ? (a.petCategory ? <span className="cat-tag">{PET_CATEGORY_LABEL[a.petCategory]}</span> : <span className="muted">Category not set</span>) : null}</td>
                     <td>{a.doctorName}</td>
                     <td><StatusChip status={a.status} /></td>
                     <td className="nowrap">{a.requisitionUrl ? <OpenFileButton fileRef={a.requisitionUrl} label="Requisition" /> : <span className="muted">No form</span>}</td>

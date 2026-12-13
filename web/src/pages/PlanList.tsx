@@ -54,7 +54,7 @@ export function PatientBoard({ onDragType }: { onDragType: (a: Appointment) => v
         <div className="plan-list">
           <table className="table">
             <thead>
-              <tr><th /><th>Patient</th><th>Age / Sex</th><th>Diagnosis</th><th>Scan</th><th>Date</th><th>Priority</th><th>Form</th><th /></tr>
+              <tr><th /><th>Patient</th><th>Age / Sex</th><th>Diagnosis</th><th>Scan</th><th>Category</th><th>Date</th><th>Priority</th><th>Form</th><th /></tr>
             </thead>
             <tbody>
               {list.map((a) => {
@@ -73,10 +73,8 @@ export function PatientBoard({ onDragType }: { onDragType: (a: Appointment) => v
                     </td>
                     <td className="nowrap">{ageSex(p) || <Muted>—</Muted>}</td>
                     <td>{a.diagnosis || <Muted>—</Muted>}</td>
-                    <td>
-                      {serviceLabel(a.type)}
-                      {pet && <Muted>{a.petCategory ? PET_CATEGORY_LABEL[a.petCategory] : "Category not set"}</Muted>}
-                    </td>
+                    <td>{serviceLabel(a.type)}</td>
+                    <td>{pet ? (a.petCategory ? <span className="cat-tag">{PET_CATEGORY_LABEL[a.petCategory]}</span> : <span className="muted">Not set</span>) : <span className="muted">—</span>}</td>
                     <td className="nowrap">
                       {st === "unplanned"
                         ? <span className="pl-badge pl-unplanned">Unplanned</span>

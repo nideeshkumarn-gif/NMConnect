@@ -488,3 +488,4 @@ button.team-post:disabled { opacity: 1; cursor: default; }
 @media print { html, body, .shell { background: #fff !important; } }
 .pt-scan { min-width: 170px; }
 .pt-scan .pl-badge { white-space: normal; margin: 1px 0; }
+.cat-tag { display: inline-block; border-radius: 6px; padding: 1px 8px; font-size: 0.8rem; font-weight: 600; background: var(--second-soft); color: var(--second); white-space: nowrap; }

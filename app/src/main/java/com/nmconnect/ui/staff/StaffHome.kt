@@ -151,7 +151,14 @@ fun PlanPatientRow(vm: AppViewModel, a: Appointment, p: Person?, leading: String
         if (a.source == PatientSource.OPD && p != null && (p.residence.isNotBlank() || p.travelTime.isNotBlank()))
             Muted(listOfNotNull(p.residence.takeIf { it.isNotBlank() }?.let { "Staying at $it" },
                 p.travelTime.takeIf { it.isNotBlank() }?.let { "about $it to reach" }).joinToString(" · "))
-        listOf(com.nmconnect.data.PetCategory.labelOf(a.petCategory), a.diagnosis, a.indication).filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.let { Muted(it.joinToString(" · ")) }
+        if (a.type.category == com.nmconnect.data.ServiceCategory.PET) {
+            val cat = com.nmconnect.data.PetCategory.labelOf(a.petCategory)
+            Text(
+                "Category: " + cat.ifBlank { "not set" }, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                color = if (cat.isBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
+            )
+        }
+        listOf(a.diagnosis, a.indication).filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.let { Muted(it.joinToString(" · ")) }
         PriorityTag(a, p)
         NotesButton(a)
         if (onDetails != null) {
