@@ -66,6 +66,7 @@ export function Planning() {
       {liveSlots.length > 0 && (
         <Section title="Freed slots from cancellations" count={liveSlots.length}>
           <Card>
+            <Muted>When a planned scan is cancelled, moved or unplanned, its time is offered in the app to patients waiting for the same scan. If a patient asks for it, give it to them or turn it down. You can also give an open time to a waiting patient yourself.</Muted>
             <table className="table">
               <thead><tr><th>When</th><th>Scan</th><th>Doctor</th><th>Status</th><th /></tr></thead>
               <tbody>
@@ -97,14 +98,14 @@ function SlotRow({ slot, waiting }: { slot: OpenSlot; waiting: Appointment[] }) 
       <td>{slot.doctorName}</td>
       <td>
         {slot.status === "CLAIMED"
-          ? <><span className="chip chip-requested">Asked for</span> <b>{slot.claimedByName}</b></>
+          ? <><b>{slot.claimedByName}</b> would like this time</>
           : <span className="chip chip-confirmed">Open · {waiting.length} waiting</span>}
       </td>
       <td className="actions">
         {slot.status === "CLAIMED" ? (
           <>
-            <button disabled={busy} onClick={() => run(() => staff.fillSlot(slot), `Confirmed for ${slot.claimedByName}. They have been told.`)}>Confirm</button>
-            <button disabled={busy} className="btn-outline" onClick={() => run(() => staff.releaseSlot(slot), "Slot is open again.")}>Release</button>
+            <button disabled={busy} onClick={() => run(() => staff.fillSlot(slot), `Confirmed for ${slot.claimedByName}. They have been told.`)}>Give it to {slot.claimedByName.split(" ")[0]}</button>
+            <button disabled={busy} className="btn-outline" onClick={() => run(() => staff.releaseSlot(slot), "Turned down. The time is open for others again.")} title="Say no to this request; the time stays open for other waiting patients">Turn down</button>
           </>
         ) : (
           <>

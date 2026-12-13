@@ -245,15 +245,15 @@ private fun RequestsScreen(vm: AppViewModel, padding: PaddingValues) {
 
         if (liveSlots.isNotEmpty()) {
             item { SectionTitle("Freed slots (${liveSlots.size})") }
-            item { Muted("Created when a planned scan is cancelled. Patients waiting for the same scan can ask for them.") }
+            item { Muted("When a planned scan is cancelled, moved or unplanned, its time is offered in the app to patients waiting for the same scan. If a patient asks for it, give it to them or turn it down.") }
             items(liveSlots, key = { "s" + it.id }) { slot ->
                 InfoCard(highlight = slot.status == SlotStatus.CLAIMED) {
                     Text("${slot.type.label} · ${Dates.dateTime(slot.dateTime)}", fontWeight = FontWeight.SemiBold)
                     if (slot.status == SlotStatus.CLAIMED) {
                         Text("${slot.claimedByName} would like this time")
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { vm.resolveSlot(slot, true) }) { Text("Confirm") }
-                            OutlinedButton(onClick = { vm.resolveSlot(slot, false) }) { Text("Release") }
+                            Button(onClick = { vm.resolveSlot(slot, true) }) { Text("Give it to ${slot.claimedByName.substringBefore(' ')}") }
+                            OutlinedButton(onClick = { vm.resolveSlot(slot, false) }) { Text("Turn down") }
                         }
                     } else {
                         val waitingCount = toPlan.count { it.type == slot.type }
