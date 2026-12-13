@@ -386,6 +386,9 @@ fun PlanningCalendarScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
     var month by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
     var selectedDay by rememberSaveable { mutableStateOf<Long?>(null) }
     var editPattern by rememberSaveable { mutableStateOf(false) }
+    var pickingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var dropOn by remember { mutableStateOf<LocalDate?>(null) }
+    val picking = appts.firstOrNull { it.id == pickingId }
     val ym = YearMonth.parse(month)
     val config = scanDays.firstOrNull { it.type == type } ?: ScanDays.default(type)
     val holidayDates = holidays.map { Dates.toLocalDate(it.date) }.toSet()
@@ -400,6 +403,23 @@ fun PlanningCalendarScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
             val list = scanTypes.filter { it.category == category }
             if (category == ServiceCategory.PET) com.nmconnect.ui.common.WrapChips(list, type, { it.label }) { type = it; selectedDay = null }
             else com.nmconnect.ui.common.SearchPicker("Choose a gamma scan", list, type, { it.label }, { it.group }, { it.keywords }) { type = it; selectedDay = null }
+        }
+        item {
+            PatientBoard(vm, nav, appts.filter { it.type.category == category }, people, busy, pickingId) { a ->
+                pickingId = a.id; type = a.type; selectedDay = null
+                if (a.isPlanned) month = YearMonth.from(Dates.toLocalDate(a.dateTime)).toString()
+            }
+        }
+        if (picking != null) item {
+            InfoCard(highlight = true) {
+                Text(
+                    if (picking.isPlanned) "Tap a new day below for ${picking.patientName} (now ${Dates.date(picking.dateTime)})"
+                    else "Tap a day below to plan ${picking.patientName}",
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Muted("${picking.type.label}. Shaded days are ${picking.type.label} days.")
+                TextButton(onClick = { pickingId = null }) { Text("Cancel") }
+            }
         }
         item {
             InfoCard {
@@ -423,9 +443,12 @@ fun PlanningCalendarScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
         }
         item {
             MonthGrid(ym, day, isScanDay = { config.isScanDay(it) && it !in holidayDates }, isClosed = { it in holidayDates || it.dayOfWeek.value == 7 },
-                count = { countByDay[it] ?: 0 }, capacity = config.capacity) { selectedDay = it.toEpochDay() }
+                count = { countByDay[it] ?: 0 }, capacity = config.capacity) {
+                if (picking != null && !it.isBefore(Dates.today())) dropOn = it
+                selectedDay = it.toEpochDay()
+            }
         }
-        item { Muted("Shaded days are ${type.label} days. The number is booked / capacity; red means over capacity. Tap a day to plan, add a patient or open an extra day.") }
+        item { Muted("Shaded days are ${type.label} days. The green number is booked / capacity; red means over capacity. Tap a day to see its patients, add a patient or open an extra day.") }
         if (day != null) {
             item { DayPlanner(vm, nav, type, day, config, planned.filter { Dates.toLocalDate(it.dateTime) == day }, waiting, people, doctors.map { it.name }, busy, day in holidayDates) }
             item {
@@ -436,6 +459,12 @@ fun PlanningCalendarScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
                 WorklistCard(category, day, sameModality, people)
             }
         }
+    }
+    val target = dropOn
+    if (picking != null && target != null) {
+        val close = { dropOn = null; pickingId = null }
+        if (picking.isPlanned) MoveDialog(vm, picking, config, busy, target) { close() }
+        else PlanOnDayDialog(vm, picking, target, config, holidayDates, doctors.map { it.name }, busy, countByDay[target] ?: 0) { close() }
     }
 }
 
@@ -476,7 +505,7 @@ private fun MonthGrid(
                                 if (n > 0 || (scan && capacity > 0)) Text(
                                     if (capacity > 0) "$n/$capacity" else "$n",
                                     style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
-                                    color = if (capacity in 1 until n) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                    color = if (capacity in 1 until n) MaterialTheme.colorScheme.error else if (n > 0) PlanColors.planned else MaterialTheme.colorScheme.primary,
                                 )
                             }
                         }
@@ -522,19 +551,22 @@ private fun DayPlanner(
                 )
             }) { Text(if (isExtra) "Remove extra day" else "Close this day") }
         }
-        SectionTitle("Planned")
+        Row(verticalAlignment = Alignment.CenterVertically) { PlanDot(PlanColors.planned); SectionTitle("Planned") }
         CapacityBar(plannedToday.size, config.capacity)
         if (plannedToday.isEmpty()) Muted("No one yet.")
         plannedToday.sortedBy { it.dateTime }.forEach { a ->
             PlanPatientRow(vm, a, people.firstOrNull { it.id == a.personId }, Dates.time(a.dateTime) + if (a.patientConfirmedAt > 0) " ✓" else "") { nav.navigate("details/${a.id}") }
-            if (a.status == AppointmentStatus.CONFIRMED || a.status == AppointmentStatus.REQUESTED) MoveButton(vm, a, config, busy)
+            if (a.status == AppointmentStatus.CONFIRMED || a.status == AppointmentStatus.REQUESTED) Row {
+                MoveButton(vm, a, config, busy)
+                UnplanButton(vm, a, busy)
+            }
             androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
         if (!past && !isHoliday) OutlinedButton(onClick = { nav.navigate("addscan/${type.name}/${day.toEpochDay()}") }) {
             Text("+ Add a patient to this day")
         }
         if (scanDay && !past) {
-            SectionTitle("Waiting (${waiting.size}), most urgent first")
+            Row(verticalAlignment = Alignment.CenterVertically) { PlanDot(PlanColors.unplanned); SectionTitle("Unplanned (${waiting.size}), most urgent first") }
             if (waiting.isEmpty()) Muted("No requests waiting for this scan.")
             waiting.forEach { a ->
                 val p = people.firstOrNull { it.id == a.personId }
@@ -763,15 +795,20 @@ private data class Nav(val label: String, val route: String, val icon: androidx.
 /** "Move to another day": pick the new day and time, add an optional reason; the patient is told gently. */
 @Composable
 private fun MoveButton(vm: AppViewModel, a: Appointment, config: ScanDays, busy: Boolean) {
-    val holidays by vm.holidays.collectAsStateWithLifecycle()
     var open by remember { mutableStateOf(false) }
-    var date by remember { mutableStateOf<LocalDate?>(null) }
+    TextButton(onClick = { open = true }) { Text("Move to another day") }
+    if (open) MoveDialog(vm, a, config, busy, null) { open = false }
+}
+
+@Composable
+internal fun MoveDialog(vm: AppViewModel, a: Appointment, config: ScanDays, busy: Boolean, initial: LocalDate?, onClose: () -> Unit) {
+    val holidays by vm.holidays.collectAsStateWithLifecycle()
+    var date by remember { mutableStateOf(initial) }
     var time by remember { mutableStateOf<LocalTime?>(Dates.toLocalDateTime(a.dateTime).toLocalTime()) }
     var reason by remember { mutableStateOf("") }
     val holidayDates = holidays.map { Dates.toLocalDate(it.date) }.toSet()
-    TextButton(onClick = { open = true }) { Text("Move to another day") }
-    if (open) AlertDialog(
-        onDismissRequest = { open = false },
+    AlertDialog(
+        onDismissRequest = onClose,
         title = { Text("Move ${a.patientName}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -789,10 +826,10 @@ private fun MoveButton(vm: AppViewModel, a: Appointment, config: ScanDays, busy:
         confirmButton = {
             val d = date; val t = time
             Button(enabled = !busy && d != null && t != null, onClick = {
-                if (d != null && t != null) vm.moveAppointment(a, Dates.millis(d, t), reason.trim()) { open = false; date = null; reason = "" }
+                if (d != null && t != null) vm.moveAppointment(a, Dates.millis(d, t), reason.trim()) { onClose() }
             }) { Text("Move and tell the patient") }
         },
-        dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
     )
 }
 

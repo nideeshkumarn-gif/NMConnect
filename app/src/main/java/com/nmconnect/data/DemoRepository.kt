@@ -414,6 +414,22 @@ class DemoRepository : Repository {
         return Result.success(Unit)
     }
 
+    override suspend fun unplanAppointment(appointment: Appointment, reason: String): Result<Unit> {
+        if (!appointment.isPlanned) return Result.success(Unit)
+        if (appointment.isScan && appointment.dateTime > now()) openSlotFor(appointment)
+        appointments.update { l ->
+            l.map { if (it.id == appointment.id) it.copy(dateTime = 0L, status = AppointmentStatus.REQUESTED, queueNumber = 0, patientConfirmedAt = 0L) else it }
+        }
+        notify(appointment.patientId, Messages.unplannedTitle(), Messages.unplannedBody(appointment, reason))
+        return Result.success(Unit)
+    }
+
+    override suspend fun addPersonByStaff(person: Person): Result<Unit> {
+        if (person.name.isBlank()) return Result.failure(IllegalArgumentException("Please enter the patient's name."))
+        people.update { it + person.copy(id = id(), accountId = "", addedByStaff = true, createdAt = now()) }
+        return Result.success(Unit)
+    }
+
     override suspend fun moveAppointment(appointment: Appointment, newDateTime: Long, reason: String): Result<Unit> {
         Rules.validateDate(newDateTime, holidays.value)?.let { return Result.failure(IllegalArgumentException(it)) }
         if (appointment.dateTime > now()) openSlotFor(appointment)
@@ -622,6 +638,12 @@ object Messages {
     fun followUpReplyTitle() = "A reply from the department"
     fun followUpReplyBody(text: String) = "${text.ifBlank { "We've sent you a file." }} You can see it in the app under Follow-up."
 
+    /** Same text as Messages.appointmentUnplanned in web/src/model.ts. */
+    fun unplannedTitle() = "Your scan date will be planned again"
+    fun unplannedBody(a: Appointment, reason: String) =
+        "We've had to take your ${a.type.label} off ${Dates.date(a.dateTime)}." +
+            (if (reason.isNotBlank()) " Reason: ${reason.trim().trimEnd('.', ' ')}." else "") +
+            " You are still on our list, and we'll send you the new date as soon as it is planned. We're sorry for the change."
     fun movedTitle() = "Your appointment date has changed"
     fun movedBody(a: Appointment, newDateTime: Long, reason: String) =
         "Your ${a.type.label} is now on ${Dates.dateTime(newDateTime)} (it was ${Dates.date(a.dateTime)})." +

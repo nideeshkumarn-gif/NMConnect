@@ -49,6 +49,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.nmconnect.data.Appointment
+import com.nmconnect.data.Person
 import com.nmconnect.data.AppointmentStatus
 import com.nmconnect.data.ChangeRequest
 import com.nmconnect.data.Dates
@@ -374,10 +375,23 @@ private fun PatientsScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
     val docs by vm.documents.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
+    val appts by vm.appointments.collectAsStateWithLifecycle()
+    var filter by rememberSaveable { mutableStateOf<PlanState?>(null) }
     val unreviewed = docs.filter { !it.reviewed }
-    val shown = patients.filter {
-        query.isBlank() || it.name.contains(query, true) || it.hospitalId.contains(query, true) || it.phone.contains(query) ||
-            people.any { p -> p.accountId == it.uid && (p.name.contains(query, true) || p.servingName.contains(query, true) || p.mobile.contains(query)) }
+    val scansOf = { personId: String, accountId: String ->
+        appts.filter { a -> planState(a) != null && (if (a.personId.isNotBlank()) a.personId == personId else accountId.isNotBlank() && a.patientId == accountId) }
+    }
+    val withProfile = people.filter { it.id.isNotEmpty() }
+    val all = withProfile.map { p ->
+        val acct = patients.firstOrNull { it.uid == p.accountId }
+        PatientRow("p" + p.id, p.name, p.accountId, p.hospitalId.ifBlank { acct?.hospitalId.orEmpty() }, p.mobile.ifBlank { acct?.phone.orEmpty() }, p, scansOf(p.id, p.accountId))
+    } + patients.filter { u -> withProfile.none { it.accountId == u.uid } }.map { u ->
+        PatientRow("u" + u.uid, u.name, u.uid, u.hospitalId, u.phone, null, scansOf("", u.uid))
+    }
+    val rows = all.sortedBy { it.name.lowercase() }.filter { r ->
+        (query.isBlank() || r.name.contains(query, true) || r.hospitalId.contains(query, true) || r.phone.contains(query) ||
+            r.person?.servingName?.contains(query, true) == true) &&
+            (filter == null || r.scans.any { planState(it) == filter })
     }
     Screen(padding) {
         item { SectionTitle("Documents from patients (${unreviewed.size} new)") }
@@ -394,22 +408,50 @@ private fun PatientsScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
                 }
             }
         }
-        item { SectionTitle("Patients") }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SectionTitle("Patients", Modifier.weight(1f))
+                Button(onClick = { nav.navigate("addscan/RECEPTION/0") }) { Text("+ Add patient") }
+            }
+        }
         item {
             OutlinedTextField(query, { query = it }, label = { Text("Search name, hospital ID or phone") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         }
-        items(shown, key = { it.uid }) { p ->
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.material3.FilterChip(filter == null, { filter = null }, label = { Text("All") })
+                androidx.compose.material3.FilterChip(filter == PlanState.UNPLANNED, { filter = PlanState.UNPLANNED },
+                    label = { Row(verticalAlignment = Alignment.CenterVertically) { PlanDot(PlanColors.unplanned); Text("Unplanned") } })
+                androidx.compose.material3.FilterChip(filter == PlanState.PLANNED, { filter = PlanState.PLANNED },
+                    label = { Row(verticalAlignment = Alignment.CenterVertically) { PlanDot(PlanColors.planned); Text("Planned") } })
+            }
+        }
+        emptyState(rows.isEmpty(), "No patients found.")
+        items(rows, key = { it.key }) { r ->
+            val scans = r.scans
+            val tone = when {
+                scans.any { planState(it) == PlanState.UNPLANNED } -> PlanColors.unplanned
+                scans.isNotEmpty() -> PlanColors.planned
+                else -> androidx.compose.ui.graphics.Color.Transparent
+            }
             InfoCard {
-                Text(p.name, fontWeight = FontWeight.SemiBold)
-                Muted(listOf(p.hospitalId, p.phone).filter { it.isNotBlank() }.joinToString(" · "))
-                people.filter { it.accountId == p.uid }.forEach { person ->
-                    Text("• ${person.name}: ${person.summary}", style = MaterialTheme.typography.bodySmall)
+                PlanStripe(tone) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(r.name, fontWeight = FontWeight.SemiBold)
+                        r.person?.let { Muted(it.summary) }
+                        Muted(listOf(r.hospitalId, r.phone).filter { it.isNotBlank() }.joinToString(" · ") +
+                            if (r.person?.addedByStaff == true) " · Added at reception" else "")
+                        scans.forEach { PlanBadge(it) }
+                        if (r.accountId.isNotBlank()) TextButton(onClick = { nav.navigate("schedule/${r.accountId}") }) { Text("Schedule scan / therapy") }
+                    }
                 }
-                TextButton(onClick = { nav.navigate("schedule/${p.uid}") }) { Text("Schedule scan / therapy") }
             }
         }
     }
 }
+
+/** One line in the staff Patients list: a patient profile, or an older account with no profile. */
+private data class PatientRow(val key: String, val name: String, val accountId: String, val hospitalId: String, val phone: String, val person: Person?, val scans: List<Appointment>)
 
 @Composable
 private fun ScheduleScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues, uid: String) {

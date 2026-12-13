@@ -440,6 +440,21 @@ class FirebaseRepository : Repository {
         if (a.isPlanned) Messages.wardNote(a)?.let { (t, b) -> notify(a.patientId, t, b) }
     }
 
+    override suspend fun unplanAppointment(appointment: Appointment, reason: String): Result<Unit> = runCatching {
+        if (!appointment.isPlanned) return@runCatching
+        if (appointment.isScan && appointment.dateTime > now()) openSlotFor(appointment)
+        col("appointments").document(appointment.id).update(mapOf(
+            "dateTime" to 0L, "status" to AppointmentStatus.REQUESTED.name, "queueNumber" to 0, "patientConfirmedAt" to 0L,
+        )).await()
+        notify(appointment.patientId, Messages.unplannedTitle(), Messages.unplannedBody(appointment, reason))
+    }
+
+    override suspend fun addPersonByStaff(person: Person): Result<Unit> = runCatching {
+        if (person.name.isBlank()) error("Please enter the patient's name.")
+        val ref = col("people").document()
+        ref.set(person.copy(id = ref.id, accountId = "", addedByStaff = true, createdAt = now()).toMap()).await()
+    }
+
     override suspend fun moveAppointment(appointment: Appointment, newDateTime: Long, reason: String): Result<Unit> = runCatching {
         Rules.validateDate(newDateTime, holidays().first())?.let { error(it) }
         if (appointment.dateTime > now()) openSlotFor(appointment)
