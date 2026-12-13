@@ -68,7 +68,7 @@ export function Planning() {
           <Card>
             <Muted>When a planned scan is cancelled, moved or unplanned, its time is offered in the app to patients waiting for the same scan. If a patient asks for it, give it to them or turn it down. You can also give an open time to a waiting patient yourself.</Muted>
             <table className="table">
-              <thead><tr><th>When</th><th>Scan</th><th>Doctor</th><th>Status</th><th /></tr></thead>
+              <thead><tr><th>When</th><th>Scan</th><th>Status</th><th /></tr></thead>
               <tbody>
                 {liveSlots.map((s) => <SlotRow key={s.id} slot={s} waiting={groups.get(s.type) ?? []} />)}
               </tbody>
@@ -95,7 +95,6 @@ function SlotRow({ slot, waiting }: { slot: OpenSlot; waiting: Appointment[] }) 
     <tr className={slot.status === "CLAIMED" ? "row-hl" : ""}>
       <td className="nowrap">{Dates.dateTime(slot.dateTime)}</td>
       <td>{serviceLabel(slot.type)}</td>
-      <td>{slot.doctorName}</td>
       <td>
         {slot.status === "CLAIMED"
           ? <><b>{slot.claimedByName}</b> would like this time</>
