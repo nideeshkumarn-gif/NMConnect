@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { useApp, useCollection } from "../data";
 import {
-  Appointment, DAY_NAMES, Dates, Messages, Rules, SERVICE_TYPES, ServiceType, dayKind, isScan, scanDayFor, serviceGroup, serviceLabel,
+  Appointment, DAY_NAMES, Dates, Messages, PET_CATEGORY_LABEL, Rules, SERVICE_TYPES, ServiceType, dayKind, isScan, scanDayFor, serviceGroup, serviceLabel,
 } from "../model";
 import { Card, Modal, Muted, OpenFileButton, PriorityTag, StatusChip } from "../ui";
 import { downloadText, worklistCsv, worklistFileName } from "../worklist";
 import { AddPatientDialog, DetailsDialog, MissingTag } from "./ScanDetails";
 import { isFor, servingLine, usePeople } from "./Patients";
+import { NotesButton } from "./Team";
 
 /** Drag data type for an appointment id (from the planning list or a calendar day). */
 export const DRAG_TYPE = "application/x-nm-appointment";
@@ -17,11 +18,13 @@ export function dragAppt(e: React.DragEvent, a: Appointment) {
 
 export const SCAN_TYPES = (Object.keys(SERVICE_TYPES) as ServiceType[]).filter(isScan);
 /** Scan types under a heading: "PET-CT", then the gamma body-system groups, in list order. */
-const SCAN_GROUPS: [string, ServiceType[]][] = SCAN_TYPES.reduce<[string, ServiceType[]][]>((acc, t) => {
+export const SCAN_GROUPS: [string, ServiceType[]][] = SCAN_TYPES.reduce<[string, ServiceType[]][]>((acc, t) => {
   const g = serviceGroup(t) || "PET-CT";
   if (acc.length && acc[acc.length - 1][0] === g) acc[acc.length - 1][1].push(t); else acc.push([g, [t]]);
   return acc;
 }, []);
+/** A planned patient whose date can still be changed (not yet arrived). */
+const canMove = (a: Appointment) => a.dateTime >= Dates.today() && (a.status === "CONFIRMED" || a.status === "REQUESTED");
 const counted = (a: Appointment) => a.dateTime > 0 && a.status !== "CANCELLED" && a.status !== "NO_SHOW";
 
 /**
@@ -44,6 +47,7 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
   const [dropOn, setDropOn] = useState<number | null>(null);
   const [planning, setPlanning] = useState<{ a: Appointment; day: number } | null>(null);
   const [moveTo, setMoveTo] = useState(0);
+  const [unplanning, setUnplanning] = useState<Appointment | null>(null);
   /** A patient dropped on a day: plan an unplanned request, or move a planned one. */
   const dropped = (id: string, day: number) => {
     const a = appts.find((x) => x.id === id);
@@ -71,7 +75,7 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
 
   return (
     <Card>
-      <div className="cal-head">
+      <div className="cal-head" id="plan-cal">
         <select value={type} onChange={(e) => { onType(e.target.value as ServiceType); setPicked(null); }} aria-label="Scan">
           {SCAN_GROUPS.map(([g, ts]) => (
             <optgroup key={g} label={g}>{ts.map((t) => <option key={t} value={t}>{serviceLabel(t)}</option>)}</optgroup>
@@ -119,7 +123,7 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
 
       {picked && (
         <div className="cal-panel">
-          <div className="row between">
+          <div className="cal-panel-head">
             <div>
               <b>{Dates.date(picked)}</b>
               <Muted>
@@ -129,7 +133,7 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
               </Muted>
             </div>
             {picked >= Dates.today() && !pickedHoliday && (
-              <div className="row" style={{ marginTop: 0 }}>
+              <div className="cal-panel-actions">
                 {pickedKind === "off" && <button className="btn-outline" disabled={busy} onClick={() => save({ extraDates: [...sd.extraDates, picked] }, "Extra day opened.")}>Open as extra day</button>}
                 {pickedKind === "extra" && <button className="btn-outline" disabled={busy} onClick={() => save({ extraDates: sd.extraDates.filter((d) => !Dates.sameDay(d, picked)) }, "Extra day removed.")}>Remove extra day</button>}
                 {pickedKind === "regular" && <button className="btn-outline" disabled={busy} onClick={() => save({ closedDates: [...sd.closedDates, picked] }, "Day closed for this scan.")}>Close this day</button>}
@@ -144,31 +148,35 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
               </div>
             )}
           </div>
+          {pickedList.length === 0 && <Muted>No one planned on this day yet. Drag a patient from the list above onto this day.</Muted>}
           {pickedList.length > 0 && (
             <table className="table" style={{ marginTop: 8 }}>
               <tbody>
-                {pickedList.map((a) => (
-                  <tr key={a.id} draggable={a.status === "CONFIRMED" && a.dateTime >= Date.now()} onDragStart={(e) => dragAppt(e, a)} className={a.status === "CONFIRMED" && a.dateTime >= Date.now() ? "draggable" : ""}>
-                    <td className="nowrap">{Dates.time(a.dateTime)}</td>
+                {pickedList.map((a) => { const movable = canMove(a); return (
+                  <tr key={a.id} draggable={movable} onDragStart={(e) => dragAppt(e, a)} className={`pl-row-planned ${movable ? "draggable" : ""}`}>
+                    <td className="nowrap">{movable && <span className="drag-handle" aria-hidden>⠿ </span>}{movable && a.source === "OPD" ? <TimeEdit a={a} /> : Dates.time(a.dateTime)}</td>
                     <td>
                       <b>{a.patientName}</b><PriorityTag a={a} /> <MissingTag a={a} p={personOf(a)} />
                       {servingLine(personOf(a)) && <Muted>{servingLine(personOf(a))}</Muted>}
                     </td>
-                    <td>{a.doctorName}</td>
+                    <td>{SERVICE_TYPES[a.type].category === "PET" ? (a.petCategory ? <span className="cat-tag">{PET_CATEGORY_LABEL[a.petCategory]}</span> : <span className="muted">Category not set</span>) : null}</td>
                     <td><StatusChip status={a.status} /></td>
                     <td className="nowrap">{a.requisitionUrl ? <OpenFileButton fileRef={a.requisitionUrl} label="Requisition" /> : <span className="muted">No form</span>}</td>
                     <td className="nowrap actions">
+                      <NotesButton a={a} />
                       <button className="btn-outline" onClick={() => setEditing(a)}>Details</button>
-                      {a.dateTime >= Date.now() && a.status === "CONFIRMED" && <button className="btn-outline" onClick={() => setMoving(a)}>Move</button>}
+                      {movable && <button className="btn-outline" onClick={() => setMoving(a)}>Move</button>}
+                      {movable && <button className="btn-outline" onClick={() => setUnplanning(a)}>Unplan</button>}
                     </td>
                   </tr>
-                ))}
+                ); })}
               </tbody>
             </table>
           )}
         </div>
       )}
 
+      {unplanning && <UnplanDialog a={unplanning} onClose={() => setUnplanning(null)} />}
       {moving && <MoveDialog a={moving} day={moveTo} onClose={() => { setMoving(null); setMoveTo(0); }} />}
       {planning && <PlanDropDialog a={planning.a} day={planning.day} onClose={() => setPlanning(null)} />}
       {editing && <DetailsDialog a={editing} onClose={() => setEditing(null)} />}
@@ -288,5 +296,46 @@ function PlanDropDialog({ a, day, onClose }: { a: Appointment; day: number; onCl
         <button disabled={busy || !!err} onClick={async () => { if (await run(() => staff.plan([a], when, doctor, holidays), `Planned for ${Dates.dateTime(when)}. ${a.patientName} has been told.`)) onClose(); }}>Plan and notify</button>
       </div>
     </Modal>
+  );
+}
+
+/** Takes a planned patient off their date and back onto the "to be planned" list; the patient is told gently. */
+export function UnplanDialog({ a, onClose }: { a: Appointment; onClose: () => void }) {
+  const { staff, run, busy } = useApp();
+  const [reason, setReason] = useState("");
+  return (
+    <Modal title={`Unplan ${a.patientName}`} onClose={onClose}>
+      <Muted>{serviceLabel(a.type)} · now {Dates.dateTime(a.dateTime)}</Muted>
+      <p>{a.patientName} goes back to the <span className="pl-badge pl-unplanned">Unplanned</span> list, ready to be given a new date. The old time is offered to others waiting for the same scan.</p>
+      <label className="field"><span>Reason (optional, shown to the patient)</span>
+        <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. reports awaited" />
+      </label>
+      {a.patientId ? <Muted>The patient will be told: “{Messages.appointmentUnplanned(a, reason)[1]}”</Muted> : <Muted>This patient has no app, so please tell them by phone.</Muted>}
+      <div className="modal-actions">
+        <button className="btn-outline" onClick={onClose}>Cancel</button>
+        <button disabled={busy} onClick={async () => { if (await run(() => staff.unplan(a, reason), `${a.patientName} is back on the to-be-planned list.`)) onClose(); }}>Unplan</button>
+      </div>
+    </Modal>
+  );
+}
+
+/** Reporting time for an OPD patient, changeable in place (same day); the patient is told the new time. */
+function TimeEdit({ a }: { a: Appointment }) {
+  const { staff, run, busy } = useApp();
+  const d = new Date(a.dateTime);
+  const p = (n: number) => String(n).padStart(2, "0");
+  const value = `${p(d.getHours())}:${p(d.getMinutes())}`;
+  return (
+    <input
+      type="time" className="time-edit" value={value} disabled={busy} step={900} aria-label={`Reporting time for ${a.patientName}`}
+      title="OPD patient: change the reporting time (the patient is told)"
+      onChange={(e) => {
+        const [hh, mm] = e.target.value.split(":").map(Number);
+        if (Number.isNaN(hh)) return;
+        const at = Dates.at(Dates.startOfDay(a.dateTime), hh, mm || 0);
+        if (at !== a.dateTime && confirm(`Change ${a.patientName}'s time to ${Dates.time(at)}? The patient will be told.`))
+          run(() => staff.setTime(a, at), `Time changed to ${Dates.time(at)}. ${a.patientName} has been told.`);
+      }}
+    />
   );
 }

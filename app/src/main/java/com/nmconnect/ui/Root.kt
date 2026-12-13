@@ -154,6 +154,7 @@ fun AppFrame(
                 },
                 actions = {
                     if (busy) CircularProgressIndicator(Modifier.padding(end = 8.dp).size(24.dp))
+                    com.nmconnect.ui.common.ShareAppButton()
                     IconButton(onClick = onNotifications) {
                         BadgedBox(badge = { if (unread > 0) Badge { Text("$unread") } }) {
                             Icon(Icons.Filled.Notifications, "Notifications")
@@ -364,7 +365,7 @@ private fun StaffEmailSignIn(vm: AppViewModel, busy: Boolean) {
 }
 
 @Composable
-fun NotificationsScreen(vm: AppViewModel, padding: PaddingValues) {
+fun NotificationsScreen(vm: AppViewModel, padding: PaddingValues, onOpen: ((String) -> Unit)? = null) {
     val list by vm.notifications.collectAsStateWithLifecycle()
     androidx.compose.foundation.lazy.LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -373,9 +374,12 @@ fun NotificationsScreen(vm: AppViewModel, padding: PaddingValues) {
     ) {
         emptyState(list.isEmpty(), "All quiet for now. We'll let you know when there's news.")
         items(list, key = { it.id }) { n ->
-            InfoCard(highlight = !n.read, onClick = { if (!n.read) vm.markRead(n.id) }) {
-                Text(n.title, fontWeight = FontWeight.SemiBold)
-                Text(n.body, style = MaterialTheme.typography.bodyMedium)
+            InfoCard(highlight = !n.read, onClick = {
+                if (!n.read) vm.markRead(n.id)
+                if (n.link.isNotBlank()) onOpen?.invoke(n.link)
+            }) {
+                Text(com.nmconnect.ui.common.tr(n.title), fontWeight = FontWeight.SemiBold)
+                Text(com.nmconnect.ui.common.tr(n.body), style = MaterialTheme.typography.bodyMedium)
                 Muted(com.nmconnect.data.Dates.dateTime(n.createdAt))
             }
         }

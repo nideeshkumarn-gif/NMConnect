@@ -111,7 +111,12 @@ fun AddScanPatientScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
     val people by vm.people.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     var type by rememberSaveable { mutableStateOf(ServiceType.entries.firstOrNull { it.name == typeName } ?: ServiceType.PET_CT_FDG) }
-    val day = if (epochDay > 0) LocalDate.ofEpochDay(epochDay) else null
+    val fixedDay = if (epochDay > 0) LocalDate.ofEpochDay(epochDay) else null
+    // From the Patients tab (reception): the scan is optional, and so is the date.
+    val reception = typeName == "RECEPTION"
+    var withScan by rememberSaveable { mutableStateOf(true) }
+    var pickedDay by remember { mutableStateOf<LocalDate?>(null) }
+    val day = fixedDay ?: pickedDay
     var existingId by rememberSaveable { mutableStateOf<String?>(null) }
     var isNew by rememberSaveable { mutableStateOf(true) }
     var time by remember { mutableStateOf<LocalTime?>(null) }
@@ -121,18 +126,36 @@ fun AddScanPatientScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
     LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             InfoCard {
-                Text(if (day != null) "For ${Dates.date(Dates.millis(day))}" else "Added to the waiting list", fontWeight = FontWeight.SemiBold)
+                Text(
+                    when {
+                        fixedDay != null -> "For ${Dates.date(Dates.millis(fixedDay))}"
+                        reception -> "Add a patient at reception"
+                        else -> "Added to the waiting list"
+                    },
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (reception) Muted("Choose a scan to put them on the unplanned list. The date can be given now or later on the planning calendar.")
                 Muted("Patients without the app get no messages; please tell them the date by phone.")
             }
         }
-        item { SectionTitle("Scan") }
-        item {
-            val scans = ServiceType.entries.filter { it.category == ServiceCategory.PET || it.category == ServiceCategory.GAMMA }
-            SearchPicker("Choose a scan", scans, type, { it.label }, { it.group.ifEmpty { it.category.label } }, { it.keywords }) { type = it }
-        }
-        if (day != null) {
-            item { Text("Time", style = MaterialTheme.typography.labelLarge) }
-            item { WrapChips(Dates.slots, time, { Dates.slotLabel(it) }) { time = it } }
+        if (reception) item { OptionList(listOf(true, false), withScan, { if (it) "Register for a scan" else "Just register, no scan yet" }) { withScan = it } }
+        if (withScan) {
+            item { SectionTitle("Scan") }
+            item {
+                val scans = ServiceType.entries.filter { it.category == ServiceCategory.PET || it.category == ServiceCategory.GAMMA }
+                SearchPicker("Choose a scan", scans, type, { it.label }, { it.group.ifEmpty { it.category.label } }, { it.keywords }) { type = it }
+            }
+            if (fixedDay == null) {
+                item { com.nmconnect.ui.common.DateField("Date (optional)", pickedDay, { pickedDay = it }, selectable = { !it.isBefore(Dates.today()) }) }
+                if (pickedDay != null) item { TextButton(onClick = { pickedDay = null; time = null }) { Text("Clear date (keep as unplanned)") } }
+                else item {
+                    Row(verticalAlignment = Alignment.CenterVertically) { PlanDot(PlanColors.unplanned); Muted("Will show as unplanned until a date is given.") }
+                }
+            }
+            if (day != null) {
+                item { Text("Time", style = MaterialTheme.typography.labelLarge) }
+                item { WrapChips(Dates.slots, time, { Dates.slotLabel(it) }) { time = it } }
+            }
         }
         item { SectionTitle("Patient") }
         item { OptionList(listOf(true, false), isNew, { if (it) "New patient (no app account)" else "Patient already in NMConnect" }) { isNew = it } }
@@ -145,23 +168,28 @@ fun AddScanPatientScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
             }
             existing?.let { p -> item { Muted("${p.sex.label}, ${p.age} y" + (servingLine(p)?.let { " · $it" } ?: "")) } }
         }
-        item { SectionTitle("Scan details") }
-        item { ScanFields(sf, type) }
+        if (withScan) {
+            item { SectionTitle("Scan details") }
+            item { ScanFields(sf, type) }
+        }
         item {
             val t = time
             val person = if (isNew) pf.build() else existing
-            val ready = person != null && person.name.isNotBlank() && (day == null || t != null)
+            val ready = person != null && person.name.isNotBlank() && (!withScan || day == null || t != null)
             Button(
                 enabled = !busy && ready,
                 onClick = {
-                    if (person != null) vm.addScanPatient(
+                    if (person == null) return@Button
+                    if (!withScan) {
+                        if (person.id.isBlank()) vm.addPersonByStaff(person) { nav.popBackStack() } else nav.popBackStack()
+                    } else vm.addScanPatient(
                         person,
                         sf.apply(Appointment(type = type, dateTime = if (day != null && t != null) Dates.millis(day, t) else 0L)),
                     ) { nav.popBackStack() }
                 },
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text(if (day != null) "Add to this day" else "Add to waiting list") }
-            if (day != null && t == null) Muted("Choose a time.")
+            ) { Text(when { !withScan -> "Save patient"; day != null -> "Add to ${Dates.date(Dates.millis(day))}"; else -> "Add as unplanned" }) }
+            if (withScan && day != null && t == null) Muted("Choose a time.")
         }
     }
 }

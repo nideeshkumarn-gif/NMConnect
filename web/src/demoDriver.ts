@@ -25,6 +25,9 @@ export class DemoDriver implements Driver {
     this.messages.set("fur:fr1", [
       { id: "r1", fromUid: "p2", fromName: "Rahul Menon", fromStaff: false, text: "Biopsy report attached. I'm feeling better, mild cough only.", fileUrl: "fs://demo-psa", fileName: "Histopath_report.pdf", mime: "application/pdf", createdAt: t0 - 86_400_000 },
     ]);
+    this.messages.set("teamPosts/tp1/comments", [
+      { id: "tc1", text: "Noted. I'll move Thursday's thyroid scans to Friday.", authorUid: "s3", authorName: "Sr. Mary Thomas", mentions: [], createdAt: t0 - 20 * 3_600_000 },
+    ]);
     this.messages.set("c2", [
       { id: "m5", fromUid: "s1", fromName: "Dr. K. Rao", fromDoctor: true, kind: "ADVICE", text: "", fileUrl: "", fileName: "", mime: "", durationSec: 0, createdAt: t0 - 2 * 86_400_000,
         advice: { investigations: "S. Calcium\nALP", medicines: [{ name: "Paracetamol 650 mg", dose: "1 tab", frequency: "SOS", duration: "5 days" }], advice: "The scan dose does not cause pain. Keep active and drink water.", followUp: "Review in OPD with reports" } },
@@ -33,6 +36,15 @@ export class DemoDriver implements Driver {
     const at = (days: number, h: number, m = 0) => Dates.at(Dates.addDays(today, days), h, m);
     const now = Date.now();
     const p1 = "Anita Sharma", p2 = "Rahul Menon";
+    /** The next given weekday (1 = Mon … 7 = Sun) after today, plus `weeks`. */
+    const nextDow = (dow: number, weeks = 0) => { const d = (new Date(today).getDay() + 6) % 7 + 1; return ((dow - d + 7) % 7 || 7) + 7 * weeks; };
+    const on = (dow: number, h: number, m = 0, weeks = 0) => at(nextDow(dow, weeks), h, m);
+    // Sample patients added at reception (no app), so planning, the worklist and the printed schedule look full in demo mode.
+    const xp = (id: string, name: string, sex: "MALE" | "FEMALE", age: number, category: "SERVICE" | "VETERAN" | "CIVIL", servingRank: string, servingName: string, relation: "SELF" | "SPOUSE" | "FATHER" | "MOTHER" | "SON", mobile: string, unit = "") =>
+      ({ id, accountId: "", name, sex, age, mobility: "WALKING", category, servingName, servingRank, relation, mobile, hospitalId: "NM-2026-" + id.slice(1).padStart(4, "0"), createdAt: now, serviceNumber: "", unit, addedByStaff: true });
+    const xa = (id: string, personId: string, patientName: string, type: string, dateTime: number, extra: Record<string, unknown> = {}) =>
+      ({ id, personId, patientId: "", patientName, type, dateTime, doctorName: dateTime ? "Dr. K. Rao" : "", status: dateTime ? "CONFIRMED" : "REQUESTED", notes: "", queueNumber: 0, createdAt: now - 86_400_000,
+        source: "OPD", priorityReason: "", requisitionUrl: "fs://demo-form", requisitionName: "Requisition.pdf", referrerRank: "Col", referrerName: "A. Verma", referrerSpeciality: "Oncology", previousScanId: "", ...extra });
     const year = new Date().getFullYear();
     this.data = {
       users: [
@@ -54,6 +66,15 @@ export class DemoDriver implements Driver {
         { id: "a12", personId: "pp2", source: "ICU", priorityReason: "Suspected renal scarring, ventilated", patientId: "p2", patientName: p2, type: "RENAL_DMSA", dateTime: 0, doctorName: "", status: "REQUESTED", notes: "Paediatric referral", queueNumber: 0, createdAt: now - 2 * 86_400_000, requisitionUrl: "", requisitionName: "" },
         { id: "a13", personId: "pp3", patientId: "p3", patientName: "Lakshmi Nair", type: "PET_CT_PSMA", dateTime: 0, doctorName: "", status: "REQUESTED", notes: "", queueNumber: 0, createdAt: now - 5 * 3_600_000, requisitionUrl: "fs://demo-form", requisitionName: "PSMA requisition.pdf" },
         { id: "a14", personId: "pp2", patientId: "p2", patientName: p2, type: "PET_CT_FDG", dateTime: at(-24, 8, 30), doctorName: "Dr. K. Rao", status: "REPORT_READY", notes: "", queueNumber: 1, createdAt: now },
+        xa("x1", "x101", "Vikram Singh", "PET_CT_FDG", on(1, 9, 0), { diagnosis: "Ca lung (adenocarcinoma)", indication: "Initial staging", petCategory: "FRESH" }),
+        xa("x2", "x102", "Meena Devi", "PET_CT_FDG", on(1, 9, 30), { diagnosis: "Lymphoma (HL)", indication: "Interim response after 2 cycles", petCategory: "INTERIM", referrerSpeciality: "Haematology" }),
+        xa("x3", "x103", "Harish Patil", "PET_CT_FDG", on(1, 10, 0), { diagnosis: "Ca oesophagus", indication: "Post-treatment response", petCategory: "FOLLOW_UP", source: "WARD" }),
+        xa("x4", "x104", "Joseph Mathew", "PET_CT_PSMA", on(3, 9, 0), { diagnosis: "Ca prostate", indication: "Biochemical recurrence, PSA 2.1", petCategory: "RECURRENCE", referrerSpeciality: "Urology" }),
+        xa("x5", "x105", "Sunita Rao", "BONE_SCAN", on(2, 10, 30), { diagnosis: "Ca breast", indication: "Bone pain, staging", referrerSpeciality: "Surgery" }),
+        xa("x6", "x106", "Gurpreet Kaur", "THYROID_SCAN", on(2, 11, 0), { diagnosis: "Hyperthyroidism", indication: "Graves vs toxic nodule", referrerSpeciality: "Endocrinology" }),
+        xa("x7", "x107", "Arjun Nair", "RENAL_DTPA", on(4, 10, 0), { diagnosis: "Hydronephrosis (L)", indication: "Split function, obstruction", referrerSpeciality: "Urology" }),
+        xa("x8", "x108", "Kavita Joshi", "PET_CT_DOTA", 0, { diagnosis: "Pancreatic NET", indication: "Staging before PRRT", petCategory: "FRESH", referrerSpeciality: "Oncology" }),
+        xa("x9", "x109", "Ramesh Yadav", "MYOCARDIAL_PERFUSION", 0, { diagnosis: "Atypical chest pain", indication: "Ischaemia evaluation", referrerSpeciality: "Cardiology", requisitionUrl: "" }),
         { id: "a8", personId: "pp2", patientId: "p2", patientName: p2, type: "RENAL_DMSA", dateTime: at(-1, 9, 30), doctorName: "Dr. S. Iyer", status: "COMPLETED", notes: "", queueNumber: 2, createdAt: now },
       ],
       changeRequests: [
@@ -77,7 +98,26 @@ export class DemoDriver implements Driver {
         { id: "h2", date: new Date(year + 1, 0, 26).getTime(), name: "Republic Day" },
       ],
       notifications: [],
+      staffNotes: [
+        { id: "sn1", appointmentId: "a10", personId: "pp2", patientName: p2, about: "Bone scan (whole body) · not planned yet",
+          text: "Surgery is on Monday. @Arun Kumar (technologist) can we fit him in on Friday morning?", authorUid: "s2", authorName: "Dr. S. Iyer", mentions: ["s4"], createdAt: now - 3 * 3_600_000 },
+      ],
+      teamPosts: [
+        { id: "tp1", kind: "ANNOUNCEMENT", text: "Gamma camera service visit on Thursday, 9 to 11 AM. Please don't plan gamma scans in that window.",
+          authorUid: "s2", authorName: "Dr. S. Iyer", mentions: [], createdAt: now - 26 * 3_600_000, lastActivityAt: now - 20 * 3_600_000, commentCount: 1, answered: false },
+        { id: "tp2", kind: "QUESTION", text: "Has the new Tc-99m generator arrived? @Sr. Mary Thomas",
+          authorUid: "s4", authorName: "Arun Kumar (technologist)", mentions: ["s3"], createdAt: now - 5 * 3_600_000, lastActivityAt: now - 5 * 3_600_000, commentCount: 0, answered: false },
+      ],
       people: [
+        xp("x101", "Vikram Singh", "MALE", 61, "VETERAN", "Hav (Retd)", "Vikram Singh", "SELF", "+91 90000 01101", "4 Sikh"),
+        xp("x102", "Meena Devi", "FEMALE", 34, "SERVICE", "Nb Sub", "Rajesh Kumar", "SPOUSE", "+91 90000 01102", "17 Mech Inf"),
+        xp("x103", "Harish Patil", "MALE", 58, "CIVIL", "", "", "SELF", "+91 90000 01103"),
+        xp("x104", "Joseph Mathew", "MALE", 69, "VETERAN", "Col (Retd)", "Joseph Mathew", "SELF", "+91 90000 01104"),
+        xp("x105", "Sunita Rao", "FEMALE", 47, "SERVICE", "Maj", "Anil Rao", "SPOUSE", "+91 90000 01105", "21 Fd Regt"),
+        xp("x106", "Gurpreet Kaur", "FEMALE", 29, "SERVICE", "Capt", "Gurpreet Kaur", "SELF", "+91 90000 01106", "MH Kolkata"),
+        xp("x107", "Arjun Nair", "MALE", 8, "SERVICE", "Sub", "Prakash Nair", "SON", "+91 90000 01107", "3 Madras"),
+        xp("x108", "Kavita Joshi", "FEMALE", 52, "CIVIL", "", "", "SELF", "+91 90000 01108"),
+        xp("x109", "Ramesh Yadav", "MALE", 74, "VETERAN", "Nk (Retd)", "Ramesh Yadav", "SELF", "+91 90000 01109"),
         { id: "pp1", accountId: "p1", name: p1, sex: "FEMALE", age: 52, mobility: "WALKING", category: "SERVICE", servingName: "Suresh Sharma", servingRank: "Lt Col", relation: "SPOUSE", mobile: "+91 90000 00001", hospitalId: "NM-2026-0142", createdAt: now },
         { id: "pp1b", accountId: "p1", name: "Suresh Sharma", sex: "MALE", age: 55, mobility: "WALKING", category: "SERVICE", servingName: "Suresh Sharma", servingRank: "Lt Col", relation: "SELF", mobile: "+91 90000 00001", hospitalId: "NM-2026-0311", createdAt: now },
         { id: "pp2", accountId: "p2", name: p2, sex: "MALE", age: 67, mobility: "WHEELCHAIR", category: "VETERAN", servingName: p2, servingRank: "Sub Maj (Retd)", relation: "SELF", mobile: "+91 90000 00002", hospitalId: "NM-2026-0188", createdAt: now },
@@ -90,7 +130,7 @@ export class DemoDriver implements Driver {
       consults: [
         { id: "c1", patientId: "p2", personId: "pp2", patientName: p2, patientSummary: "Male, 67 y · Veteran · Self · No. JC-45821 · 7 Madras", doctorId: "doc1", doctorUid: "s1", doctorName: "Dr. K. Rao", preferredDate: today, question: "PSA has gone up after cycle 2 of Lu-177. Should I continue with cycle 3? Reports attached.", status: "OPEN", createdAt: now - 7_200_000, closedAt: 0, closedBy: "", movedToDoctorName: "", lastMessageAt: now - 1_800_000, lastMessageBy: "p2", lastMessagePreview: "Voice note" },
         { id: "c2", patientId: "p1", personId: "pp1", patientName: p1, patientSummary: "Female, 52 y · Service · Spouse of Lt Col Suresh Sharma · No. IC-55210 · 12 Sikh LI", doctorId: "doc1", doctorUid: "s1", doctorName: "Dr. K. Rao", preferredDate: Dates.addDays(today, -2), question: "Mild bone pain after the bone scan, is it related?", status: "CLOSED", createdAt: now - 3 * 86_400_000, closedAt: now - 2 * 86_400_000, closedBy: "s1", movedToDoctorName: "", lastMessageAt: now - 2 * 86_400_000, lastMessageBy: "s1", lastMessagePreview: "Advice" },
-        { id: "c3", patientId: "p3", personId: "pp3", patientName: "Lakshmi Nair", patientSummary: "Female, 71 y · Civil · Self", doctorId: "doc2", doctorUid: "s2", doctorName: "Dr. S. Iyer", preferredDate: today, question: "Not visible to Dr. K. Rao", status: "OPEN", createdAt: now, closedAt: 0, closedBy: "", movedToDoctorName: "", lastMessageAt: now, lastMessageBy: "p3", lastMessagePreview: "hello" },
+        { id: "c3", patientId: "p3", personId: "pp3", patientName: "Lakshmi Nair", patientSummary: "Female, 71 y · Civilian · Self", doctorId: "doc2", doctorUid: "s2", doctorName: "Dr. S. Iyer", preferredDate: today, question: "Not visible to Dr. K. Rao", status: "OPEN", createdAt: now, closedAt: 0, closedBy: "", movedToDoctorName: "", lastMessageAt: now, lastMessageBy: "p3", lastMessagePreview: "hello" },
       ],
       therapyPlans: [
         { id: "t1", patientId: "p2", personId: "pp2", patientName: p2, type: "LU177_PSMA", totalCycles: 4, investigationsNeeded: "CBC, KFT, LFT, PSA", notes: "Hb borderline before cycle 2", active: true, updatedAt: now - 86_400_000, updatedBy: "Dept. Front Desk",
@@ -173,6 +213,34 @@ export class DemoDriver implements Driver {
 
   addReply(requestId: string, data: Record<string, unknown>) {
     return this.addMessage("fur:" + requestId, data);
+  }
+
+  listenSub(col: Collection, id: string, sub: string, cb: (rows: Row[]) => void) {
+    return this.listenMessages(`${col}/${id}/${sub}`, cb);
+  }
+
+  addSub(col: Collection, id: string, sub: string, data: Record<string, unknown>) {
+    return this.addMessage(`${col}/${id}/${sub}`, data);
+  }
+
+  async removeSub(col: Collection, id: string, sub: string, subId: string) {
+    const key = `${col}/${id}/${sub}`;
+    this.messages.set(key, (this.messages.get(key) ?? []).filter((r) => r.id !== subId));
+    this.msgListeners.get(key)?.forEach((cb) => cb([...(this.messages.get(key) ?? [])]));
+  }
+
+  async increment(col: Collection, id: string, field: string, by: number, extra: Record<string, unknown> = {}) {
+    const row = this.data[col].find((r) => r.id === id);
+    await this.update(col, id, { ...extra, [field]: Number(row?.[field] ?? 0) + by });
+  }
+
+  listenStaff(cb: (rows: Row[]) => void) {
+    queueMicrotask(() => cb([
+      { id: "s1", uid: "s1", name: "Dept. Front Desk" }, { id: "s2", uid: "s2", name: "Dr. S. Iyer" },
+      { id: "s3", uid: "s3", name: "Sr. Mary Thomas" }, { id: "s4", uid: "s4", name: "Arun Kumar (technologist)" },
+      { id: "s5", uid: "s5", name: "Dr. K. Rao" },
+    ]));
+    return () => {};
   }
 
   async get(col: Collection, id: string) {

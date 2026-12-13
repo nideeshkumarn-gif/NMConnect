@@ -10,7 +10,7 @@ import {
 import type { Collection, Row } from "../backend";
 import { DemoDriver } from "../demoDriver";
 import { firebaseConfig } from "../firebaseDriver";
-import { LocalFile, MAX_FILE_BYTES, Person, UserProfile } from "../model";
+import { Appointment, LocalFile, MAX_FILE_BYTES, Messages, Person, UserProfile } from "../model";
 
 export type Where = [string, string | string[]];
 
@@ -199,7 +199,9 @@ export class PatientDemoDriver extends DemoDriver implements PatientDriver {
   constructor() {
     super();
     const now = Date.now();
+    const bone = this.data.openSlots.find((x) => x.type === "BONE_SCAN" && x.status === "OPEN") as unknown as Appointment | undefined;
     this.data.notifications = [
+      ...(bone ? [{ id: "n3", userId: "p3", ...(([title, body]) => ({ title, body }))(Messages.slotOpened(bone)), createdAt: now - 600_000, read: false }] : []),
       { id: "n1", userId: "p1", title: "Your report is ready", body: "Anita Sharma's Whole-body bone scan report is ready to view in the app. Please collect the ink-signed hard copy of the report, with images, from the department.", createdAt: now - 8 * 86_400_000, read: true },
       { id: "n2", userId: "p1", title: "We're sorry, your appointment was cancelled", body: "Your Renal scan (DTPA) couldn't go ahead. Your care still matters to us. Whenever you're ready, tap Find a new time and we'll make room for you.", createdAt: now - 3_600_000, read: false },
     ];

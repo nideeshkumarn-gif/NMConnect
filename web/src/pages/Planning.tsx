@@ -6,7 +6,8 @@ import {
 } from "../model";
 import { Card, Empty, Modal, Muted, OpenFileButton, PriorityFields, PriorityTag, Section } from "../ui";
 import { PlanningCalendar } from "./Calendar";
-import { ToPlanList } from "./PlanList";
+import { PatientBoard } from "./PlanList";
+import { ReceptionAddDialog } from "./ScanDetails";
 import { PrintScheduleDialog } from "./PrintSchedule";
 import { MobilityChip, usePeople } from "./Patients";
 
@@ -19,6 +20,7 @@ export function Planning() {
   const [calType, setCalType] = useState<ServiceType>("PET_CT_FDG");
   const [dates, setDates] = useState<Partial<Record<ServiceType, string>>>({});
   const [printing, setPrinting] = useState(false);
+  const [adding, setAdding] = useState(false);
 
   const waiting = appts.filter((a) => isUnplanned(a) && isScan(a.type));
   const groups = new Map<ServiceType, Appointment[]>();
@@ -33,13 +35,21 @@ export function Planning() {
     <>
       <div className="title-row">
         <h1>Scan planning</h1>
-        <button className="btn-outline" onClick={() => setPrinting(true)}>Print schedule</button>
+        <div className="row" style={{ marginTop: 0 }}>
+          <button className="btn-outline" onClick={() => setAdding(true)}>+ Add patient</button>
+          <button className="btn-outline" onClick={() => setPrinting(true)}>Print schedule</button>
+        </div>
       </div>
       {printing && <PrintScheduleDialog onClose={() => setPrinting(false)} />}
+      {adding && <ReceptionAddDialog onClose={() => setAdding(false)} />}
 
-      <div className="plan-split">
-      <Section title="Still to be planned" count={waiting.length}>
-        <ToPlanList onDragType={(a) => setCalType(a.type)} />
+      <div className="pl-legend">
+        <span><i className="pl-dot pl-dot-unplanned" />Unplanned: waiting for a date</span>
+        <span><i className="pl-dot pl-dot-planned" />Planned: has a date</span>
+      </div>
+
+      <Section title="Patients" count={waiting.length}>
+        <PatientBoard onDragType={(a) => setCalType(a.type)} />
       </Section>
       <Section title="Planning calendar">
         <PlanningCalendar
@@ -52,13 +62,13 @@ export function Planning() {
           }}
         />
       </Section>
-      </div>
 
       {liveSlots.length > 0 && (
         <Section title="Freed slots from cancellations" count={liveSlots.length}>
           <Card>
+            <Muted>When a planned scan is cancelled, moved or unplanned, its time is offered in the app to patients waiting for the same scan. If a patient asks for it, give it to them or turn it down. You can also give an open time to a waiting patient yourself.</Muted>
             <table className="table">
-              <thead><tr><th>When</th><th>Scan</th><th>Doctor</th><th>Status</th><th /></tr></thead>
+              <thead><tr><th>When</th><th>Scan</th><th>Status</th><th /></tr></thead>
               <tbody>
                 {liveSlots.map((s) => <SlotRow key={s.id} slot={s} waiting={groups.get(s.type) ?? []} />)}
               </tbody>
@@ -70,7 +80,7 @@ export function Planning() {
       <Section title="Plan a batch by scan type" count={waiting.length}>
         {loading ? <Empty>Loading…</Empty> : ordered.length === 0 ? <Card><Empty>No scan requests waiting. New requests appear here.</Empty></Card> : (
           ordered.map(([type, list]) => (
-            <Group key={type} type={type} list={list} date={dates[type] ?? ""} setDate={(v) => setDates((d) => ({ ...d, [type]: v }))} onCalendar={() => { setCalType(type); window.scrollTo({ top: 0, behavior: "smooth" }); }} />
+            <Group key={type} type={type} list={list} date={dates[type] ?? ""} setDate={(v) => setDates((d) => ({ ...d, [type]: v }))} onCalendar={() => { setCalType(type); document.getElementById("plan-cal")?.scrollIntoView({ behavior: "smooth", block: "start" }); }} />
           ))
         )}
       </Section>
@@ -85,17 +95,16 @@ function SlotRow({ slot, waiting }: { slot: OpenSlot; waiting: Appointment[] }) 
     <tr className={slot.status === "CLAIMED" ? "row-hl" : ""}>
       <td className="nowrap">{Dates.dateTime(slot.dateTime)}</td>
       <td>{serviceLabel(slot.type)}</td>
-      <td>{slot.doctorName}</td>
       <td>
         {slot.status === "CLAIMED"
-          ? <><span className="chip chip-requested">Asked for</span> <b>{slot.claimedByName}</b></>
+          ? <><b>{slot.claimedByName}</b> would like this time</>
           : <span className="chip chip-confirmed">Open · {waiting.length} waiting</span>}
       </td>
       <td className="actions">
         {slot.status === "CLAIMED" ? (
           <>
-            <button disabled={busy} onClick={() => run(() => staff.fillSlot(slot), `Confirmed for ${slot.claimedByName}. They have been told.`)}>Confirm</button>
-            <button disabled={busy} className="btn-outline" onClick={() => run(() => staff.releaseSlot(slot), "Slot is open again.")}>Release</button>
+            <button disabled={busy} onClick={() => run(() => staff.fillSlot(slot), `Confirmed for ${slot.claimedByName}. They have been told.`)}>Give it to {slot.claimedByName.split(" ")[0]}</button>
+            <button disabled={busy} className="btn-outline" onClick={() => run(() => staff.releaseSlot(slot), "Turned down. The time is open for others again.")} title="Say no to this request; the time stays open for other waiting patients">Turn down</button>
           </>
         ) : (
           <>

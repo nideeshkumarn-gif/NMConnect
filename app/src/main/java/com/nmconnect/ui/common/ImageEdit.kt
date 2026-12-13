@@ -55,7 +55,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -173,10 +174,30 @@ fun ImageEditor(uri: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit) {
         }
     }
 
+    // Some phones (e.g. Samsung with the 3-button bar) report no insets inside a full-screen dialog,
+    // so the Cancel/Done buttons slid under the navigation bar. Read the bars from the app's own
+    // window, outside the dialog, and keep the larger of the two.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val hostView = androidx.compose.ui.platform.LocalView.current
+    val hostBars = remember(hostView) {
+        androidx.core.view.ViewCompat.getRootWindowInsets(hostView.rootView)
+            ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout())
+    }
+    val hostTop = with(density) { (hostBars?.top ?: 0).toDp() }
+    // Never less than 48 dp at the bottom: the height of a 3-button navigation bar.
+    val hostBottom = maxOf(with(density) { (hostBars?.bottom ?: 0).toDp() }, 48.dp)
+
     Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize(), color = Color(0xFF151515)) {
             // Keep the buttons clear of the phone's navigation bar and the status bar.
-            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val inDialog = androidx.compose.foundation.layout.WindowInsets.safeDrawing
+                .asPaddingValues()
+            val top = maxOf(inDialog.calculateTopPadding(), hostTop)
+            val bottom = maxOf(inDialog.calculateBottomPadding(), hostBottom)
+            Column(
+                Modifier.fillMaxSize().padding(top = top, bottom = bottom).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Text("Crop and adjust", color = Color.White, style = MaterialTheme.typography.titleLarge)
                 Text("Drag the corners around the page.", color = Color(0xFFBBBBBB), style = MaterialTheme.typography.bodySmall)
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {

@@ -1,0 +1,232 @@
+package com.nmconnect.ui.staff
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.navigation.NavHostController
+import com.nmconnect.data.Appointment
+import com.nmconnect.data.AppointmentStatus
+import com.nmconnect.data.Dates
+import com.nmconnect.data.Person
+import com.nmconnect.data.ScanDays
+import com.nmconnect.ui.AppViewModel
+import com.nmconnect.ui.common.InfoCard
+import com.nmconnect.ui.common.Muted
+import com.nmconnect.ui.common.SectionTitle
+import com.nmconnect.ui.common.WrapChips
+import java.time.LocalDate
+import java.time.LocalTime
+
+/** Same colour code as the web: amber = waiting for a date (unplanned), green = has a date (planned). */
+object PlanColors {
+    val unplanned = Color(0xFFE8A33D)
+    val planned = Color(0xFF3F8F5A)
+    val unplannedSoft = Color(0x33E8A33D)
+    val plannedSoft = Color(0x333F8F5A)
+}
+
+enum class PlanState { UNPLANNED, PLANNED }
+
+/** Unplanned = scan request with no date yet; planned = scan with a date today or later, not yet done. */
+fun planState(a: Appointment): PlanState? {
+    if (!a.isScan) return null
+    if (!a.isPlanned && a.status == AppointmentStatus.REQUESTED) return PlanState.UNPLANNED
+    if (a.isPlanned && !Dates.toLocalDate(a.dateTime).isBefore(Dates.today()) &&
+        (a.status == AppointmentStatus.CONFIRMED || a.status == AppointmentStatus.REQUESTED || a.status == AppointmentStatus.CHECKED_IN)
+    ) return PlanState.PLANNED
+    return null
+}
+
+private fun canMove(a: Appointment) = planState(a) == PlanState.PLANNED && a.status != AppointmentStatus.CHECKED_IN
+
+@Composable
+fun PlanDot(color: Color) {
+    Box(Modifier.padding(end = 6.dp).size(10.dp).clip(CircleShape).background(color))
+}
+
+/** "Unplanned · Bone scan" in amber, or "Wed, 16 Dec · FDG PET-CT" in green. */
+@Composable
+fun PlanBadge(a: Appointment, withScan: Boolean = true) {
+    val st = planState(a) ?: return
+    val planned = st == PlanState.PLANNED
+    Text(
+        (if (planned) Dates.date(a.dateTime) else "Unplanned") + if (withScan) " · ${a.type.label}" else "",
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (planned) PlanColors.plannedSoft else PlanColors.unplannedSoft)
+            .padding(horizontal = 9.dp, vertical = 2.dp),
+    )
+}
+
+/** A coloured bar down the left side of a row. */
+@Composable
+fun PlanStripe(color: Color, content: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+        Box(Modifier.width(4.dp).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(color))
+        Box(Modifier.padding(start = 10.dp).weight(1f)) { content() }
+    }
+}
+
+/**
+ * The patient list above the planning calendar. Phones can't drag well, so instead of dragging:
+ * tap "Give a date" (or "Move"), then tap a day in the calendar below.
+ */
+@Composable
+fun PatientBoard(
+    vm: AppViewModel, nav: NavHostController, appts: List<Appointment>, people: List<Person>, busy: Boolean,
+    pickingId: String?, onPick: (Appointment) -> Unit,
+) {
+    var show by rememberSaveable { mutableStateOf(PlanState.UNPLANNED) }
+    var showAll by rememberSaveable { mutableStateOf(false) }
+    val unplanned = planningOrder(appts.filter { planState(it) == PlanState.UNPLANNED })
+    val planned = appts.filter { planState(it) == PlanState.PLANNED }.sortedBy { it.dateTime }
+    val list = if (show == PlanState.UNPLANNED) unplanned else planned
+    val shown = if (showAll) list else list.take(8)
+    InfoCard {
+        SectionTitle("Patients")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(show == PlanState.UNPLANNED, { show = PlanState.UNPLANNED },
+                label = { Row(verticalAlignment = Alignment.CenterVertically) { PlanDot(PlanColors.unplanned); Text("Unplanned ${unplanned.size}") } })
+            FilterChip(show == PlanState.PLANNED, { show = PlanState.PLANNED },
+                label = { Row(verticalAlignment = Alignment.CenterVertically) { PlanDot(PlanColors.planned); Text("Planned ${planned.size}") } })
+        }
+        Muted(if (show == PlanState.UNPLANNED) "Tap “Give a date”, then tap a day in the calendar below." else "Tap “Move”, then tap the new day below. “Unplan” puts the patient back on the unplanned list.")
+        if (list.isEmpty()) Muted(if (show == PlanState.UNPLANNED) "Nobody waiting for a date." else "No upcoming planned scans.")
+        shown.forEach { a ->
+            val p = people.firstOrNull { it.id.isNotEmpty() && it.id == a.personId }
+            val planned = planState(a) == PlanState.PLANNED
+            PlanStripe(if (planned) PlanColors.planned else PlanColors.unplanned) {
+                Column(Modifier.fillMaxWidth()) {
+                    if (a.id == pickingId) Text("Choosing a day…", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                    PlanPatientRow(vm, a, p) { nav.navigate("details/${a.id}") }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        PlanBadge(a)
+                        if (planned) Muted("  " + Dates.time(a.dateTime))
+                    }
+                    Row {
+                        if (!planned) Button(onClick = { onPick(a) }, enabled = !busy) { Text("Give a date") }
+                        if (canMove(a)) {
+                            OutlinedButton(onClick = { onPick(a) }, enabled = !busy) { Text("Move") }
+                            if (a.source == com.nmconnect.data.PatientSource.OPD) TimeButton(vm, a, busy)
+                            UnplanButton(vm, a, busy)
+                        }
+                    }
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        }
+        if (list.size > 8) TextButton(onClick = { showAll = !showAll }) { Text(if (showAll) "Show fewer" else "Show all ${list.size}") }
+    }
+}
+
+/** OPD patients: change the reporting time on the same day; the patient is told. */
+@Composable
+fun TimeButton(vm: AppViewModel, a: Appointment, busy: Boolean) {
+    var open by remember { mutableStateOf(false) }
+    var time by remember { mutableStateOf<LocalTime?>(Dates.toLocalDateTime(a.dateTime).toLocalTime()) }
+    TextButton(onClick = { open = true }) { Text("Time") }
+    if (open) AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text("Reporting time for ${a.patientName}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Muted("${a.type.label} · ${Dates.date(a.dateTime)} · now ${Dates.time(a.dateTime)}")
+                WrapChips(Dates.slots, time, { Dates.slotLabel(it) }) { time = it }
+                Muted("The patient is told the new time. The date stays the same.")
+            }
+        },
+        confirmButton = {
+            val t = time
+            Button(enabled = !busy && t != null, onClick = {
+                if (t != null) vm.changeTime(a, Dates.millis(Dates.toLocalDate(a.dateTime), t)) { open = false }
+            }) { Text("Change time") }
+        },
+        dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } },
+    )
+}
+
+/** Takes a planned patient off their date and back onto the unplanned list, with an optional reason for the patient. */
+@Composable
+fun UnplanButton(vm: AppViewModel, a: Appointment, busy: Boolean) {
+    var open by remember { mutableStateOf(false) }
+    var reason by remember { mutableStateOf("") }
+    TextButton(onClick = { open = true }) { Text("Unplan") }
+    if (open) AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text("Unplan ${a.patientName}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Muted("${a.type.label} · now ${Dates.dateTime(a.dateTime)}")
+                Text("${a.patientName} goes back to the unplanned list, ready for a new date. The old time is offered to others waiting for the same scan.")
+                OutlinedTextField(reason, { reason = it }, label = { Text("Reason (optional, shown to the patient)") }, modifier = Modifier.fillMaxWidth())
+                Muted(if (a.patientId.isBlank()) "This patient has no app, so please tell them by phone." else "The patient is told gently that a new date will follow.")
+            }
+        },
+        confirmButton = { Button(enabled = !busy, onClick = { vm.unplan(a, reason.trim()) { open = false } }) { Text("Unplan") } },
+        dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } },
+    )
+}
+
+/** An unplanned patient was given a day in the calendar: choose the time (and doctor) and plan. */
+@Composable
+fun PlanOnDayDialog(
+    vm: AppViewModel, a: Appointment, day: LocalDate, config: ScanDays, holidays: Set<LocalDate>, doctorNames: List<String>,
+    busy: Boolean, booked: Int, onClose: () -> Unit,
+) {
+    var slot by remember { mutableStateOf<LocalTime?>(Dates.slots.firstOrNull()) }
+    var doctor by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Plan ${a.patientName}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Muted("${a.type.label} on ${Dates.date(Dates.millis(day))} · $booked${if (config.capacity > 0) "/${config.capacity}" else ""} booked")
+                if (day in holidays) Text("This is a department holiday.", color = MaterialTheme.colorScheme.error)
+                else if (!config.isScanDay(day)) Muted("Note: this is not a usual ${a.type.label} day.")
+                if (config.capacity in 1..booked) Text("This goes over the limit of ${config.capacity}.", color = MaterialTheme.colorScheme.error)
+                WrapChips(Dates.slots, slot, { Dates.slotLabel(it) }) { slot = it }
+                if (doctorNames.isNotEmpty()) WrapChips(doctorNames, doctor, { it }) { doctor = if (doctor == it) null else it }
+            }
+        },
+        confirmButton = {
+            val t = slot
+            Button(enabled = !busy && t != null && day !in holidays, onClick = {
+                if (t != null) vm.plan(listOf(a), Dates.millis(day, t), doctor.orEmpty()) { onClose() }
+            }) { Text("Plan and notify") }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+    )
+}

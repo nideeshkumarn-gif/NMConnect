@@ -240,7 +240,10 @@ class DemoRepository : Repository {
     }
 
     private fun openSlotFor(a: Appointment) {
-        if (Rules.freesSlot(a)) slots.update { it + OpenSlot(id(), a.type, a.dateTime, a.doctorName, a.id, SlotStatus.OPEN, "", "", "", now()) }
+        if (!Rules.freesSlot(a)) return
+        slots.update { it + OpenSlot(id(), a.type, a.dateTime, a.doctorName, a.id, SlotStatus.OPEN, "", "", "", now()) }
+        appointments.value.filter { it.type == a.type && !it.isPlanned && it.status == AppointmentStatus.REQUESTED && it.patientId.isNotBlank() && it.patientId != a.patientId }
+            .distinctBy { it.patientId }.forEach { notify(it.patientId, Messages.slotOpenedTitle(), Messages.slotOpenedBody(a)) }
     }
 
     override suspend fun submitChangeRequest(user: UserProfile, appointment: Appointment, kind: RequestKind, preferredDate: Long, reason: String, newDoctor: Doctor?): Result<Unit> {
@@ -284,6 +287,7 @@ class DemoRepository : Repository {
         if (status == AppointmentStatus.CANCELLED) openSlotFor(appointment)
         appointments.update { l -> l.map { if (it.id == appointment.id) it.copy(status = status, queueNumber = queueNumber) else it } }
         Messages.statusMessage(appointment.copy(queueNumber = queueNumber), status)?.let { (t, b) -> notify(appointment.patientId, t, b) }
+        if (status == AppointmentStatus.CONFIRMED && appointment.isPlanned) Messages.wardNote(appointment)?.let { (t, b) -> notify(appointment.patientId, t, b) }
         return Result.success(Unit)
     }
 
@@ -333,7 +337,10 @@ class DemoRepository : Repository {
         this.appointments.update { l ->
             l.map { if (it.id in ids) it.copy(dateTime = dateTime, doctorName = doctorName, status = AppointmentStatus.CONFIRMED) else it }
         }
-        appointments.forEach { notify(it.patientId, Messages.scheduledTitle(it.type), Messages.scheduledBody(it.type, dateTime)) }
+        appointments.forEach {
+            notify(it.patientId, Messages.scheduledTitle(it.type), Messages.scheduledBody(it.type, dateTime))
+            Messages.wardNote(it)?.let { (t, b) -> notify(it.patientId, t, b) }
+        }
         return Result.success(Unit)
     }
 
@@ -406,6 +413,29 @@ class DemoRepository : Repository {
         )
         appointments.update { it + a }
         if (a.isPlanned) notify(a.patientId, Messages.scheduledTitle(a.type), Messages.scheduledBody(a.type, a.dateTime))
+        if (a.isPlanned) Messages.wardNote(a)?.let { (t, b) -> notify(a.patientId, t, b) }
+        return Result.success(Unit)
+    }
+
+    override suspend fun changeTime(appointment: Appointment, newDateTime: Long): Result<Unit> {
+        appointments.update { l -> l.map { if (it.id == appointment.id) it.copy(dateTime = newDateTime, patientConfirmedAt = 0L) else it } }
+        notify(appointment.patientId, Messages.timeChangedTitle(), Messages.timeChangedBody(appointment, newDateTime))
+        return Result.success(Unit)
+    }
+
+    override suspend fun unplanAppointment(appointment: Appointment, reason: String): Result<Unit> {
+        if (!appointment.isPlanned) return Result.success(Unit)
+        if (appointment.isScan && appointment.dateTime > now()) openSlotFor(appointment)
+        appointments.update { l ->
+            l.map { if (it.id == appointment.id) it.copy(dateTime = 0L, status = AppointmentStatus.REQUESTED, queueNumber = 0, patientConfirmedAt = 0L) else it }
+        }
+        notify(appointment.patientId, Messages.unplannedTitle(), Messages.unplannedBody(appointment, reason))
+        return Result.success(Unit)
+    }
+
+    override suspend fun addPersonByStaff(person: Person): Result<Unit> {
+        if (person.name.isBlank()) return Result.failure(IllegalArgumentException("Please enter the patient's name."))
+        people.update { it + person.copy(id = id(), accountId = "", addedByStaff = true, createdAt = now()) }
         return Result.success(Unit)
     }
 
@@ -414,6 +444,7 @@ class DemoRepository : Repository {
         if (appointment.dateTime > now()) openSlotFor(appointment)
         appointments.update { l -> l.map { if (it.id == appointment.id) it.copy(dateTime = newDateTime, patientConfirmedAt = 0L) else it } }
         notify(appointment.patientId, Messages.movedTitle(), Messages.movedBody(appointment, newDateTime, reason))
+        Messages.wardNote(appointment)?.let { (t, b) -> notify(appointment.patientId, t, b) }
         return Result.success(Unit)
     }
 
@@ -595,6 +626,13 @@ object Messages {
         else -> null
     }
 
+    const val WARD_TITLE = "Please tell your ward's nursing officer"
+    const val WARD_BODY = "Your date with us is now confirmed. Please also tell the nursing officer of your ward about this date, so they can get you ready and send you to us on time."
+
+    /** Patients admitted in a ward (or ICU) are also asked to tell the ward's nursing officer about the date. Fixed text, so the patient app can translate it. */
+    fun wardNote(a: Appointment): Pair<String, String>? =
+        if (a.source == PatientSource.WARD || a.source == PatientSource.ICU) WARD_TITLE to WARD_BODY else null
+
     private fun forWhom(a: Appointment) = if (a.patientName.isNotBlank()) "${a.patientName}'s " else "Your "
 
     /** Patients must still collect the ink-signed hard copy; gamma scans come with images. */
@@ -609,6 +647,20 @@ object Messages {
     fun followUpReplyTitle() = "A reply from the department"
     fun followUpReplyBody(text: String) = "${text.ifBlank { "We've sent you a file." }} You can see it in the app under Follow-up."
 
+    /** Same text as Messages.slotOpened in web/src/model.ts. */
+    fun slotOpenedTitle() = "A time has opened up for you"
+    fun slotOpenedBody(freed: Appointment) =
+        "A ${freed.type.label} time on ${Dates.dateTime(freed.dateTime)} is now free. If you'd like it, open the app and tap “Yes, I'd like this time”. If not, there's nothing to do; we'll plan your date as usual."
+    /** Same text as Messages.timeChanged in web/src/model.ts. */
+    fun timeChangedTitle() = "Your reporting time has changed"
+    fun timeChangedBody(a: Appointment, newDateTime: Long) =
+        "Please come at ${Dates.time(newDateTime)} on ${Dates.date(newDateTime)} for your ${a.type.label} (the date is the same). We're sorry for the change."
+    /** Same text as Messages.appointmentUnplanned in web/src/model.ts. */
+    fun unplannedTitle() = "Your scan date will be planned again"
+    fun unplannedBody(a: Appointment, reason: String) =
+        "We've had to take your ${a.type.label} off ${Dates.date(a.dateTime)}." +
+            (if (reason.isNotBlank()) " Reason: ${reason.trim().trimEnd('.', ' ')}." else "") +
+            " You are still on our list, and we'll send you the new date as soon as it is planned. We're sorry for the change."
     fun movedTitle() = "Your appointment date has changed"
     fun movedBody(a: Appointment, newDateTime: Long, reason: String) =
         "Your ${a.type.label} is now on ${Dates.dateTime(newDateTime)} (it was ${Dates.date(a.dateTime)})." +

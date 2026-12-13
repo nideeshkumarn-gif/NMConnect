@@ -19,6 +19,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.EditCalendar
+import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.LocalHospital
@@ -81,6 +84,7 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 private const val DAY = 86_400_000L
+private const val SHARE_ROUTE = "#share"
 
 @Composable
 private fun Screen(padding: PaddingValues, content: LazyListScope.() -> Unit) {
@@ -147,8 +151,16 @@ fun PlanPatientRow(vm: AppViewModel, a: Appointment, p: Person?, leading: String
         if (a.source == PatientSource.OPD && p != null && (p.residence.isNotBlank() || p.travelTime.isNotBlank()))
             Muted(listOfNotNull(p.residence.takeIf { it.isNotBlank() }?.let { "Staying at $it" },
                 p.travelTime.takeIf { it.isNotBlank() }?.let { "about $it to reach" }).joinToString(" · "))
-        listOf(com.nmconnect.data.PetCategory.labelOf(a.petCategory), a.diagnosis, a.indication).filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.let { Muted(it.joinToString(" · ")) }
+        if (a.type.category == com.nmconnect.data.ServiceCategory.PET) {
+            val cat = com.nmconnect.data.PetCategory.labelOf(a.petCategory)
+            Text(
+                "Category: " + cat.ifBlank { "not set" }, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                color = if (cat.isBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
+            )
+        }
+        listOf(a.diagnosis, a.indication).filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.let { Muted(it.joinToString(" · ")) }
         PriorityTag(a, p)
+        NotesButton(a)
         if (onDetails != null) {
             val missing = missingDetails(a, p)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -222,6 +234,16 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
     }
     val followDue = followUps.count { it.status == FollowUpStatus.OPEN && it.nextDate in 1..(Dates.millis(today.plusDays(1))) }
     val needFollowUp = scannedForFollowUp(appts).count { a -> followUps.none { it.appointmentId == a.id } }
+    // Team board: posts or comments by others since you last looked; staff notes tagging you since then.
+    val team = checkNotNull(LocalTeam.current)
+    val posts by team.posts.collectAsStateWithLifecycle()
+    val staffNotes by team.notes.collectAsStateWithLifecycle()
+    val boardSeen by team.boardSeen.collectAsStateWithLifecycle()
+    val notesSeen by team.notesSeen.collectAsStateWithLifecycle()
+    val boardNew = posts.count { maxOf(it.lastActivityAt, it.createdAt) > boardSeen && it.authorUid != user?.uid }
+    val notesForMe = staffNotes.count { it.createdAt > notesSeen && (user?.uid ?: "") in it.mentions }
+    var sharing by remember { mutableStateOf(false) }
+    if (sharing) com.nmconnect.ui.common.ShareChoiceDialog { sharing = false }
 
     Screen(padding) {
         item { com.nmconnect.ui.common.UpdateBanner() }
@@ -246,11 +268,16 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
                         Nav("Reports", "collect", Icons.Filled.Description), Nav("Follow-ups", "followups", Icons.Filled.Update),
                         Nav("Patients", "patients", Icons.Filled.Groups),
                     ),
+                    listOf(
+                        Nav("Team board", "team", Icons.Filled.Forum, boardNew), Nav("Staff notes", "staffnotes", Icons.Filled.EditNote, notesForMe),
+                        Nav("Share app", SHARE_ROUTE, Icons.Filled.Share),
+                    ),
                 ).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         row.forEach { n ->
                             com.nmconnect.ui.common.Tile3D(n.label, n.icon, Modifier.weight(1f), n.badge) {
-                                com.nmconnect.ui.goToTab(nav, n.route, "home")
+                                if (n.route == SHARE_ROUTE) sharing = true
+                                else com.nmconnect.ui.goToTab(nav, n.route, "home")
                             }
                         }
                     }
@@ -366,6 +393,9 @@ fun PlanningCalendarScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
     var month by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
     var selectedDay by rememberSaveable { mutableStateOf<Long?>(null) }
     var editPattern by rememberSaveable { mutableStateOf(false) }
+    var pickingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var dropOn by remember { mutableStateOf<LocalDate?>(null) }
+    val picking = appts.firstOrNull { it.id == pickingId }
     val ym = YearMonth.parse(month)
     val config = scanDays.firstOrNull { it.type == type } ?: ScanDays.default(type)
     val holidayDates = holidays.map { Dates.toLocalDate(it.date) }.toSet()
@@ -380,6 +410,23 @@ fun PlanningCalendarScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
             val list = scanTypes.filter { it.category == category }
             if (category == ServiceCategory.PET) com.nmconnect.ui.common.WrapChips(list, type, { it.label }) { type = it; selectedDay = null }
             else com.nmconnect.ui.common.SearchPicker("Choose a gamma scan", list, type, { it.label }, { it.group }, { it.keywords }) { type = it; selectedDay = null }
+        }
+        item {
+            PatientBoard(vm, nav, appts.filter { it.type.category == category }, people, busy, pickingId) { a ->
+                pickingId = a.id; type = a.type; selectedDay = null
+                if (a.isPlanned) month = YearMonth.from(Dates.toLocalDate(a.dateTime)).toString()
+            }
+        }
+        if (picking != null) item {
+            InfoCard(highlight = true) {
+                Text(
+                    if (picking.isPlanned) "Tap a new day below for ${picking.patientName} (now ${Dates.date(picking.dateTime)})"
+                    else "Tap a day below to plan ${picking.patientName}",
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Muted("${picking.type.label}. Shaded days are ${picking.type.label} days.")
+                TextButton(onClick = { pickingId = null }) { Text("Cancel") }
+            }
         }
         item {
             InfoCard {
@@ -403,9 +450,12 @@ fun PlanningCalendarScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
         }
         item {
             MonthGrid(ym, day, isScanDay = { config.isScanDay(it) && it !in holidayDates }, isClosed = { it in holidayDates || it.dayOfWeek.value == 7 },
-                count = { countByDay[it] ?: 0 }, capacity = config.capacity) { selectedDay = it.toEpochDay() }
+                count = { countByDay[it] ?: 0 }, capacity = config.capacity) {
+                if (picking != null && !it.isBefore(Dates.today())) dropOn = it
+                selectedDay = it.toEpochDay()
+            }
         }
-        item { Muted("Shaded days are ${type.label} days. The number is booked / capacity; red means over capacity. Tap a day to plan, add a patient or open an extra day.") }
+        item { Muted("Shaded days are ${type.label} days. The green number is booked / capacity; red means over capacity. Tap a day to see its patients, add a patient or open an extra day.") }
         if (day != null) {
             item { DayPlanner(vm, nav, type, day, config, planned.filter { Dates.toLocalDate(it.dateTime) == day }, waiting, people, doctors.map { it.name }, busy, day in holidayDates) }
             item {
@@ -416,6 +466,12 @@ fun PlanningCalendarScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
                 WorklistCard(category, day, sameModality, people)
             }
         }
+    }
+    val target = dropOn
+    if (picking != null && target != null) {
+        val close = { dropOn = null; pickingId = null }
+        if (picking.isPlanned) MoveDialog(vm, picking, config, busy, target) { close() }
+        else PlanOnDayDialog(vm, picking, target, config, holidayDates, doctors.map { it.name }, busy, countByDay[target] ?: 0) { close() }
     }
 }
 
@@ -456,7 +512,7 @@ private fun MonthGrid(
                                 if (n > 0 || (scan && capacity > 0)) Text(
                                     if (capacity > 0) "$n/$capacity" else "$n",
                                     style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
-                                    color = if (capacity in 1 until n) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                    color = if (capacity in 1 until n) MaterialTheme.colorScheme.error else if (n > 0) PlanColors.planned else MaterialTheme.colorScheme.primary,
                                 )
                             }
                         }
@@ -502,19 +558,23 @@ private fun DayPlanner(
                 )
             }) { Text(if (isExtra) "Remove extra day" else "Close this day") }
         }
-        SectionTitle("Planned")
+        Row(verticalAlignment = Alignment.CenterVertically) { PlanDot(PlanColors.planned); SectionTitle("Planned") }
         CapacityBar(plannedToday.size, config.capacity)
         if (plannedToday.isEmpty()) Muted("No one yet.")
         plannedToday.sortedBy { it.dateTime }.forEach { a ->
             PlanPatientRow(vm, a, people.firstOrNull { it.id == a.personId }, Dates.time(a.dateTime) + if (a.patientConfirmedAt > 0) " ✓" else "") { nav.navigate("details/${a.id}") }
-            if (a.status == AppointmentStatus.CONFIRMED || a.status == AppointmentStatus.REQUESTED) MoveButton(vm, a, config, busy)
+            if (a.status == AppointmentStatus.CONFIRMED || a.status == AppointmentStatus.REQUESTED) Row {
+                if (a.source == PatientSource.OPD) TimeButton(vm, a, busy)
+                MoveButton(vm, a, config, busy)
+                UnplanButton(vm, a, busy)
+            }
             androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
         if (!past && !isHoliday) OutlinedButton(onClick = { nav.navigate("addscan/${type.name}/${day.toEpochDay()}") }) {
             Text("+ Add a patient to this day")
         }
         if (scanDay && !past) {
-            SectionTitle("Waiting (${waiting.size}), most urgent first")
+            Row(verticalAlignment = Alignment.CenterVertically) { PlanDot(PlanColors.unplanned); SectionTitle("Unplanned (${waiting.size}), most urgent first") }
             if (waiting.isEmpty()) Muted("No requests waiting for this scan.")
             waiting.forEach { a ->
                 val p = people.firstOrNull { it.id == a.personId }
@@ -743,15 +803,20 @@ private data class Nav(val label: String, val route: String, val icon: androidx.
 /** "Move to another day": pick the new day and time, add an optional reason; the patient is told gently. */
 @Composable
 private fun MoveButton(vm: AppViewModel, a: Appointment, config: ScanDays, busy: Boolean) {
-    val holidays by vm.holidays.collectAsStateWithLifecycle()
     var open by remember { mutableStateOf(false) }
-    var date by remember { mutableStateOf<LocalDate?>(null) }
+    TextButton(onClick = { open = true }) { Text("Move to another day") }
+    if (open) MoveDialog(vm, a, config, busy, null) { open = false }
+}
+
+@Composable
+internal fun MoveDialog(vm: AppViewModel, a: Appointment, config: ScanDays, busy: Boolean, initial: LocalDate?, onClose: () -> Unit) {
+    val holidays by vm.holidays.collectAsStateWithLifecycle()
+    var date by remember { mutableStateOf(initial) }
     var time by remember { mutableStateOf<LocalTime?>(Dates.toLocalDateTime(a.dateTime).toLocalTime()) }
     var reason by remember { mutableStateOf("") }
     val holidayDates = holidays.map { Dates.toLocalDate(it.date) }.toSet()
-    TextButton(onClick = { open = true }) { Text("Move to another day") }
-    if (open) AlertDialog(
-        onDismissRequest = { open = false },
+    AlertDialog(
+        onDismissRequest = onClose,
         title = { Text("Move ${a.patientName}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -769,10 +834,10 @@ private fun MoveButton(vm: AppViewModel, a: Appointment, config: ScanDays, busy:
         confirmButton = {
             val d = date; val t = time
             Button(enabled = !busy && d != null && t != null, onClick = {
-                if (d != null && t != null) vm.moveAppointment(a, Dates.millis(d, t), reason.trim()) { open = false; date = null; reason = "" }
+                if (d != null && t != null) vm.moveAppointment(a, Dates.millis(d, t), reason.trim()) { onClose() }
             }) { Text("Move and tell the patient") }
         },
-        dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
     )
 }
 

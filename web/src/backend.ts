@@ -4,7 +4,7 @@ import {
 } from "./model";
 
 export type Collection =
-  | "users" | "appointments" | "changeRequests" | "reports" | "documents" | "doctors" | "holidays" | "notifications" | "openSlots" | "people" | "scanDays" | "followUps" | "consults" | "therapyPlans" | "followUpRequests";
+  | "users" | "appointments" | "changeRequests" | "reports" | "documents" | "doctors" | "holidays" | "notifications" | "openSlots" | "people" | "scanDays" | "followUps" | "consults" | "therapyPlans" | "followUpRequests" | "staffNotes" | "teamPosts";
 
 export type Row = Record<string, unknown> & { id: string };
 
@@ -27,6 +27,14 @@ export interface Driver {
   /** followUpRequests/{id}/replies, live. */
   listenReplies(requestId: string, cb: (rows: Row[]) => void, onError: (e: Error) => void): () => void;
   addReply(requestId: string, data: Record<string, unknown>): Promise<string>;
+  /** A subcollection such as teamPosts/{id}/comments, live. */
+  listenSub(col: Collection, id: string, sub: string, cb: (rows: Row[]) => void, onError: (e: Error) => void): () => void;
+  addSub(col: Collection, id: string, sub: string, data: Record<string, unknown>): Promise<string>;
+  removeSub(col: Collection, id: string, sub: string, subId: string): Promise<void>;
+  /** Adds `by` to a number field (safe when two people do it at once), plus any other fields. */
+  increment(col: Collection, id: string, field: string, by: number, extra?: Record<string, unknown>): Promise<void>;
+  /** Everyone with a staff login, for @tagging: rows with uid and name. */
+  listenStaff(cb: (rows: Row[]) => void, onError: (e: Error) => void): () => void;
   get(col: Collection, id: string): Promise<Row | null>;
   add(col: Collection, data: Record<string, unknown>): Promise<string>;
   update(col: Collection, id: string, patch: Record<string, unknown>): Promise<void>;
@@ -56,6 +64,8 @@ export class Staff {
     await this.d.update("appointments", a.id, { status, queueNumber });
     const msg = Messages.statusMessage({ ...a, queueNumber }, status);
     if (msg) await this.notify(a.patientId, msg);
+    const ward = status === "CONFIRMED" && a.dateTime > 0 ? Messages.wardNote(a.source) : null;
+    if (ward) await this.notify(a.patientId, ward);
   }
 
   async schedule(person: Person, type: ServiceType, dateTime: number, doctorName: string, notes: string, holidays: Holiday[], source: Source, priorityReason: string, details: Partial<ScanDetails> = {}) {
@@ -68,6 +78,8 @@ export class Staff {
     };
     await this.d.add("appointments", appt);
     await this.notify(person.accountId, [Messages.scheduledTitle(type), Messages.scheduledBody(type, dateTime)]);
+    const ward = Messages.wardNote(source);
+    if (ward) await this.notify(person.accountId, ward);
   }
 
   setPriority(a: Appointment, source: Source, priorityReason: string) {
@@ -98,12 +110,27 @@ export class Staff {
     await this.notify(r.patientId, Messages.requestResolved(r, approve, staffNote));
   }
 
-  private openSlot(a: Appointment) {
+  private async openSlot(a: Appointment) {
     const slot: Omit<OpenSlot, "id"> = {
       type: a.type, dateTime: a.dateTime, doctorName: a.doctorName, sourceAppointmentId: a.id, status: "OPEN",
       claimedBy: "", claimedByName: "", claimedAppointmentId: "", createdAt: Date.now(),
     };
-    return this.d.add("openSlots", slot);
+    await this.d.add("openSlots", slot);
+    await this.tellWaiting(a);
+  }
+
+  /** Tells each patient (with the app) waiting for the same scan that a time has opened up. */
+  private async tellWaiting(freed: Appointment) {
+    const rows = await new Promise<Row[]>((resolve) => {
+      let stop: (() => void) | null = null, done = false;
+      stop = this.d.listen("appointments", (r) => { if (done) return; done = true; resolve(r); setTimeout(() => stop?.(), 0); }, () => { done = true; resolve([]); }, ["type", freed.type]);
+    });
+    const told = new Set<string>([freed.patientId]);
+    for (const r of rows as unknown as Appointment[]) {
+      if (r.status !== "REQUESTED" || r.dateTime || !r.patientId || told.has(r.patientId)) continue;
+      told.add(r.patientId);
+      await this.notify(r.patientId, Messages.slotOpened(freed));
+    }
   }
 
   /** Gives each waiting scan request a date and time, and tells each patient. */
@@ -116,6 +143,8 @@ export class Staff {
   private async confirmAt(a: Appointment, dateTime: number, doctorName: string) {
     await this.d.update("appointments", a.id, { dateTime, doctorName, status: "CONFIRMED" });
     await this.notify(a.patientId, [Messages.scheduledTitle(a.type), Messages.scheduledBody(a.type, dateTime)]);
+    const ward = Messages.wardNote(a.source);
+    if (ward) await this.notify(a.patientId, ward);
   }
 
   /** Moves a planned appointment to another day/time; the patient is told, with the reason if given. */
@@ -126,6 +155,27 @@ export class Staff {
     await this.d.update("appointments", a.id, { dateTime, patientConfirmedAt: 0 });
     if (isScan(a.type) && a.dateTime > Date.now()) await this.openSlot(a);
     await this.notify(a.patientId, Messages.appointmentMoved(a, dateTime, reason));
+    const ward = Messages.wardNote(a.source);
+    if (ward) await this.notify(a.patientId, ward);
+  }
+
+  /** Changes only the reporting time on the same day (e.g. for an OPD patient); the patient is told. */
+  async setTime(a: Appointment, dateTime: number) {
+    if (!a.dateTime || dateTime === a.dateTime) return;
+    if (!Dates.sameDay(a.dateTime, dateTime)) throw new Error("Use Move to change the date.");
+    await this.d.update("appointments", a.id, { dateTime, patientConfirmedAt: 0 });
+    await this.notify(a.patientId, Messages.timeChanged(a, dateTime));
+  }
+
+  /**
+   * Takes a planned scan off its date and puts the patient back on the "to be planned" list.
+   * The old time is offered to others waiting, and the patient is told gently.
+   */
+  async unplan(a: Appointment, reason: string) {
+    if (!a.dateTime) return;
+    await this.d.update("appointments", a.id, { dateTime: 0, status: "REQUESTED", queueNumber: 0, patientConfirmedAt: 0 });
+    if (isScan(a.type) && a.dateTime > Date.now()) await this.openSlot(a);
+    await this.notify(a.patientId, Messages.appointmentUnplanned(a, reason));
   }
 
   /** Saves a patient profile. Returns its id (new profiles get one). */
@@ -139,6 +189,22 @@ export class Staff {
   async saveDetails(a: Appointment, person: Person, details: ScanDetails, source: Source) {
     const personId = await this.savePerson(person);
     await this.d.update("appointments", a.id, { ...details, source, personId, patientName: person.name || a.patientName });
+  }
+
+  /**
+   * Reception: adds a patient by hand, with or without a scan. A scan with no date yet goes on the
+   * "to be planned" list (status REQUESTED, dateTime 0), the same as a request from the app.
+   */
+  async addPatientAtReception(person: Person, type: ServiceType | null, source: Source, priorityReason: string, details: ScanDetails, notes: string) {
+    if (!person.name.trim()) throw new Error("Please enter the patient's name.");
+    const personId = person.id ? (await this.savePerson(person), person.id) : await this.savePerson({ ...person, addedByStaff: !person.accountId });
+    if (!type) return;
+    const appt: Omit<Appointment, "id"> = {
+      patientId: person.accountId, patientName: person.name, type, dateTime: 0, doctorName: "",
+      status: "REQUESTED", notes, queueNumber: 0, createdAt: Date.now(), requisitionUrl: "", requisitionName: "", doctorId: "",
+      personId, source, priorityReason, patientConfirmedAt: 0, ...NO_SCAN_DETAILS, ...details,
+    };
+    await this.d.add("appointments", appt);
   }
 
   /** Adds a patient by hand for a scan on a given day (no app account needed). */

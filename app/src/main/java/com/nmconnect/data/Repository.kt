@@ -92,6 +92,12 @@ interface Repository {
     suspend fun addScanPatient(person: Person, appointment: Appointment): Result<Unit>
     /** Staff: moves a planned appointment to another day and tells the patient gently. */
     suspend fun moveAppointment(appointment: Appointment, newDateTime: Long, reason: String): Result<Unit>
+    /** Staff: take a planned scan off its date and back onto the "to be planned" list; the patient is told gently. */
+    /** Staff: change only the reporting time on the same day (OPD patients); the patient is told. */
+    suspend fun changeTime(appointment: Appointment, newDateTime: Long): Result<Unit>
+    suspend fun unplanAppointment(appointment: Appointment, reason: String): Result<Unit>
+    /** Staff at reception: register a patient without the app (no scan yet). */
+    suspend fun addPersonByStaff(person: Person): Result<Unit>
 
     // Follow-up requests (patient sees their own; staff see all)
     fun followUpRequests(user: UserProfile): Flow<List<FollowUpRequest>>

@@ -36,38 +36,38 @@ enum class ServiceType(
     PET_CT_PSMA("PSMA PET-CT", ServiceCategory.PET, "psma"),
     PET_CT_DOTA("DOTA PET-CT", ServiceCategory.PET, "dota"),
     BONE_SCAN("Bone scan (whole body)", ServiceCategory.GAMMA, "bone", "Bone", "whole body bone scan skeletal metastases WBBS MDP"),
-    THREE_PHASE_BONE("Three-phase bone scan", ServiceCategory.GAMMA, "bone", "Bone", "triple phase bone"),
+    THREE_PHASE_BONE("Three-phase bone scan", ServiceCategory.GAMMA, "bone3", "Bone", "triple phase bone"),
     THYROID_SCAN("Thyroid scan", ServiceCategory.GAMMA, "thyroid", "Thyroid and parathyroid", "pertechnetate"),
-    RAIU("Radioiodine uptake (RAIU)", ServiceCategory.GAMMA, "thyroid", "Thyroid and parathyroid", "iodine uptake"),
-    I131_WBS("I-131 whole body scan", ServiceCategory.GAMMA, "thyroid", "Thyroid and parathyroid", "radioiodine WBS"),
-    PARATHYROID("Parathyroid scan", ServiceCategory.GAMMA, "general", "Thyroid and parathyroid", "MIBI sestamibi"),
-    PARATHYROID_DUAL("Parathyroid scan (dual isotope)", ServiceCategory.GAMMA, "general", "Thyroid and parathyroid", "MIBI subtraction"),
+    RAIU("Radioiodine uptake (RAIU)", ServiceCategory.GAMMA, "raiu", "Thyroid and parathyroid", "iodine uptake"),
+    I131_WBS("I-131 whole body scan", ServiceCategory.GAMMA, "i131wbs", "Thyroid and parathyroid", "radioiodine WBS"),
+    PARATHYROID("Parathyroid scan", ServiceCategory.GAMMA, "parathyroid", "Thyroid and parathyroid", "MIBI sestamibi"),
+    PARATHYROID_DUAL("Parathyroid scan (dual isotope)", ServiceCategory.GAMMA, "parathyroid", "Thyroid and parathyroid", "MIBI subtraction"),
     RENAL_DTPA("Renal DTPA (dynamic, GFR)", ServiceCategory.GAMMA, "renal", "Kidneys and bladder", "kidney renogram"),
     RENAL_DTPA_ACEI("Renal DTPA with ACE inhibitor (enalapril)", ServiceCategory.GAMMA, "renal", "Kidneys and bladder", "kidney captopril renovascular"),
     RENAL_DTPA_DONOR("Renal DTPA (prospective renal donor)", ServiceCategory.GAMMA, "renal", "Kidneys and bladder", "kidney donor GFR"),
     RENAL_EC("Renal EC (dynamic)", ServiceCategory.GAMMA, "renal", "Kidneys and bladder", "kidney EC renogram"),
-    RENAL_DMSA("Renal DMSA (cortical)", ServiceCategory.GAMMA, "renal", "Kidneys and bladder", "kidney scarring"),
+    RENAL_DMSA("Renal DMSA (cortical)", ServiceCategory.GAMMA, "dmsa", "Kidneys and bladder", "kidney scarring"),
     DRCG("Direct radionuclide cystography (DRCG)", ServiceCategory.GAMMA, "general", "Kidneys and bladder", "bladder reflux VUR"),
     MYOCARDIAL_PERFUSION("Myocardial perfusion (physiological / exercise stress)", ServiceCategory.GAMMA, "mpi", "Heart", "MPI stress rest treadmill TMT cardiac"),
     MPI_PHARMA("Myocardial perfusion (pharmacological stress)", ServiceCategory.GAMMA, "mpi", "Heart", "MPI dipyridamole adenosine dobutamine cardiac"),
     MPI_REST("Myocardial perfusion (rest only / viability)", ServiceCategory.GAMMA, "mpi", "Heart", "MPI viability cardiac"),
-    MUGA("MUGA (gated blood pool)", ServiceCategory.GAMMA, "general", "Heart", "ejection fraction LVEF cardiac"),
-    LUNG_VQ("Lung V/Q scan", ServiceCategory.GAMMA, "general", "Lungs", "ventilation perfusion embolism"),
-    LUNG_PERFUSION("Lung perfusion scan", ServiceCategory.GAMMA, "general", "Lungs", "MAA"),
-    MAA_SHUNT("MAA scan (right-to-left shunt)", ServiceCategory.GAMMA, "general", "Lungs", "shunt"),
+    MUGA("MUGA (gated blood pool)", ServiceCategory.GAMMA, "muga", "Heart", "ejection fraction LVEF cardiac"),
+    LUNG_VQ("Lung V/Q scan", ServiceCategory.GAMMA, "lung", "Lungs", "ventilation perfusion embolism"),
+    LUNG_PERFUSION("Lung perfusion scan", ServiceCategory.GAMMA, "lung", "Lungs", "MAA"),
+    MAA_SHUNT("MAA scan (right-to-left shunt)", ServiceCategory.GAMMA, "lung", "Lungs", "shunt"),
     HIDA("Hepatobiliary (HIDA) scan", ServiceCategory.GAMMA, "hida", "Liver, gut and salivary glands", "mebrofenin gall bladder biliary"),
     LIVER_SCAN("Liver scan (HIDA, sulphur colloid, RBC)", ServiceCategory.GAMMA, "hida", "Liver, gut and salivary glands", "hepatic"),
-    GASTRIC_EMPTYING("Gastric emptying (solid)", ServiceCategory.GAMMA, "general", "Liver, gut and salivary glands", "stomach"),
-    GASTRIC_EMPTYING_LIQUID("Gastric emptying (liquid)", ServiceCategory.GAMMA, "general", "Liver, gut and salivary glands", "stomach"),
+    GASTRIC_EMPTYING("Gastric emptying (solid)", ServiceCategory.GAMMA, "gastric", "Liver, gut and salivary glands", "stomach"),
+    GASTRIC_EMPTYING_LIQUID("Gastric emptying (liquid)", ServiceCategory.GAMMA, "gastric", "Liver, gut and salivary glands", "stomach"),
     GE_REFLUX("GE reflux study", ServiceCategory.GAMMA, "general", "Liver, gut and salivary glands", "gastro-oesophageal GERD milk scan"),
     GI_BLEED("GI bleed scan", ServiceCategory.GAMMA, "general", "Liver, gut and salivary glands", "RBC bleeding"),
     MECKELS("Meckel's scan", ServiceCategory.GAMMA, "general", "Liver, gut and salivary glands", "meckels diverticulum"),
     HSA_PROTEIN_LOSS("Tc-99m HSA scan (protein loss)", ServiceCategory.GAMMA, "general", "Liver, gut and salivary glands", "protein losing enteropathy"),
-    SALIVARY("Salivary scintigraphy", ServiceCategory.GAMMA, "general", "Liver, gut and salivary glands", "salivary gland"),
-    LYMPHO_LIMBS("Lymphoscintigraphy (limbs)", ServiceCategory.GAMMA, "general", "Lymphatic system", "lymphoedema"),
-    SENTINEL_NODE("Lymphoscintigraphy / sentinel node", ServiceCategory.GAMMA, "general", "Lymphatic system", "SLN"),
-    MIBG("MIBG scan", ServiceCategory.GAMMA, "general", "Brain and tumour (MIBG)", "neuroblastoma pheochromocytoma adrenal"),
-    BRAIN_SPECT("Brain perfusion SPECT", ServiceCategory.GAMMA, "general", "Brain and tumour (MIBG)", "ECD HMPAO"),
+    SALIVARY("Salivary scintigraphy", ServiceCategory.GAMMA, "salivary", "Liver, gut and salivary glands", "salivary gland"),
+    LYMPHO_LIMBS("Lymphoscintigraphy (limbs)", ServiceCategory.GAMMA, "lympho", "Lymphatic system", "lymphoedema"),
+    SENTINEL_NODE("Lymphoscintigraphy / sentinel node", ServiceCategory.GAMMA, "sentinel", "Lymphatic system", "SLN"),
+    MIBG("MIBG scan", ServiceCategory.GAMMA, "mibg", "Brain and tumour (MIBG)", "neuroblastoma pheochromocytoma adrenal"),
+    BRAIN_SPECT("Brain perfusion SPECT", ServiceCategory.GAMMA, "brain", "Brain and tumour (MIBG)", "ECD HMPAO"),
     DACRYO("Dacryoscintigraphy", ServiceCategory.GAMMA, "general", "Other studies", "lacrimal tear duct"),
     HSSG("Hysterosalpingoscintigraphy (HSSG)", ServiceCategory.GAMMA, "general", "Other studies", "fallopian tubes"),
     TESTICULAR("Testicular scintigraphy", ServiceCategory.GAMMA, "general", "Other studies", "torsion"),
@@ -192,7 +192,7 @@ data class Report(
 enum class PatientSource(val label: String, val rank: Int) { ICU("ICU", 0), WARD("Ward", 1), OPD("OPD", 2) }
 enum class Sex(val label: String) { MALE("Male"), FEMALE("Female"), OTHER("Other") }
 enum class Mobility(val label: String) { WALKING("Walking"), WHEELCHAIR("Wheelchair bound"), BEDRIDDEN("Bed ridden") }
-enum class PersonCategory(val label: String) { SERVICE("Serving"), VETERAN("Veteran"), CIVIL("Civil") }
+enum class PersonCategory(val label: String) { SERVICE("Serving"), VETERAN("Veteran"), CIVIL("Civilian") }
 enum class Relation(val label: String) {
     SELF("Self"), SPOUSE("Spouse"), SON("Son"), DAUGHTER("Daughter"), FATHER("Father"), MOTHER("Mother"), OTHER("Other")
 }
@@ -374,6 +374,8 @@ data class AppNotification(
     val body: String = "",
     val createdAt: Long = 0L,
     val read: Boolean = false,
+    /** Staff app only: where tapping it goes, e.g. "notes/<appointmentId>" or "post/<postId>". */
+    val link: String = "",
 )
 
 enum class SlotStatus { OPEN, CLAIMED, FILLED, WITHDRAWN }

@@ -71,9 +71,16 @@ object Reminders {
                 }
             }
         }
+        if (user.role == Role.STAFF) runCatching { staffNews(context, user, prefs, editor, firstRun) }
         if (user.role != Role.PATIENT) {
             editor.putBoolean("started", true).apply()
             return
+        }
+        // A freed scan time offered to this patient (staff side writes it as a notification).
+        runCatching {
+            val news = withTimeoutOrNull(15_000) { repo.notifications(user).first() }.orEmpty()
+            news.filter { !it.read && it.title == Messages.slotOpenedTitle() && System.currentTimeMillis() - it.createdAt < 86_400_000L }
+                .forEach { n -> if (sent.add("slot_${n.id}")) post(context, ("slot_" + n.id).hashCode(), n.title, n.body) }
         }
         val appts = runCatching { repo.appointmentsOnce(user) }.getOrNull() ?: run { editor.apply(); return }
         val today = Dates.today()
@@ -98,6 +105,36 @@ object Reminders {
             }
         }
         editor.putStringSet("sent", sent.toList().takeLast(200).toSet()).putBoolean("started", true).apply()
+    }
+
+    /**
+     * Staff: a colleague tagged you (notes, board posts, comments), or someone put up a new
+     * announcement or question on the team board.
+     */
+    private suspend fun staffNews(
+        context: Context, user: com.nmconnect.data.UserProfile,
+        prefs: android.content.SharedPreferences, editor: android.content.SharedPreferences.Editor, firstRun: Boolean,
+    ) {
+        val repo = NMConnectApp.repository
+        val tagSeen = prefs.getLong("team_tag_seen", 0L)
+        val tags = withTimeoutOrNull(15_000) { repo.notifications(user).first() }.orEmpty()
+            .filter { it.userId == user.uid && it.link.isNotBlank() && !it.read && it.createdAt > tagSeen }
+        tags.forEach { n -> if (!firstRun) post(context, ("tag_" + n.id).hashCode(), n.title, n.body) }
+        val newestTag = tags.maxOfOrNull { it.createdAt } ?: 0L
+        editor.putLong("team_tag_seen", maxOf(tagSeen, newestTag, if (firstRun) System.currentTimeMillis() else 0L))
+
+        val postSeen = prefs.getLong("team_post_seen", 0L)
+        val posts = withTimeoutOrNull(15_000) { com.nmconnect.data.TeamStore.instance.posts().first() }.orEmpty()
+            .filter { it.createdAt > postSeen && it.authorUid != user.uid }
+        posts.forEach { p ->
+            // Skip if the tag notification above already covered this post.
+            if (!firstRun && tags.none { it.link == com.nmconnect.data.TeamStore.postLink(p.id) }) {
+                val title = if (p.kind == com.nmconnect.data.PostKind.QUESTION) "${p.authorName} asked the team" else "Announcement from ${p.authorName}"
+                post(context, ("post_" + p.id).hashCode(), title, p.text)
+            }
+        }
+        val newestPost = posts.maxOfOrNull { it.createdAt } ?: 0L
+        editor.putLong("team_post_seen", maxOf(postSeen, newestPost, if (firstRun) System.currentTimeMillis() else 0L))
     }
 
     private fun statusNews(a: Appointment): Pair<String, String>? = when (a.status) {

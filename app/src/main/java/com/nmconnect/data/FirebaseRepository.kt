@@ -239,6 +239,14 @@ class FirebaseRepository : Repository {
         if (!Rules.freesSlot(a)) return
         val ref = col("openSlots").document()
         ref.set(OpenSlot(ref.id, a.type, a.dateTime, a.doctorName, a.id, SlotStatus.OPEN, "", "", "", now()).toMap()).await()
+        // Tell each patient (with the app) waiting for the same scan.
+        runCatching {
+            val waiting = col("appointments").whereEqualTo("type", a.type.name).whereEqualTo("status", AppointmentStatus.REQUESTED.name).get().await()
+                .documents.mapNotNull { runCatching { it.toAppointment() }.getOrNull() }
+                .filter { !it.isPlanned && it.patientId.isNotBlank() && it.patientId != a.patientId }
+                .distinctBy { it.patientId }
+            for (w in waiting) notify(w.patientId, Messages.slotOpenedTitle(), Messages.slotOpenedBody(a))
+        }
     }
 
     override suspend fun planAppointments(appointments: List<Appointment>, dateTime: Long, doctorName: String): Result<Unit> = runCatching {
@@ -248,6 +256,7 @@ class FirebaseRepository : Repository {
                 mapOf("dateTime" to dateTime, "doctorName" to doctorName, "status" to AppointmentStatus.CONFIRMED.name)
             ).await()
             notify(a.patientId, Messages.scheduledTitle(a.type), Messages.scheduledBody(a.type, dateTime))
+            Messages.wardNote(a)?.let { (t, b) -> notify(a.patientId, t, b) }
         }
     }
 
@@ -342,6 +351,7 @@ class FirebaseRepository : Repository {
         if (status == AppointmentStatus.CANCELLED) openSlotFor(appointment)
         col("appointments").document(appointment.id).update(mapOf("status" to status.name, "queueNumber" to queueNumber)).await()
         Messages.statusMessage(appointment.copy(queueNumber = queueNumber), status)?.let { (t, b) -> notify(appointment.patientId, t, b) }
+        if (status == AppointmentStatus.CONFIRMED && appointment.isPlanned) Messages.wardNote(appointment)?.let { (t, b) -> notify(appointment.patientId, t, b) }
     }
 
     override suspend fun resolveChangeRequest(request: ChangeRequest, approve: Boolean, staffNote: String): Result<Unit> = runCatching {
@@ -435,6 +445,28 @@ class FirebaseRepository : Repository {
         )
         ref.set(a.toMap()).await()
         if (a.isPlanned) notify(a.patientId, Messages.scheduledTitle(a.type), Messages.scheduledBody(a.type, a.dateTime))
+        if (a.isPlanned) Messages.wardNote(a)?.let { (t, b) -> notify(a.patientId, t, b) }
+    }
+
+    override suspend fun changeTime(appointment: Appointment, newDateTime: Long): Result<Unit> = runCatching {
+        if (newDateTime == appointment.dateTime) return@runCatching
+        col("appointments").document(appointment.id).update(mapOf("dateTime" to newDateTime, "patientConfirmedAt" to 0L)).await()
+        notify(appointment.patientId, Messages.timeChangedTitle(), Messages.timeChangedBody(appointment, newDateTime))
+    }
+
+    override suspend fun unplanAppointment(appointment: Appointment, reason: String): Result<Unit> = runCatching {
+        if (!appointment.isPlanned) return@runCatching
+        if (appointment.isScan && appointment.dateTime > now()) openSlotFor(appointment)
+        col("appointments").document(appointment.id).update(mapOf(
+            "dateTime" to 0L, "status" to AppointmentStatus.REQUESTED.name, "queueNumber" to 0, "patientConfirmedAt" to 0L,
+        )).await()
+        notify(appointment.patientId, Messages.unplannedTitle(), Messages.unplannedBody(appointment, reason))
+    }
+
+    override suspend fun addPersonByStaff(person: Person): Result<Unit> = runCatching {
+        if (person.name.isBlank()) error("Please enter the patient's name.")
+        val ref = col("people").document()
+        ref.set(person.copy(id = ref.id, accountId = "", addedByStaff = true, createdAt = now()).toMap()).await()
     }
 
     override suspend fun moveAppointment(appointment: Appointment, newDateTime: Long, reason: String): Result<Unit> = runCatching {
@@ -442,6 +474,7 @@ class FirebaseRepository : Repository {
         if (appointment.dateTime > now()) openSlotFor(appointment)
         col("appointments").document(appointment.id).update(mapOf("dateTime" to newDateTime, "patientConfirmedAt" to 0L)).await()
         notify(appointment.patientId, Messages.movedTitle(), Messages.movedBody(appointment, newDateTime, reason))
+        Messages.wardNote(appointment)?.let { (t, b) -> notify(appointment.patientId, t, b) }
     }
 
     override fun followUpRequests(user: UserProfile) =
@@ -726,7 +759,7 @@ private fun AppNotification.toMap() = mapOf(
     "userId" to userId, "title" to title, "body" to body, "createdAt" to createdAt, "read" to read,
 )
 private fun DocumentSnapshot.toNotification() = AppNotification(
-    id, str("userId"), str("title"), str("body"), long("createdAt"), getBoolean("read") ?: false,
+    id, str("userId"), str("title"), str("body"), long("createdAt"), getBoolean("read") ?: false, str("link"),
 )
 
 private fun Consult.toMap() = mapOf(

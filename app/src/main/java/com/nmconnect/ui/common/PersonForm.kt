@@ -80,7 +80,7 @@ fun PersonFields(f: PersonFormState, askRelation: Boolean = true) {
         Label("Present condition")
         ChoiceChips(Mobility.entries, f.mobility, { it.label }) { f.mobility = it }
         Label("Patient is")
-        ChoiceChips(PersonCategory.entries, f.category, { if (it == PersonCategory.SERVICE) "Serving / family" else if (it == PersonCategory.VETERAN) "Veteran / family" else "Civil" }) { f.category = it }
+        ChoiceChips(PersonCategory.entries, f.category, { it.label }) { f.category = it }
         if (f.isMilitary) {
             OutlinedTextField(f.servingName, { f.servingName = it }, label = { Text("Name of serving person / veteran") },
                 modifier = Modifier.fillMaxWidth(), singleLine = true)

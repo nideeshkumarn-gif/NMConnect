@@ -9,7 +9,7 @@ const SEXES = Object.keys(SEX_LABEL) as Sex[];
 const MOBILITIES = Object.keys(MOBILITY_LABEL) as Mobility[];
 const CATEGORIES: PersonCategory[] = ["SERVICE", "VETERAN", "CIVIL"];
 const RELATIONS = Object.keys(RELATION_LABEL) as Relation[];
-const CATEGORY_TEXT: Record<PersonCategory, string> = { SERVICE: "Serving / family", VETERAN: "Veteran / family", CIVIL: "Civil" };
+const CATEGORY_TEXT: Record<PersonCategory, string> = { SERVICE: "Serving", VETERAN: "Veteran", CIVIL: "Civilian" };
 
 export const emptyPerson = (over: Partial<Person> = {}): Person => ({
   id: "", accountId: "", name: "", sex: "MALE", age: 0, mobility: "WALKING", category: "SERVICE", servingName: "", servingRank: "",

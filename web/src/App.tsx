@@ -15,6 +15,7 @@ import { Reports } from "./pages/Reports";
 import { Teleconsult, awaitingReply } from "./pages/Teleconsult";
 import { Therapy } from "./pages/Therapy";
 import { Requests } from "./pages/Requests";
+import { ShareAppButton, TeamBoard, useTeamBadge } from "./pages/Team";
 import { Icon } from "./theme";
 
 const PAGES = {
@@ -27,6 +28,7 @@ const PAGES = {
   reports: { label: "Reports", Page: Reports },
   followups: { label: "Follow-ups", Page: FollowUps },
   patients: { label: "Patients", Page: Patients },
+  team: { label: "Team board", Page: TeamBoard },
   documents: { label: "Documents", Page: Documents },
   manage: { label: "Settings", Page: Manage },
 } as const;
@@ -71,24 +73,29 @@ function Login({ driver }: { driver: Driver }) {
   const [info, setInfo] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const submit = async (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    // Read the boxes themselves too: a browser's saved-login suggestion can fill them without React noticing.
+    const form = new FormData(e.currentTarget);
+    const em = String(form.get("email") ?? email).trim() || email.trim();
+    const pw = String(form.get("password") ?? password) || password;
     setBusy(true); setError(""); setInfo("");
-    try { await driver.signIn(email, password); } catch (err) { setError(friendly(err)); } finally { setBusy(false); }
+    try { await driver.signIn(em, pw); } catch (err) { setError(friendly(err)); } finally { setBusy(false); }
   };
 
   return (
     <div className="login-wrap">
-      <form className="login" onSubmit={submit}>
+      <form className="login" onSubmit={submit} method="post" action="#" autoComplete="on">
         <Logo />
         <h1>Welcome back</h1>
         {driver.isDemo && <div className="notice">Demo: <b>staff@demo</b>, any password.</div>}
         <label className="field"><span>Email</span>
-          <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
+          <input type="email" id="email" name="email" autoComplete="username email" inputMode="email" autoCapitalize="none" spellCheck={false}
+            value={email} onChange={(e) => setEmail(e.target.value)} onInput={(e) => setEmail((e.target as HTMLInputElement).value)} required />
         </label>
         <label className="field"><span>Password</span>
           <span className="pw">
-            <input type={showPw ? "text" : "password"} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required={!driver.isDemo} />
+            <input type={showPw ? "text" : "password"} id="password" name="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required={!driver.isDemo} />
             <button type="button" className="btn-text" onClick={() => setShowPw(!showPw)} aria-pressed={showPw}>{showPw ? "Hide" : "Show"}</button>
           </span>
         </label>
@@ -126,6 +133,9 @@ function Shell({ driver, user }: { driver: Driver; user: UserProfile }) {
   const [page, setPage] = useState<PageKey>(pageFromHash);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
+  // The left menu can be folded to icons to give wide tables more room; remembered on this computer.
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem("nm.menuCollapsed") === "1");
+  const toggleMenu = () => setCollapsed((c) => { localStorage.setItem("nm.menuCollapsed", c ? "0" : "1"); return !c; });
   const staff = useMemo(() => new Staff(driver), [driver]);
 
   useEffect(() => {
@@ -165,12 +175,21 @@ function Shell({ driver, user }: { driver: Driver; user: UserProfile }) {
   const { Page } = PAGES[page];
   return (
     <AppCtx.Provider value={{ driver, staff, user, run, busy }}>
-      <div className="shell">
+      <div className={`shell ${collapsed ? "collapsed" : ""}`}>
         <aside className="side">
-          <Logo />
+          <div className="side-top">
+            <Logo />
+            <button
+              type="button" className="btn-text side-toggle" onClick={toggleMenu}
+              aria-label={collapsed ? "Show the menu" : "Hide the menu"} title={collapsed ? "Show the menu" : "Hide the menu"}
+            >
+              {collapsed ? "»" : "«"}
+            </button>
+          </div>
           <Nav page={page} />
           <div className="side-foot">
             <div className="who"><b>{user.name || user.email}</b><small>{user.email}</small></div>
+            <ShareAppButton />
             <button className="btn-outline" onClick={() => driver.signOut()}>Sign out</button>
           </div>
         </aside>
@@ -192,19 +211,21 @@ function Nav({ page }: { page: PageKey }) {
   const { due } = useFollowUpsDue();
   const { rows: consults } = useMyConsults();
   const { user } = useApp();
+  const team = useTeamBadge();
   const badges: Partial<Record<PageKey, number>> = {
     planning: appts.filter((a) => isUnplanned(a) && isScan(a.type)).length + slots.filter((x) => x.status === "CLAIMED").length,
     requests: appts.filter((a) => a.status === "REQUESTED" && a.dateTime > 0).length + reqs.filter((r) => r.status === "PENDING").length,
     documents: docs.filter((d) => !d.reviewed).length,
     followups: due.length,
     teleconsult: consults.filter((c) => awaitingReply(c, user.uid)).length,
+    team,
   };
   return (
     <nav>
       {(Object.keys(PAGES) as PageKey[]).map((k) => (
-        <a key={k} href={`#${k}`} className={k === page ? "on" : ""}>
+        <a key={k} href={`#${k}`} className={k === page ? "on" : ""} title={PAGES[k].label}>
           <Icon name={k} />
-          {PAGES[k].label}
+          <span className="nav-label">{PAGES[k].label}</span>
           {!!badges[k] && <span className="badge">{badges[k]}</span>}
         </a>
       ))}

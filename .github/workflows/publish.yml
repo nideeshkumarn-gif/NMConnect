@@ -83,6 +83,20 @@ jobs:
             --notes "Staff app (department use only). Staff phones are told about this update inside the app." \
             --prerelease --latest=false
 
+      - name: Keep a fixed "staff-latest" download link (for Share app in the staff app)
+        if: steps.key.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # releases/download/staff-latest/NMConnect-Staff.apk always gives the newest staff build.
+          # The update banner only looks at staff-v* tags, so this extra pre-release doesn't confuse it.
+          if ! gh release view staff-latest >/dev/null 2>&1; then
+            gh release create staff-latest --title "NMConnect Staff (latest)" \
+              --notes "Always the newest staff app (department use only). Shared from the staff app's Share button." \
+              --prerelease --latest=false
+          fi
+          gh release upload staff-latest NMConnect-Staff.apk --clobber
+
       - name: Keep the staff app with this run
         if: steps.key.outputs.ok == 'true'
         uses: actions/upload-artifact@v4
