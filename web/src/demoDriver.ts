@@ -36,6 +36,15 @@ export class DemoDriver implements Driver {
     const at = (days: number, h: number, m = 0) => Dates.at(Dates.addDays(today, days), h, m);
     const now = Date.now();
     const p1 = "Anita Sharma", p2 = "Rahul Menon";
+    /** The next given weekday (1 = Mon … 7 = Sun) after today, plus `weeks`. */
+    const nextDow = (dow: number, weeks = 0) => { const d = (new Date(today).getDay() + 6) % 7 + 1; return ((dow - d + 7) % 7 || 7) + 7 * weeks; };
+    const on = (dow: number, h: number, m = 0, weeks = 0) => at(nextDow(dow, weeks), h, m);
+    // Sample patients added at reception (no app), so planning, the worklist and the printed schedule look full in demo mode.
+    const xp = (id: string, name: string, sex: "MALE" | "FEMALE", age: number, category: "SERVICE" | "VETERAN" | "CIVIL", servingRank: string, servingName: string, relation: "SELF" | "SPOUSE" | "FATHER" | "MOTHER" | "SON", mobile: string, unit = "") =>
+      ({ id, accountId: "", name, sex, age, mobility: "WALKING", category, servingName, servingRank, relation, mobile, hospitalId: "NM-2026-" + id.slice(1).padStart(4, "0"), createdAt: now, serviceNumber: "", unit, addedByStaff: true });
+    const xa = (id: string, personId: string, patientName: string, type: string, dateTime: number, extra: Record<string, unknown> = {}) =>
+      ({ id, personId, patientId: "", patientName, type, dateTime, doctorName: dateTime ? "Dr. K. Rao" : "", status: dateTime ? "CONFIRMED" : "REQUESTED", notes: "", queueNumber: 0, createdAt: now - 86_400_000,
+        source: "OPD", priorityReason: "", requisitionUrl: "fs://demo-form", requisitionName: "Requisition.pdf", referrerRank: "Col", referrerName: "A. Verma", referrerSpeciality: "Oncology", previousScanId: "", ...extra });
     const year = new Date().getFullYear();
     this.data = {
       users: [
@@ -57,6 +66,15 @@ export class DemoDriver implements Driver {
         { id: "a12", personId: "pp2", source: "ICU", priorityReason: "Suspected renal scarring, ventilated", patientId: "p2", patientName: p2, type: "RENAL_DMSA", dateTime: 0, doctorName: "", status: "REQUESTED", notes: "Paediatric referral", queueNumber: 0, createdAt: now - 2 * 86_400_000, requisitionUrl: "", requisitionName: "" },
         { id: "a13", personId: "pp3", patientId: "p3", patientName: "Lakshmi Nair", type: "PET_CT_PSMA", dateTime: 0, doctorName: "", status: "REQUESTED", notes: "", queueNumber: 0, createdAt: now - 5 * 3_600_000, requisitionUrl: "fs://demo-form", requisitionName: "PSMA requisition.pdf" },
         { id: "a14", personId: "pp2", patientId: "p2", patientName: p2, type: "PET_CT_FDG", dateTime: at(-24, 8, 30), doctorName: "Dr. K. Rao", status: "REPORT_READY", notes: "", queueNumber: 1, createdAt: now },
+        xa("x1", "x101", "Vikram Singh", "PET_CT_FDG", on(1, 9, 0), { diagnosis: "Ca lung (adenocarcinoma)", indication: "Initial staging", petCategory: "FRESH" }),
+        xa("x2", "x102", "Meena Devi", "PET_CT_FDG", on(1, 9, 30), { diagnosis: "Lymphoma (HL)", indication: "Interim response after 2 cycles", petCategory: "INTERIM", referrerSpeciality: "Haematology" }),
+        xa("x3", "x103", "Harish Patil", "PET_CT_FDG", on(1, 10, 0), { diagnosis: "Ca oesophagus", indication: "Post-treatment response", petCategory: "FOLLOW_UP", source: "WARD" }),
+        xa("x4", "x104", "Joseph Mathew", "PET_CT_PSMA", on(3, 9, 0), { diagnosis: "Ca prostate", indication: "Biochemical recurrence, PSA 2.1", petCategory: "RECURRENCE", referrerSpeciality: "Urology" }),
+        xa("x5", "x105", "Sunita Rao", "BONE_SCAN", on(2, 10, 30), { diagnosis: "Ca breast", indication: "Bone pain, staging", referrerSpeciality: "Surgery" }),
+        xa("x6", "x106", "Gurpreet Kaur", "THYROID_SCAN", on(2, 11, 0), { diagnosis: "Hyperthyroidism", indication: "Graves vs toxic nodule", referrerSpeciality: "Endocrinology" }),
+        xa("x7", "x107", "Arjun Nair", "RENAL_DTPA", on(4, 10, 0), { diagnosis: "Hydronephrosis (L)", indication: "Split function, obstruction", referrerSpeciality: "Urology" }),
+        xa("x8", "x108", "Kavita Joshi", "PET_CT_DOTA", 0, { diagnosis: "Pancreatic NET", indication: "Staging before PRRT", petCategory: "FRESH", referrerSpeciality: "Oncology" }),
+        xa("x9", "x109", "Ramesh Yadav", "MYOCARDIAL_PERFUSION", 0, { diagnosis: "Atypical chest pain", indication: "Ischaemia evaluation", referrerSpeciality: "Cardiology", requisitionUrl: "" }),
         { id: "a8", personId: "pp2", patientId: "p2", patientName: p2, type: "RENAL_DMSA", dateTime: at(-1, 9, 30), doctorName: "Dr. S. Iyer", status: "COMPLETED", notes: "", queueNumber: 2, createdAt: now },
       ],
       changeRequests: [
@@ -91,6 +109,15 @@ export class DemoDriver implements Driver {
           authorUid: "s4", authorName: "Arun Kumar (technologist)", mentions: ["s3"], createdAt: now - 5 * 3_600_000, lastActivityAt: now - 5 * 3_600_000, commentCount: 0, answered: false },
       ],
       people: [
+        xp("x101", "Vikram Singh", "MALE", 61, "VETERAN", "Hav (Retd)", "Vikram Singh", "SELF", "+91 90000 01101", "4 Sikh"),
+        xp("x102", "Meena Devi", "FEMALE", 34, "SERVICE", "Nb Sub", "Rajesh Kumar", "SPOUSE", "+91 90000 01102", "17 Mech Inf"),
+        xp("x103", "Harish Patil", "MALE", 58, "CIVIL", "", "", "SELF", "+91 90000 01103"),
+        xp("x104", "Joseph Mathew", "MALE", 69, "VETERAN", "Col (Retd)", "Joseph Mathew", "SELF", "+91 90000 01104"),
+        xp("x105", "Sunita Rao", "FEMALE", 47, "SERVICE", "Maj", "Anil Rao", "SPOUSE", "+91 90000 01105", "21 Fd Regt"),
+        xp("x106", "Gurpreet Kaur", "FEMALE", 29, "SERVICE", "Capt", "Gurpreet Kaur", "SELF", "+91 90000 01106", "MH Kolkata"),
+        xp("x107", "Arjun Nair", "MALE", 8, "SERVICE", "Sub", "Prakash Nair", "SON", "+91 90000 01107", "3 Madras"),
+        xp("x108", "Kavita Joshi", "FEMALE", 52, "CIVIL", "", "", "SELF", "+91 90000 01108"),
+        xp("x109", "Ramesh Yadav", "MALE", 74, "VETERAN", "Nk (Retd)", "Ramesh Yadav", "SELF", "+91 90000 01109"),
         { id: "pp1", accountId: "p1", name: p1, sex: "FEMALE", age: 52, mobility: "WALKING", category: "SERVICE", servingName: "Suresh Sharma", servingRank: "Lt Col", relation: "SPOUSE", mobile: "+91 90000 00001", hospitalId: "NM-2026-0142", createdAt: now },
         { id: "pp1b", accountId: "p1", name: "Suresh Sharma", sex: "MALE", age: 55, mobility: "WALKING", category: "SERVICE", servingName: "Suresh Sharma", servingRank: "Lt Col", relation: "SELF", mobile: "+91 90000 00001", hospitalId: "NM-2026-0311", createdAt: now },
         { id: "pp2", accountId: "p2", name: p2, sex: "MALE", age: 67, mobility: "WHEELCHAIR", category: "VETERAN", servingName: p2, servingRank: "Sub Maj (Retd)", relation: "SELF", mobile: "+91 90000 00002", hospitalId: "NM-2026-0188", createdAt: now },

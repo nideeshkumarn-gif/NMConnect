@@ -57,7 +57,7 @@ export function AuthScreen({ driver, onSignedIn }: { driver: PatientDriver; onSi
             const { id: _i, accountId: _a, createdAt: _c, ...person } = emptyPerson({ name: name.trim(), mobile: mobile.trim(), relation: "SELF", age: 0 });
             void go(() => driver.register(email, password, person));
           }
-        } else if (email.trim()) void go(() => driver.signIn(email, password));
+        } else if (email.trim()) void go(() => driver.signIn(email.trim(), password));
       }}>
         {registering && (
           <>
@@ -71,10 +71,10 @@ export function AuthScreen({ driver, onSignedIn }: { driver: PatientDriver; onSi
           </>
         )}
         <Field label="Email">
-          <input type="email" inputMode="email" autoComplete="email" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <input type="email" name="email" id="email" inputMode="email" autoComplete={registering ? "email" : "username email"} autoCapitalize="none" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} onInput={(e) => setEmail((e.target as HTMLInputElement).value)} />
         </Field>
         <Field label={registering ? "Choose a password (6+ characters)" : "Password"}>
-          <input type="password" autoComplete={registering ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} />
+          <input type="password" name="password" id="password" onInput={(e) => setPassword((e.target as HTMLInputElement).value)} autoComplete={registering ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} />
         </Field>
         {registering ? (
           <>

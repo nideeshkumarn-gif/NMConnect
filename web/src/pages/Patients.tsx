@@ -87,7 +87,7 @@ export function Patients() {
       </div>
       <Card>
         {loading ? <Empty>Loading…</Empty> : shown.length === 0 ? <Empty>No patients found.</Empty> : (
-          <table className="table">
+          <div className="table-scroll"><table className="table">
             <thead><tr><th>Name</th><th>Sex / age</th><th>Mobility</th><th>Category</th><th>Mobile</th><th>Hospital ID</th><th>Scan</th><th>Visits</th><th /></tr></thead>
             <tbody>
               {shown.map((p) => {
@@ -100,13 +100,13 @@ export function Patients() {
                     <td className="pt-name"><b>{p.name}</b>{p.relation !== "SELF" && <Muted>{RELATION_LABEL[p.relation]} of {p.servingName || "account holder"}</Muted>}{p.addedByStaff && <Muted>Added at reception</Muted>}</td>
                     <td className="nowrap">{p.sex !== "OTHER" ? SEX_LABEL[p.sex] : ""}{p.age ? ` · ${p.age}` : ""}</td>
                     <td><MobilityChip m={p.mobility} /></td>
-                    <td>
-                      {PERSON_CATEGORY_LABEL[p.category]}{p.servingRank && <Muted>{p.servingRank} {p.servingName}</Muted>}
+                    <td className="pt-cat">
+                      {PERSON_CATEGORY_LABEL[p.category]}{(p.servingRank || p.servingName) && p.category !== "CIVIL" && <Muted>{[p.servingRank, p.servingName].filter(Boolean).join(" ")}</Muted>}
                       {(p.serviceNumber || p.unit) && <Muted>{[p.serviceNumber && `No. ${p.serviceNumber}`, p.unit].filter(Boolean).join(" · ")}</Muted>}
                     </td>
                     <td className="nowrap">{p.mobile}</td>
-                    <td>{p.hospitalId}</td>
-                    <td>{scans.map((a) => <div key={a.id}><PlanBadge a={a} /></div>)}</td>
+                    <td className="nowrap">{p.hospitalId}</td>
+                    <td className="pt-scan">{scans.map((a) => <div key={a.id}><PlanBadge a={a} /></div>)}</td>
                     <td>
                       <button className="btn-text" onClick={() => setOpen(open === k ? null : k)}>
                         {history.length} {open === k ? "▴" : "▾"}
@@ -130,7 +130,7 @@ export function Patients() {
                 ];
               })}
             </tbody>
-          </table>
+          </table></div>
         )}
       </Card>
       {scheduleFor && <Schedule patient={scheduleFor} onClose={() => setScheduleFor(null)} />}

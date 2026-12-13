@@ -451,3 +451,40 @@ button.team-post:disabled { opacity: 1; cursor: default; }
 .cal-head select { max-width: 100%; }
 .cal-count { background: var(--pl-planned-soft); color: var(--pl-planned-ink); }
 .pt-name { min-width: 150px; }
+
+/* Collapsible left menu */
+.shell { grid-template-columns: 250px minmax(0, 1fr); transition: grid-template-columns 0.18s ease; }
+.main { min-width: 0; }
+.side-top { display: flex; align-items: center; gap: 6px; }
+.side-top .logo { flex: 1; min-width: 0; }
+.side-toggle { padding: 4px 9px; font-size: 1.1rem; line-height: 1; flex: none; }
+.shell.collapsed { grid-template-columns: 72px minmax(0, 1fr); }
+.shell.collapsed .main { max-width: none; }
+.shell.collapsed .side { padding: 22px 10px; align-items: center; }
+.shell.collapsed .side-top { flex-direction: column; }
+.shell.collapsed .logo > div, .shell.collapsed .nav-label, .shell.collapsed .side-foot { display: none; }
+.shell.collapsed .side nav a { position: relative; justify-content: center; padding: 10px; }
+.shell.collapsed .side nav .badge { position: absolute; top: 2px; right: 0; padding: 0 5px; font-size: 0.66rem; }
+.table-scroll { overflow-x: auto; }
+.pt-cat { min-width: 140px; }
+
+/* Phones and narrow windows: the menu folds to icons on its own, and the page uses the full width. */
+@media (max-width: 820px) {
+  .shell, .shell.collapsed { grid-template-columns: 60px minmax(0, 1fr); }
+  .shell .side { padding: 16px 6px; align-items: center; }
+  .shell .side-top { flex-direction: column; }
+  .shell .logo > div, .shell .nav-label, .shell .side-foot, .side-toggle { display: none; }
+  .shell .side nav a { position: relative; justify-content: center; padding: 10px; }
+  .shell .side nav .badge { position: absolute; top: 2px; right: 0; padding: 0 5px; font-size: 0.66rem; }
+  .main { padding: 16px 12px 40px; }
+  .title-row { flex-wrap: wrap; gap: 8px; }
+  .plan-list, .cal-panel { overflow-x: auto; }
+  .cal { gap: 3px; }
+  .cal-day { min-height: 48px; padding: 4px; }
+  .cal-legend { margin-left: 0; }
+  .cal-day small { display: none; }
+  .cal-count { right: 3px; bottom: 3px; padding: 0 4px; font-size: 0.68rem; }
+}
+@media print { html, body, .shell { background: #fff !important; } }
+.pt-scan { min-width: 170px; }
+.pt-scan .pl-badge { white-space: normal; margin: 1px 0; }
