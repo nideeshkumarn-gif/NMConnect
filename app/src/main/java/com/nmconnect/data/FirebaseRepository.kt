@@ -239,6 +239,14 @@ class FirebaseRepository : Repository {
         if (!Rules.freesSlot(a)) return
         val ref = col("openSlots").document()
         ref.set(OpenSlot(ref.id, a.type, a.dateTime, a.doctorName, a.id, SlotStatus.OPEN, "", "", "", now()).toMap()).await()
+        // Tell each patient (with the app) waiting for the same scan.
+        runCatching {
+            val waiting = col("appointments").whereEqualTo("type", a.type.name).whereEqualTo("status", AppointmentStatus.REQUESTED.name).get().await()
+                .documents.mapNotNull { runCatching { it.toAppointment() }.getOrNull() }
+                .filter { !it.isPlanned && it.patientId.isNotBlank() && it.patientId != a.patientId }
+                .distinctBy { it.patientId }
+            for (w in waiting) notify(w.patientId, Messages.slotOpenedTitle(), Messages.slotOpenedBody(a))
+        }
     }
 
     override suspend fun planAppointments(appointments: List<Appointment>, dateTime: Long, doctorName: String): Result<Unit> = runCatching {

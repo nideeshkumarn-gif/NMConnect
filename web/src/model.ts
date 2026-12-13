@@ -629,6 +629,10 @@ export const Messages = {
     const why = reason.trim() ? ` Reason: ${reason.trim().replace(/[.\s]+$/, "")}.` : "";
     return ["Your appointment date has changed", `Your ${serviceLabel(a.type)} is now on ${Dates.dateTime(dateTime)} (it was ${Dates.date(a.dateTime)}).${why} We're sorry for any inconvenience. If the new date is difficult, just let us know in the app.`];
   },
+  /** Same text as Messages.slotOpenedBody in DemoRepository.kt. */
+  slotOpened(freed: Appointment): [string, string] {
+    return ["A time has opened up for you", `A ${serviceLabel(freed.type)} time on ${Dates.dateTime(freed.dateTime)} is now free. If you'd like it, open the app and tap “Yes, I'd like this time”. If not, there's nothing to do; we'll plan your date as usual.`];
+  },
   /** Same text as Messages.timeChangedBody in DemoRepository.kt. */
   timeChanged(a: Appointment, dateTime: number): [string, string] {
     return ["Your reporting time has changed", `Please come at ${Dates.time(dateTime)} on ${Dates.date(dateTime)} for your ${serviceLabel(a.type)} (the date is the same). We're sorry for the change.`];

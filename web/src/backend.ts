@@ -110,12 +110,27 @@ export class Staff {
     await this.notify(r.patientId, Messages.requestResolved(r, approve, staffNote));
   }
 
-  private openSlot(a: Appointment) {
+  private async openSlot(a: Appointment) {
     const slot: Omit<OpenSlot, "id"> = {
       type: a.type, dateTime: a.dateTime, doctorName: a.doctorName, sourceAppointmentId: a.id, status: "OPEN",
       claimedBy: "", claimedByName: "", claimedAppointmentId: "", createdAt: Date.now(),
     };
-    return this.d.add("openSlots", slot);
+    await this.d.add("openSlots", slot);
+    await this.tellWaiting(a);
+  }
+
+  /** Tells each patient (with the app) waiting for the same scan that a time has opened up. */
+  private async tellWaiting(freed: Appointment) {
+    const rows = await new Promise<Row[]>((resolve) => {
+      let stop: (() => void) | null = null, done = false;
+      stop = this.d.listen("appointments", (r) => { if (done) return; done = true; resolve(r); setTimeout(() => stop?.(), 0); }, () => { done = true; resolve([]); }, ["type", freed.type]);
+    });
+    const told = new Set<string>([freed.patientId]);
+    for (const r of rows as unknown as Appointment[]) {
+      if (r.status !== "REQUESTED" || r.dateTime || !r.patientId || told.has(r.patientId)) continue;
+      told.add(r.patientId);
+      await this.notify(r.patientId, Messages.slotOpened(freed));
+    }
   }
 
   /** Gives each waiting scan request a date and time, and tells each patient. */

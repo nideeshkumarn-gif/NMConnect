@@ -76,6 +76,12 @@ object Reminders {
             editor.putBoolean("started", true).apply()
             return
         }
+        // A freed scan time offered to this patient (staff side writes it as a notification).
+        runCatching {
+            val news = withTimeoutOrNull(15_000) { repo.notifications(user).first() }.orEmpty()
+            news.filter { !it.read && it.title == Messages.slotOpenedTitle() && System.currentTimeMillis() - it.createdAt < 86_400_000L }
+                .forEach { n -> if (sent.add("slot_${n.id}")) post(context, ("slot_" + n.id).hashCode(), n.title, n.body) }
+        }
         val appts = runCatching { repo.appointmentsOnce(user) }.getOrNull() ?: run { editor.apply(); return }
         val today = Dates.today()
         for (a in appts) {

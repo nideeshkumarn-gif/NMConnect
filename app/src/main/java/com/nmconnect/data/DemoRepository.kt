@@ -240,7 +240,10 @@ class DemoRepository : Repository {
     }
 
     private fun openSlotFor(a: Appointment) {
-        if (Rules.freesSlot(a)) slots.update { it + OpenSlot(id(), a.type, a.dateTime, a.doctorName, a.id, SlotStatus.OPEN, "", "", "", now()) }
+        if (!Rules.freesSlot(a)) return
+        slots.update { it + OpenSlot(id(), a.type, a.dateTime, a.doctorName, a.id, SlotStatus.OPEN, "", "", "", now()) }
+        appointments.value.filter { it.type == a.type && !it.isPlanned && it.status == AppointmentStatus.REQUESTED && it.patientId.isNotBlank() && it.patientId != a.patientId }
+            .distinctBy { it.patientId }.forEach { notify(it.patientId, Messages.slotOpenedTitle(), Messages.slotOpenedBody(a)) }
     }
 
     override suspend fun submitChangeRequest(user: UserProfile, appointment: Appointment, kind: RequestKind, preferredDate: Long, reason: String, newDoctor: Doctor?): Result<Unit> {
@@ -644,6 +647,10 @@ object Messages {
     fun followUpReplyTitle() = "A reply from the department"
     fun followUpReplyBody(text: String) = "${text.ifBlank { "We've sent you a file." }} You can see it in the app under Follow-up."
 
+    /** Same text as Messages.slotOpened in web/src/model.ts. */
+    fun slotOpenedTitle() = "A time has opened up for you"
+    fun slotOpenedBody(freed: Appointment) =
+        "A ${freed.type.label} time on ${Dates.dateTime(freed.dateTime)} is now free. If you'd like it, open the app and tap “Yes, I'd like this time”. If not, there's nothing to do; we'll plan your date as usual."
     /** Same text as Messages.timeChanged in web/src/model.ts. */
     fun timeChangedTitle() = "Your reporting time has changed"
     fun timeChangedBody(a: Appointment, newDateTime: Long) =
