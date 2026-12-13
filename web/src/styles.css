@@ -428,3 +428,26 @@ button.team-post:disabled { opacity: 1; cursor: default; }
 .bubble.mine { background: var(--accent-soft); margin-left: auto; }
 .bubble > b { font-size: 0.85rem; color: var(--accent); }
 .share-text { white-space: pre-wrap; background: var(--surface-2); padding: 10px 12px; border-radius: 10px; font: inherit; font-size: 0.9rem; margin: 6px 0; }
+
+/* Planned / unplanned colour code (Patients, Scan planning). Amber = waiting for a date, green = has a date. */
+:root { --pl-unplanned: #e8a33d; --pl-unplanned-soft: #fff3dc; --pl-unplanned-ink: #7a4e00; --pl-planned: #3f8f5a; --pl-planned-soft: #e2f1e6; --pl-planned-ink: #24603a; }
+[data-mode="dark"] { --pl-unplanned-soft: #3d3020; --pl-unplanned-ink: #f3cf8a; --pl-planned-soft: #1f3326; --pl-planned-ink: #9fd8ae; }
+.pl-dot { display: inline-block; width: 10px; height: 10px; border-radius: 999px; margin-right: 6px; vertical-align: -1px; }
+.pl-dot-unplanned { background: var(--pl-unplanned); }
+.pl-dot-planned { background: var(--pl-planned); }
+.pl-badge { display: inline-block; border-radius: 999px; padding: 1px 9px; font-size: 0.8rem; font-weight: 650; white-space: nowrap; }
+.pl-unplanned { background: var(--pl-unplanned-soft); color: var(--pl-unplanned-ink); }
+.pl-planned { background: var(--pl-planned-soft); color: var(--pl-planned-ink); }
+.table tr.pl-row-unplanned > td:first-child { box-shadow: inset 4px 0 0 var(--pl-unplanned); }
+.table tr.pl-row-planned > td:first-child { box-shadow: inset 4px 0 0 var(--pl-planned); }
+.pl-legend { display: flex; gap: 18px; flex-wrap: wrap; color: var(--muted); font-size: 0.88rem; margin: -4px 0 4px; }
+.board-head { display: flex; gap: 10px 14px; align-items: center; flex-wrap: wrap; }
+.board-head .muted { flex: 1 1 260px; }
+.seg-sm button b { margin-left: 4px; }
+.cal-panel-head { display: flex; gap: 10px 16px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+.cal-panel-head > div:first-child { min-width: 220px; }
+.cal-panel-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.cal-panel .table td { vertical-align: middle; }
+.cal-head select { max-width: 100%; }
+.cal-count { background: var(--pl-planned-soft); color: var(--pl-planned-ink); }
+.pt-name { min-width: 150px; }

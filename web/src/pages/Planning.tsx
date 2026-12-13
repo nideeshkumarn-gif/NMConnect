@@ -6,7 +6,8 @@ import {
 } from "../model";
 import { Card, Empty, Modal, Muted, OpenFileButton, PriorityFields, PriorityTag, Section } from "../ui";
 import { PlanningCalendar } from "./Calendar";
-import { ToPlanList } from "./PlanList";
+import { PatientBoard } from "./PlanList";
+import { ReceptionAddDialog } from "./ScanDetails";
 import { PrintScheduleDialog } from "./PrintSchedule";
 import { MobilityChip, usePeople } from "./Patients";
 
@@ -19,6 +20,7 @@ export function Planning() {
   const [calType, setCalType] = useState<ServiceType>("PET_CT_FDG");
   const [dates, setDates] = useState<Partial<Record<ServiceType, string>>>({});
   const [printing, setPrinting] = useState(false);
+  const [adding, setAdding] = useState(false);
 
   const waiting = appts.filter((a) => isUnplanned(a) && isScan(a.type));
   const groups = new Map<ServiceType, Appointment[]>();
@@ -33,13 +35,21 @@ export function Planning() {
     <>
       <div className="title-row">
         <h1>Scan planning</h1>
-        <button className="btn-outline" onClick={() => setPrinting(true)}>Print schedule</button>
+        <div className="row" style={{ marginTop: 0 }}>
+          <button className="btn-outline" onClick={() => setAdding(true)}>+ Add patient</button>
+          <button className="btn-outline" onClick={() => setPrinting(true)}>Print schedule</button>
+        </div>
       </div>
       {printing && <PrintScheduleDialog onClose={() => setPrinting(false)} />}
+      {adding && <ReceptionAddDialog onClose={() => setAdding(false)} />}
 
-      <div className="plan-split">
-      <Section title="Still to be planned" count={waiting.length}>
-        <ToPlanList onDragType={(a) => setCalType(a.type)} />
+      <div className="pl-legend">
+        <span><i className="pl-dot pl-dot-unplanned" />Unplanned: waiting for a date</span>
+        <span><i className="pl-dot pl-dot-planned" />Planned: has a date</span>
+      </div>
+
+      <Section title="Patients" count={waiting.length}>
+        <PatientBoard onDragType={(a) => setCalType(a.type)} />
       </Section>
       <Section title="Planning calendar">
         <PlanningCalendar
@@ -52,7 +62,6 @@ export function Planning() {
           }}
         />
       </Section>
-      </div>
 
       {liveSlots.length > 0 && (
         <Section title="Freed slots from cancellations" count={liveSlots.length}>
@@ -70,7 +79,7 @@ export function Planning() {
       <Section title="Plan a batch by scan type" count={waiting.length}>
         {loading ? <Empty>Loading…</Empty> : ordered.length === 0 ? <Card><Empty>No scan requests waiting. New requests appear here.</Empty></Card> : (
           ordered.map(([type, list]) => (
-            <Group key={type} type={type} list={list} date={dates[type] ?? ""} setDate={(v) => setDates((d) => ({ ...d, [type]: v }))} onCalendar={() => { setCalType(type); window.scrollTo({ top: 0, behavior: "smooth" }); }} />
+            <Group key={type} type={type} list={list} date={dates[type] ?? ""} setDate={(v) => setDates((d) => ({ ...d, [type]: v }))} onCalendar={() => { setCalType(type); document.getElementById("plan-cal")?.scrollIntoView({ behavior: "smooth", block: "start" }); }} />
           ))
         )}
       </Section>

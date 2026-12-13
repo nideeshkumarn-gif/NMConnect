@@ -159,7 +159,7 @@ export const SEX_LABEL: Record<Sex, string> = { MALE: "Male", FEMALE: "Female", 
 export type Mobility = "WALKING" | "WHEELCHAIR" | "BEDRIDDEN";
 export const MOBILITY_LABEL: Record<Mobility, string> = { WALKING: "Walking", WHEELCHAIR: "Wheelchair", BEDRIDDEN: "Bed-ridden" };
 export type PersonCategory = "SERVICE" | "VETERAN" | "CIVIL";
-export const PERSON_CATEGORY_LABEL: Record<PersonCategory, string> = { SERVICE: "Service", VETERAN: "Veteran", CIVIL: "Civilian" };
+export const PERSON_CATEGORY_LABEL: Record<PersonCategory, string> = { SERVICE: "Serving", VETERAN: "Veteran", CIVIL: "Civilian" };
 export type Relation = "SELF" | "SPOUSE" | "SON" | "DAUGHTER" | "FATHER" | "MOTHER" | "OTHER";
 export const RELATION_LABEL: Record<Relation, string> = {
   SELF: "Self", SPOUSE: "Spouse", SON: "Son", DAUGHTER: "Daughter", FATHER: "Father", MOTHER: "Mother", OTHER: "Other",
@@ -628,6 +628,11 @@ export const Messages = {
   appointmentMoved(a: Appointment, dateTime: number, reason: string): [string, string] {
     const why = reason.trim() ? ` Reason: ${reason.trim().replace(/[.\s]+$/, "")}.` : "";
     return ["Your appointment date has changed", `Your ${serviceLabel(a.type)} is now on ${Dates.dateTime(dateTime)} (it was ${Dates.date(a.dateTime)}).${why} We're sorry for any inconvenience. If the new date is difficult, just let us know in the app.`];
+  },
+  /** Same text as Messages.unplannedBody in DemoRepository.kt. */
+  appointmentUnplanned(a: Appointment, reason: string): [string, string] {
+    const why = reason.trim() ? ` Reason: ${reason.trim().replace(/[.\s]+$/, "")}.` : "";
+    return ["Your scan date will be planned again", `We've had to take your ${serviceLabel(a.type)} off ${Dates.date(a.dateTime)}.${why} You are still on our list, and we'll send you the new date as soon as it is planned. We're sorry for the change.`];
   },
   therapyMoved(p: TherapyPlan, c: Cycle, oldDate: number): [string, string] {
     return ["Your therapy date has changed", `${serviceLabel(p.type)}, cycle ${c.number}, is now on ${Dates.dateTime(c.date)} (it was ${Dates.date(oldDate)}). We're sorry for any inconvenience. Please let us know if the new date is difficult for you.`];

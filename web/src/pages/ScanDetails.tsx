@@ -7,6 +7,7 @@ import {
 import { GAMMA_INDICATIONS, PET_INDICATIONS, RANKS, REFERRER_RANKS, SPECIALITIES } from "../reporterLists";
 import { Modal, Muted, PriorityFields } from "../ui";
 import { isFor, usePeople } from "./Patients";
+import { SCAN_GROUPS } from "./Calendar";
 import { StaffNotes } from "./Team";
 
 /** Worklist columns the reporting apps want, and whether this patient/scan still lacks them. */
@@ -35,9 +36,9 @@ const blankPerson = (): Person => ({
 
 /** Patient and scan fields, laid out like the reporters' worklist form. */
 function Fields({ type, p, setP, d, setD }: {
-  type: ServiceType; p: Person; setP: (p: Person) => void; d: ScanDetails; setD: (d: ScanDetails) => void;
+  type: ServiceType | null; p: Person; setP: (p: Person) => void; d: ScanDetails; setD: (d: ScanDetails) => void;
 }) {
-  const pet = SERVICE_TYPES[type].category === "PET";
+  const pet = !!type && SERVICE_TYPES[type].category === "PET";
   const txt = (k: keyof Person) => (e: React.ChangeEvent<HTMLInputElement>) => setP({ ...p, [k]: e.target.value });
   const det = (k: keyof ScanDetails) => (e: React.ChangeEvent<HTMLInputElement>) => setD({ ...d, [k]: e.target.value });
   const need = (v: unknown) => (!v ? "need" : "");
@@ -65,7 +66,7 @@ function Fields({ type, p, setP, d, setD }: {
           </select>
         </label>
         <label className="field"><span>Mobile</span><input className={need(p.mobile)} inputMode="tel" value={p.mobile} onChange={txt("mobile")} /></label>
-        <label className="field"><span>Serving / Veteran</span>
+        <label className="field"><span>Serving / Veteran / Civilian</span>
           <select value={p.category} onChange={(e) => setP({ ...p, category: e.target.value as PersonCategory })}>
             {(Object.keys(PERSON_CATEGORY_LABEL) as PersonCategory[]).map((c) => <option key={c} value={c}>{PERSON_CATEGORY_LABEL[c]}</option>)}
           </select>
@@ -83,6 +84,7 @@ function Fields({ type, p, setP, d, setD }: {
         </label>
       </div>
 
+      {type && (<>
       <h3 className="form-h">Scan</h3>
       <div className="grid3">
         <label className="field"><span>Referrer rank</span><input list="dl-ref-ranks" value={d.referrerRank} onChange={det("referrerRank")} /></label>
@@ -100,6 +102,7 @@ function Fields({ type, p, setP, d, setD }: {
           </label>
         )}
       </div>
+      </>)}
     </>
   );
 }
@@ -123,7 +126,7 @@ function DetailsForm({ a, found, onClose }: { a: Appointment; found: Person | un
   const [source, setSource] = useState<Source>(a.source);
   return (
     <Modal title={`Details: ${a.patientName}`} onClose={onClose}>
-      <Muted>{serviceLabel(a.type)} · {Dates.dateTime(a.dateTime)}. These go into the worklist for the reporting app. Empty boxes are outlined.</Muted>
+      <Muted>{serviceLabel(a.type)} · {a.dateTime ? Dates.dateTime(a.dateTime) : "date not planned yet"}. These go into the worklist for the reporting app. Empty boxes are outlined.</Muted>
       <Fields type={a.type} p={p} setP={setP} d={d} setD={setD} />
       <div className="field"><span>Patient is from</span>
         <div className="chips">
@@ -185,6 +188,85 @@ export function AddPatientDialog({ type, day, onClose }: { type: ServiceType; da
           }}
         >
           Add to {Dates.date(day)}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * Reception desk: register a patient (new, or already known) and, if a scan is wanted, put it on the
+ * "to be planned" list. A date can be given now or left for the planning page.
+ */
+export function ReceptionAddDialog({ onClose }: { onClose: () => void }) {
+  const { staff, run, busy } = useApp();
+  const { people } = usePeople();
+  const { rows: holidays } = useCollection("holidays");
+  const [existing, setExisting] = useState("");
+  const [p, setP] = useState<Person>(blankPerson);
+  const [type, setType] = useState<ServiceType | "">("");
+  const [d, setD] = useState<ScanDetails>(NO_SCAN_DETAILS);
+  const [source, setSource] = useState<Source>("OPD");
+  const [reason, setReason] = useState("");
+  const [notes, setNotes] = useState("");
+  const [date, setDate] = useState("");
+  const [time, setTime] = useState("09:00");
+  const sorted = [...people].filter((x) => x.id).sort((x, y) => x.name.localeCompare(y.name));
+  const [hh, mm] = time.split(":").map(Number);
+  const when = date ? Dates.at(Dates.fromInput(date), hh || 0, mm || 0) : 0;
+  return (
+    <Modal title="Add a patient" onClose={onClose}>
+      <Muted>For patients at the reception desk. Choose a scan to put them on the “to be planned” list; the date can be given later on the Scan planning page.</Muted>
+      <label className="field"><span>Patient</span>
+        <select value={existing} onChange={(e) => {
+          setExisting(e.target.value);
+          const x = sorted.find((y) => y.id === e.target.value);
+          setP(x ?? blankPerson());
+        }}>
+          <option value="">New patient (no app account)</option>
+          {sorted.map((x) => <option key={x.id} value={x.id}>{x.name}{x.mobile ? ` · ${x.mobile}` : ""}{x.hospitalId ? ` · ${x.hospitalId}` : ""}</option>)}
+        </select>
+      </label>
+      <label className="field"><span>Scan</span>
+        <select value={type} onChange={(e) => setType(e.target.value as ServiceType | "")}>
+          <option value="">No scan yet (just register the patient)</option>
+          {SCAN_GROUPS.map(([g, ts]) => (
+            <optgroup key={g} label={g}>{ts.map((t) => <option key={t} value={t}>{serviceLabel(t)}</option>)}</optgroup>
+          ))}
+        </select>
+      </label>
+      <Fields type={type || null} p={p} setP={setP} d={d} setD={setD} />
+      {type && (
+        <>
+          <PriorityFields source={source} reason={reason} onSource={setSource} onReason={setReason} />
+          <div className="row">
+            <label className="field" style={{ margin: 0 }}><span>Date (optional)</span>
+              <input type="date" min={Dates.toInput(Date.now())} value={date} onChange={(e) => setDate(e.target.value)} />
+            </label>
+            {date && <label className="field" style={{ margin: 0 }}><span>Time</span><input type="time" value={time} onChange={(e) => setTime(e.target.value)} /></label>}
+            {date && <button type="button" className="btn-text" onClick={() => setDate("")}>Clear date</button>}
+          </div>
+          {!date && <Muted><span className="pl-dot pl-dot-unplanned" /> Will show as unplanned until a date is given.</Muted>}
+          <label className="field"><span>Notes (optional)</span><input value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
+        </>
+      )}
+      <div className="modal-actions">
+        <button className="btn-outline" onClick={onClose}>Cancel</button>
+        <button
+          disabled={busy || !p.name.trim()}
+          onClick={async () => {
+            const ok = await run(async () => {
+              if (type && when) {
+                if (p.id) await staff.savePerson(p);
+                await staff.addPatientForScan(p, type, when, source, reason.trim(), d, holidays);
+              } else {
+                await staff.addPatientAtReception(p, type || null, source, reason.trim(), d, notes.trim());
+              }
+            }, !type ? `${p.name} registered.` : when ? `${p.name} planned for ${Dates.dateTime(when)}.` : `${p.name} added to the “to be planned” list.`);
+            if (ok) onClose();
+          }}
+        >
+          {!type ? "Save patient" : when ? "Add and plan" : "Add as unplanned"}
         </button>
       </div>
     </Modal>

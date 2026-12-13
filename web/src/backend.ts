@@ -144,6 +144,17 @@ export class Staff {
     if (ward) await this.notify(a.patientId, ward);
   }
 
+  /**
+   * Takes a planned scan off its date and puts the patient back on the "to be planned" list.
+   * The old time is offered to others waiting, and the patient is told gently.
+   */
+  async unplan(a: Appointment, reason: string) {
+    if (!a.dateTime) return;
+    await this.d.update("appointments", a.id, { dateTime: 0, status: "REQUESTED", queueNumber: 0, patientConfirmedAt: 0 });
+    if (isScan(a.type) && a.dateTime > Date.now()) await this.openSlot(a);
+    await this.notify(a.patientId, Messages.appointmentUnplanned(a, reason));
+  }
+
   /** Saves a patient profile. Returns its id (new profiles get one). */
   async savePerson(p: Person): Promise<string> {
     const { id, ...rest } = p;
@@ -155,6 +166,22 @@ export class Staff {
   async saveDetails(a: Appointment, person: Person, details: ScanDetails, source: Source) {
     const personId = await this.savePerson(person);
     await this.d.update("appointments", a.id, { ...details, source, personId, patientName: person.name || a.patientName });
+  }
+
+  /**
+   * Reception: adds a patient by hand, with or without a scan. A scan with no date yet goes on the
+   * "to be planned" list (status REQUESTED, dateTime 0), the same as a request from the app.
+   */
+  async addPatientAtReception(person: Person, type: ServiceType | null, source: Source, priorityReason: string, details: ScanDetails, notes: string) {
+    if (!person.name.trim()) throw new Error("Please enter the patient's name.");
+    const personId = person.id ? (await this.savePerson(person), person.id) : await this.savePerson({ ...person, addedByStaff: !person.accountId });
+    if (!type) return;
+    const appt: Omit<Appointment, "id"> = {
+      patientId: person.accountId, patientName: person.name, type, dateTime: 0, doctorName: "",
+      status: "REQUESTED", notes, queueNumber: 0, createdAt: Date.now(), requisitionUrl: "", requisitionName: "", doctorId: "",
+      personId, source, priorityReason, patientConfirmedAt: 0, ...NO_SCAN_DETAILS, ...details,
+    };
+    await this.d.add("appointments", appt);
   }
 
   /** Adds a patient by hand for a scan on a given day (no app account needed). */

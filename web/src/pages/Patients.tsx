@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { useApp, useCollection } from "../data";
 import {
-  Appointment, CATEGORY_LABEL, Dates, MOBILITY_LABEL, PERSON_CATEGORY_LABEL, Person, RELATION_LABEL, Rules, SERVICE_TYPES,
+  Appointment, CATEGORY_LABEL, isScan, isUnplanned, Dates, MOBILITY_LABEL, PERSON_CATEGORY_LABEL, Person, RELATION_LABEL, Rules, SERVICE_TYPES,
   SEX_LABEL, ServiceCategory, ServiceType, Source, serviceLabel,
 } from "../model";
 import { Card, Chips, Empty, Modal, Muted, PriorityFields, ScanChips, StatusChip } from "../ui";
+import { ReceptionAddDialog } from "./ScanDetails";
 
 /** Patient profiles, plus older accounts that have no profile yet. */
 export function usePeople() {
@@ -35,33 +36,68 @@ export function MobilityChip({ m }: { m: Person["mobility"] }) {
   return <span className={`chip ${m === "BEDRIDDEN" ? "chip-cancelled" : "chip-requested"}`}>{MOBILITY_LABEL[m]}</span>;
 }
 
+/** Scan plan state of an appointment, for the colour code used on Patients and Scan planning. */
+export type PlanState = "unplanned" | "planned";
+export function planState(a: Appointment): PlanState | null {
+  if (!isScan(a.type)) return null;
+  if (isUnplanned(a)) return "unplanned";
+  if (a.dateTime >= Dates.today() && (a.status === "CONFIRMED" || a.status === "REQUESTED" || a.status === "CHECKED_IN")) return "planned";
+  return null;
+}
+
+/** "Unplanned" (amber) or "Planned 14 Dec" (green) badge. */
+export function PlanBadge({ a }: { a: Appointment }) {
+  const st = planState(a);
+  if (!st) return null;
+  return st === "unplanned"
+    ? <span className="pl-badge pl-unplanned" title={serviceLabel(a.type)}>Unplanned · {serviceLabel(a.type)}</span>
+    : <span className="pl-badge pl-planned" title={serviceLabel(a.type)}>{Dates.date(a.dateTime)} · {serviceLabel(a.type)}</span>;
+}
+
 export function Patients() {
   const { people, loading } = usePeople();
   const { rows: appts } = useCollection("appointments");
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const [scheduleFor, setScheduleFor] = useState<Person | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [filter, setFilter] = useState<"ALL" | PlanState>("ALL");
 
   const q = query.trim().toLowerCase();
+  const scansOf = (p: Person) => appts.filter((a) => isFor(a, p) && planState(a));
   const shown = [...people]
     .sort((a, b) => a.name.localeCompare(b.name))
-    .filter((p) => !q || [p.name, p.hospitalId, p.mobile, p.servingName, p.servingRank, p.serviceNumber, p.unit].some((x) => x.toLowerCase().includes(q)));
+    .filter((p) => !q || [p.name, p.hospitalId, p.mobile, p.servingName, p.servingRank, p.serviceNumber, p.unit].some((x) => x.toLowerCase().includes(q)))
+    .filter((p) => filter === "ALL" || scansOf(p).some((a) => planState(a) === filter));
+  const count = (st: PlanState) => people.filter((p) => scansOf(p).some((a) => planState(a) === st)).length;
 
   return (
     <>
-      <h1>Patients</h1>
-      <input className="search" placeholder="Search name, hospital ID, mobile, or serving person" value={query} onChange={(e) => setQuery(e.target.value)} autoFocus />
+      <div className="title-row">
+        <h1>Patients</h1>
+        <button onClick={() => setAdding(true)}>+ Add patient</button>
+      </div>
+      <div className="row" style={{ alignItems: "center", marginTop: 0 }}>
+        <input className="search" style={{ flex: 1, margin: 0 }} placeholder="Search name, hospital ID, mobile, or serving person" value={query} onChange={(e) => setQuery(e.target.value)} autoFocus />
+        <div className="seg seg-sm">
+          <button className={filter === "ALL" ? "on" : ""} onClick={() => setFilter("ALL")}>All</button>
+          <button className={filter === "unplanned" ? "on" : ""} onClick={() => setFilter("unplanned")}><span className="pl-dot pl-dot-unplanned" />Unplanned {count("unplanned")}</button>
+          <button className={filter === "planned" ? "on" : ""} onClick={() => setFilter("planned")}><span className="pl-dot pl-dot-planned" />Planned {count("planned")}</button>
+        </div>
+      </div>
       <Card>
         {loading ? <Empty>Loading…</Empty> : shown.length === 0 ? <Empty>No patients found.</Empty> : (
           <table className="table">
-            <thead><tr><th>Name</th><th>Sex / age</th><th>Mobility</th><th>Category</th><th>Mobile</th><th>Hospital ID</th><th>Visits</th><th /></tr></thead>
+            <thead><tr><th>Name</th><th>Sex / age</th><th>Mobility</th><th>Category</th><th>Mobile</th><th>Hospital ID</th><th>Scan</th><th>Visits</th><th /></tr></thead>
             <tbody>
               {shown.map((p) => {
                 const k = personKey(p);
                 const history = appts.filter((a) => isFor(a, p)).sort((a, b) => (b.dateTime || Infinity) - (a.dateTime || Infinity));
+                const scans = scansOf(p);
+                const tone = scans.some((a) => planState(a) === "unplanned") ? "pl-row-unplanned" : scans.length ? "pl-row-planned" : "";
                 return [
-                  <tr key={k}>
-                    <td><b>{p.name}</b>{p.relation !== "SELF" && <Muted>{RELATION_LABEL[p.relation]} of {p.servingName || "account holder"}</Muted>}</td>
+                  <tr key={k} className={tone}>
+                    <td className="pt-name"><b>{p.name}</b>{p.relation !== "SELF" && <Muted>{RELATION_LABEL[p.relation]} of {p.servingName || "account holder"}</Muted>}{p.addedByStaff && <Muted>Added at reception</Muted>}</td>
                     <td className="nowrap">{p.sex !== "OTHER" ? SEX_LABEL[p.sex] : ""}{p.age ? ` · ${p.age}` : ""}</td>
                     <td><MobilityChip m={p.mobility} /></td>
                     <td>
@@ -70,6 +106,7 @@ export function Patients() {
                     </td>
                     <td className="nowrap">{p.mobile}</td>
                     <td>{p.hospitalId}</td>
+                    <td>{scans.map((a) => <div key={a.id}><PlanBadge a={a} /></div>)}</td>
                     <td>
                       <button className="btn-text" onClick={() => setOpen(open === k ? null : k)}>
                         {history.length} {open === k ? "▴" : "▾"}
@@ -79,7 +116,7 @@ export function Patients() {
                   </tr>,
                   open === k && (
                     <tr key={k + "h"} className="row-sub">
-                      <td colSpan={8}>
+                      <td colSpan={9}>
                         {history.length === 0 ? <Muted>No appointments yet.</Muted> : history.map((a) => (
                           <div key={a.id} className="hist">
                             <span className="nowrap">{a.dateTime ? Dates.dateTime(a.dateTime) : "Date not planned yet"}</span>
@@ -97,6 +134,7 @@ export function Patients() {
         )}
       </Card>
       {scheduleFor && <Schedule patient={scheduleFor} onClose={() => setScheduleFor(null)} />}
+      {adding && <ReceptionAddDialog onClose={() => setAdding(false)} />}
     </>
   );
 }
