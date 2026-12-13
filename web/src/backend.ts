@@ -64,6 +64,8 @@ export class Staff {
     await this.d.update("appointments", a.id, { status, queueNumber });
     const msg = Messages.statusMessage({ ...a, queueNumber }, status);
     if (msg) await this.notify(a.patientId, msg);
+    const ward = status === "CONFIRMED" && a.dateTime > 0 ? Messages.wardNote(a.source) : null;
+    if (ward) await this.notify(a.patientId, ward);
   }
 
   async schedule(person: Person, type: ServiceType, dateTime: number, doctorName: string, notes: string, holidays: Holiday[], source: Source, priorityReason: string, details: Partial<ScanDetails> = {}) {
@@ -76,6 +78,8 @@ export class Staff {
     };
     await this.d.add("appointments", appt);
     await this.notify(person.accountId, [Messages.scheduledTitle(type), Messages.scheduledBody(type, dateTime)]);
+    const ward = Messages.wardNote(source);
+    if (ward) await this.notify(person.accountId, ward);
   }
 
   setPriority(a: Appointment, source: Source, priorityReason: string) {
@@ -124,6 +128,8 @@ export class Staff {
   private async confirmAt(a: Appointment, dateTime: number, doctorName: string) {
     await this.d.update("appointments", a.id, { dateTime, doctorName, status: "CONFIRMED" });
     await this.notify(a.patientId, [Messages.scheduledTitle(a.type), Messages.scheduledBody(a.type, dateTime)]);
+    const ward = Messages.wardNote(a.source);
+    if (ward) await this.notify(a.patientId, ward);
   }
 
   /** Moves a planned appointment to another day/time; the patient is told, with the reason if given. */
@@ -134,6 +140,8 @@ export class Staff {
     await this.d.update("appointments", a.id, { dateTime, patientConfirmedAt: 0 });
     if (isScan(a.type) && a.dateTime > Date.now()) await this.openSlot(a);
     await this.notify(a.patientId, Messages.appointmentMoved(a, dateTime, reason));
+    const ward = Messages.wardNote(a.source);
+    if (ward) await this.notify(a.patientId, ward);
   }
 
   /** Saves a patient profile. Returns its id (new profiles get one). */

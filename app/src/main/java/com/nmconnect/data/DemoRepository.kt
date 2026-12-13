@@ -284,6 +284,7 @@ class DemoRepository : Repository {
         if (status == AppointmentStatus.CANCELLED) openSlotFor(appointment)
         appointments.update { l -> l.map { if (it.id == appointment.id) it.copy(status = status, queueNumber = queueNumber) else it } }
         Messages.statusMessage(appointment.copy(queueNumber = queueNumber), status)?.let { (t, b) -> notify(appointment.patientId, t, b) }
+        if (status == AppointmentStatus.CONFIRMED && appointment.isPlanned) Messages.wardNote(appointment)?.let { (t, b) -> notify(appointment.patientId, t, b) }
         return Result.success(Unit)
     }
 
@@ -333,7 +334,10 @@ class DemoRepository : Repository {
         this.appointments.update { l ->
             l.map { if (it.id in ids) it.copy(dateTime = dateTime, doctorName = doctorName, status = AppointmentStatus.CONFIRMED) else it }
         }
-        appointments.forEach { notify(it.patientId, Messages.scheduledTitle(it.type), Messages.scheduledBody(it.type, dateTime)) }
+        appointments.forEach {
+            notify(it.patientId, Messages.scheduledTitle(it.type), Messages.scheduledBody(it.type, dateTime))
+            Messages.wardNote(it)?.let { (t, b) -> notify(it.patientId, t, b) }
+        }
         return Result.success(Unit)
     }
 
@@ -406,6 +410,7 @@ class DemoRepository : Repository {
         )
         appointments.update { it + a }
         if (a.isPlanned) notify(a.patientId, Messages.scheduledTitle(a.type), Messages.scheduledBody(a.type, a.dateTime))
+        if (a.isPlanned) Messages.wardNote(a)?.let { (t, b) -> notify(a.patientId, t, b) }
         return Result.success(Unit)
     }
 
@@ -414,6 +419,7 @@ class DemoRepository : Repository {
         if (appointment.dateTime > now()) openSlotFor(appointment)
         appointments.update { l -> l.map { if (it.id == appointment.id) it.copy(dateTime = newDateTime, patientConfirmedAt = 0L) else it } }
         notify(appointment.patientId, Messages.movedTitle(), Messages.movedBody(appointment, newDateTime, reason))
+        Messages.wardNote(appointment)?.let { (t, b) -> notify(appointment.patientId, t, b) }
         return Result.success(Unit)
     }
 
@@ -594,6 +600,13 @@ object Messages {
             "We hope you're okay. Whenever you're ready, you can pick a new time in the app."
         else -> null
     }
+
+    const val WARD_TITLE = "Please tell your ward's nursing officer"
+    const val WARD_BODY = "Your date with us is now confirmed. Please also tell the nursing officer of your ward about this date, so they can get you ready and send you to us on time."
+
+    /** Patients admitted in a ward (or ICU) are also asked to tell the ward's nursing officer about the date. Fixed text, so the patient app can translate it. */
+    fun wardNote(a: Appointment): Pair<String, String>? =
+        if (a.source == PatientSource.WARD || a.source == PatientSource.ICU) WARD_TITLE to WARD_BODY else null
 
     private fun forWhom(a: Appointment) = if (a.patientName.isNotBlank()) "${a.patientName}'s " else "Your "
 

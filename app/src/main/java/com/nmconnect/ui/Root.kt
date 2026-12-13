@@ -378,8 +378,8 @@ fun NotificationsScreen(vm: AppViewModel, padding: PaddingValues, onOpen: ((Stri
                 if (!n.read) vm.markRead(n.id)
                 if (n.link.isNotBlank()) onOpen?.invoke(n.link)
             }) {
-                Text(n.title, fontWeight = FontWeight.SemiBold)
-                Text(n.body, style = MaterialTheme.typography.bodyMedium)
+                Text(com.nmconnect.ui.common.tr(n.title), fontWeight = FontWeight.SemiBold)
+                Text(com.nmconnect.ui.common.tr(n.body), style = MaterialTheme.typography.bodyMedium)
                 Muted(com.nmconnect.data.Dates.dateTime(n.createdAt))
             }
         }

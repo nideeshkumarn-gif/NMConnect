@@ -248,6 +248,7 @@ class FirebaseRepository : Repository {
                 mapOf("dateTime" to dateTime, "doctorName" to doctorName, "status" to AppointmentStatus.CONFIRMED.name)
             ).await()
             notify(a.patientId, Messages.scheduledTitle(a.type), Messages.scheduledBody(a.type, dateTime))
+            Messages.wardNote(a)?.let { (t, b) -> notify(a.patientId, t, b) }
         }
     }
 
@@ -342,6 +343,7 @@ class FirebaseRepository : Repository {
         if (status == AppointmentStatus.CANCELLED) openSlotFor(appointment)
         col("appointments").document(appointment.id).update(mapOf("status" to status.name, "queueNumber" to queueNumber)).await()
         Messages.statusMessage(appointment.copy(queueNumber = queueNumber), status)?.let { (t, b) -> notify(appointment.patientId, t, b) }
+        if (status == AppointmentStatus.CONFIRMED && appointment.isPlanned) Messages.wardNote(appointment)?.let { (t, b) -> notify(appointment.patientId, t, b) }
     }
 
     override suspend fun resolveChangeRequest(request: ChangeRequest, approve: Boolean, staffNote: String): Result<Unit> = runCatching {
@@ -435,6 +437,7 @@ class FirebaseRepository : Repository {
         )
         ref.set(a.toMap()).await()
         if (a.isPlanned) notify(a.patientId, Messages.scheduledTitle(a.type), Messages.scheduledBody(a.type, a.dateTime))
+        if (a.isPlanned) Messages.wardNote(a)?.let { (t, b) -> notify(a.patientId, t, b) }
     }
 
     override suspend fun moveAppointment(appointment: Appointment, newDateTime: Long, reason: String): Result<Unit> = runCatching {
@@ -442,6 +445,7 @@ class FirebaseRepository : Repository {
         if (appointment.dateTime > now()) openSlotFor(appointment)
         col("appointments").document(appointment.id).update(mapOf("dateTime" to newDateTime, "patientConfirmedAt" to 0L)).await()
         notify(appointment.patientId, Messages.movedTitle(), Messages.movedBody(appointment, newDateTime, reason))
+        Messages.wardNote(appointment)?.let { (t, b) -> notify(appointment.patientId, t, b) }
     }
 
     override fun followUpRequests(user: UserProfile) =

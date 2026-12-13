@@ -262,9 +262,9 @@ private fun HomeScreen(vm: AppViewModel, nav: NavHostController, padding: Paddin
                         Text("Token ${next.queueNumber}",
                             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
-                    Text(PrepGuide.whatToExpect(next.type), style = MaterialTheme.typography.bodyMedium)
+                    Text(com.nmconnect.ui.common.tr(PrepGuide.whatToExpect(next.type)), style = MaterialTheme.typography.bodyMedium)
                     Row {
-                        TextButton(onClick = { nav.navigate("prep/${next.type.name}") }) { Text("How to prepare") }
+                        TextButton(onClick = { nav.navigate("prep/${next.type.name}") }) { Text(com.nmconnect.ui.common.tr("How to prepare")) }
                         TextButton(onClick = { nav.navigate("change/${next.id}") }) { Text("Need to change it?") }
                     }
                 }
@@ -284,7 +284,7 @@ private fun HomeScreen(vm: AppViewModel, nav: NavHostController, padding: Paddin
                     Spacer(Modifier.width(14.dp))
                     Column {
                         Text("Your report is ready", fontWeight = FontWeight.SemiBold)
-                        Muted(fresh.joinToString { it.title } + ". Tap to read it.")
+                        Muted(fresh.joinToString { com.nmconnect.ui.common.tr(it.title) } + ". Tap to read it.")
                     }
                 }
             }
@@ -358,7 +358,7 @@ private fun AppointmentCard(a: Appointment, nav: NavHostController, pendingReque
             TextButton(onClick = { vm.openFile(context, a.requisitionUrl) }) { Text("View requisition form") }
         }
         if (a.isActive) Row {
-            TextButton(onClick = { nav.navigate("prep/${a.type.name}") }) { Text("How to prepare") }
+            TextButton(onClick = { nav.navigate("prep/${a.type.name}") }) { Text(com.nmconnect.ui.common.tr("How to prepare")) }
             if (pendingRequest) TextButton(onClick = {}, enabled = false) { Text("We're looking at your request") }
             else TextButton(onClick = { nav.navigate("change/${a.id}") }) { Text(if (a.isPlanned) "Need to change it?" else "Cancel request") }
         }
@@ -503,7 +503,7 @@ private fun BookScreen(vm: AppViewModel, nav: NavHostController, padding: Paddin
         }
         type?.takeIf { it != ServiceType.OPD_CONSULT }?.let { t ->
             item { SectionTitle("What to expect") }
-            item { Text(PrepGuide.whatToExpect(t), style = MaterialTheme.typography.bodyMedium) }
+            item { Text(com.nmconnect.ui.common.tr(PrepGuide.whatToExpect(t)), style = MaterialTheme.typography.bodyMedium) }
             item { SectionTitle("How to prepare") }
             item { Bullets(PrepGuide.forType(t)) }
         }
@@ -825,7 +825,7 @@ private fun DoctorsScreen(vm: AppViewModel, padding: PaddingValues) {
 private fun PrepScreen(padding: PaddingValues, typeArg: String?) {
     var type by rememberSaveable { mutableStateOf(ServiceType.entries.firstOrNull { it.name == typeArg } ?: ServiceType.PET_CT_FDG) }
     Screen(padding) {
-        item { com.nmconnect.ui.common.SearchPicker("Choose a scan or therapy", ServiceType.entries.filter { it != ServiceType.OPD_CONSULT }, type, { it.label }, { it.group.ifEmpty { it.category.label } }, { it.keywords }) { type = it } }
+        item { com.nmconnect.ui.common.SearchPicker(com.nmconnect.ui.common.tr("Choose a scan or therapy"), ServiceType.entries.filter { it != ServiceType.OPD_CONSULT }, type, { it.label }, { it.group.ifEmpty { it.category.label } }, { it.keywords }) { type = it } }
         item { SectionTitle(type.label) }
         item { Bullets(PrepGuide.forType(type)) }
         item { Muted("General guidance. Always follow the specific instructions given by your department.") }

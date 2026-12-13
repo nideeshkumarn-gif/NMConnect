@@ -589,6 +589,7 @@ private fun AddDoctorCard(vm: AppViewModel) {
 }
 
 /** Add a new doctor ([existing] = null) or edit an existing one. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun DoctorForm(vm: AppViewModel, existing: com.nmconnect.data.Doctor?, onSaved: () -> Unit) {
     val key = existing?.id ?: "new"
@@ -602,7 +603,7 @@ private fun DoctorForm(vm: AppViewModel, existing: com.nmconnect.data.Doctor?, o
         OutlinedTextField(designation, { designation = it }, label = { Text("Designation") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(hours, { hours = it }, label = { Text("OPD hours") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         Muted("OPD days")
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             dayNames.forEachIndexed { i, label ->
                 val day = i + 1
                 FilterChip(

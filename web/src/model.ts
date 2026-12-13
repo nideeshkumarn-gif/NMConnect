@@ -159,7 +159,7 @@ export const SEX_LABEL: Record<Sex, string> = { MALE: "Male", FEMALE: "Female", 
 export type Mobility = "WALKING" | "WHEELCHAIR" | "BEDRIDDEN";
 export const MOBILITY_LABEL: Record<Mobility, string> = { WALKING: "Walking", WHEELCHAIR: "Wheelchair", BEDRIDDEN: "Bed-ridden" };
 export type PersonCategory = "SERVICE" | "VETERAN" | "CIVIL";
-export const PERSON_CATEGORY_LABEL: Record<PersonCategory, string> = { SERVICE: "Service", VETERAN: "Veteran", CIVIL: "Civil" };
+export const PERSON_CATEGORY_LABEL: Record<PersonCategory, string> = { SERVICE: "Service", VETERAN: "Veteran", CIVIL: "Civilian" };
 export type Relation = "SELF" | "SPOUSE" | "SON" | "DAUGHTER" | "FATHER" | "MOTHER" | "OTHER";
 export const RELATION_LABEL: Record<Relation, string> = {
   SELF: "Self", SPOUSE: "Spouse", SON: "Son", DAUGHTER: "Daughter", FATHER: "Father", MOTHER: "Mother", OTHER: "Other",
@@ -557,6 +557,12 @@ export const Rules = {
 // ---------- Text of notifications sent to patients (same warm wording as the app) ----------
 
 export const Messages = {
+  /** Ward (and ICU) patients are also asked to tell the ward's nursing officer. Fixed text: the Android app translates it. */
+  wardNote(source: Source): [string, string] | null {
+    return source === "WARD" || source === "ICU"
+      ? ["Please tell your ward's nursing officer", "Your date with us is now confirmed. Please also tell the nursing officer of your ward about this date, so they can get you ready and send you to us on time."]
+      : null;
+  },
   scheduledTitle(type: ServiceType) {
     return SERVICE_TYPES[type].category === "THERAPY" ? "Your therapy date is set" : "We've booked a time for you";
   },
