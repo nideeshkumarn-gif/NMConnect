@@ -489,3 +489,6 @@ button.team-post:disabled { opacity: 1; cursor: default; }
 .pt-scan { min-width: 170px; }
 .pt-scan .pl-badge { white-space: normal; margin: 1px 0; }
 .cat-tag { display: inline-block; border-radius: 6px; padding: 1px 8px; font-size: 0.8rem; font-weight: 600; background: var(--second-soft); color: var(--second); white-space: nowrap; }
+.time-edit { width: 140px; padding: 4px 8px; font-weight: 600; }
+.notes-btn { padding: 4px 10px; font-size: 0.82rem; }
+.modal { text-align: left; white-space: normal; }

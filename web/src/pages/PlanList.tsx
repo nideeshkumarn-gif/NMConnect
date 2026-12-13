@@ -7,6 +7,7 @@ import { Card, Empty, Muted, OpenFileButton, PriorityTag, StatusChip } from "../
 import { UnplanDialog, dragAppt } from "./Calendar";
 import { PlanState, isFor, planState, usePeople } from "./Patients";
 import { DetailsDialog, MissingTag } from "./ScanDetails";
+import { NotesButton } from "./Team";
 
 const SERVICE_SHORT = { SERVICE: "Serving", VETERAN: "Veteran", CIVIL: "Civilian" } as const;
 
@@ -83,6 +84,7 @@ export function PatientBoard({ onDragType }: { onDragType: (a: Appointment) => v
                     <td><PriorityTag a={a} />{a.source === "OPD" && !a.priorityReason && <Muted>OPD</Muted>}</td>
                     <td>{a.requisitionUrl ? <OpenFileButton fileRef={a.requisitionUrl} label="View" /> : <Muted>None</Muted>}</td>
                     <td className="actions nowrap">
+                      <NotesButton a={a} />
                       {st === "planned" && a.status !== "CHECKED_IN" && <button className="btn-outline" onClick={() => setUnplanning(a)}>Unplan</button>}
                     </td>
                   </tr>

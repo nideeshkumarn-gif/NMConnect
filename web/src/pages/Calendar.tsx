@@ -7,6 +7,7 @@ import { Card, Modal, Muted, OpenFileButton, PriorityTag, StatusChip } from "../
 import { downloadText, worklistCsv, worklistFileName } from "../worklist";
 import { AddPatientDialog, DetailsDialog, MissingTag } from "./ScanDetails";
 import { isFor, servingLine, usePeople } from "./Patients";
+import { NotesButton } from "./Team";
 
 /** Drag data type for an appointment id (from the planning list or a calendar day). */
 export const DRAG_TYPE = "application/x-nm-appointment";
@@ -153,16 +154,16 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
               <tbody>
                 {pickedList.map((a) => { const movable = canMove(a); return (
                   <tr key={a.id} draggable={movable} onDragStart={(e) => dragAppt(e, a)} className={`pl-row-planned ${movable ? "draggable" : ""}`}>
-                    <td className="nowrap">{movable && <span className="drag-handle" aria-hidden>⠿ </span>}{Dates.time(a.dateTime)}</td>
+                    <td className="nowrap">{movable && <span className="drag-handle" aria-hidden>⠿ </span>}{movable && a.source === "OPD" ? <TimeEdit a={a} /> : Dates.time(a.dateTime)}</td>
                     <td>
                       <b>{a.patientName}</b><PriorityTag a={a} /> <MissingTag a={a} p={personOf(a)} />
                       {servingLine(personOf(a)) && <Muted>{servingLine(personOf(a))}</Muted>}
                     </td>
                     <td>{SERVICE_TYPES[a.type].category === "PET" ? (a.petCategory ? <span className="cat-tag">{PET_CATEGORY_LABEL[a.petCategory]}</span> : <span className="muted">Category not set</span>) : null}</td>
-                    <td>{a.doctorName}</td>
                     <td><StatusChip status={a.status} /></td>
                     <td className="nowrap">{a.requisitionUrl ? <OpenFileButton fileRef={a.requisitionUrl} label="Requisition" /> : <span className="muted">No form</span>}</td>
                     <td className="nowrap actions">
+                      <NotesButton a={a} />
                       <button className="btn-outline" onClick={() => setEditing(a)}>Details</button>
                       {movable && <button className="btn-outline" onClick={() => setMoving(a)}>Move</button>}
                       {movable && <button className="btn-outline" onClick={() => setUnplanning(a)}>Unplan</button>}
@@ -315,5 +316,26 @@ export function UnplanDialog({ a, onClose }: { a: Appointment; onClose: () => vo
         <button disabled={busy} onClick={async () => { if (await run(() => staff.unplan(a, reason), `${a.patientName} is back on the to-be-planned list.`)) onClose(); }}>Unplan</button>
       </div>
     </Modal>
+  );
+}
+
+/** Reporting time for an OPD patient, changeable in place (same day); the patient is told the new time. */
+function TimeEdit({ a }: { a: Appointment }) {
+  const { staff, run, busy } = useApp();
+  const d = new Date(a.dateTime);
+  const p = (n: number) => String(n).padStart(2, "0");
+  const value = `${p(d.getHours())}:${p(d.getMinutes())}`;
+  return (
+    <input
+      type="time" className="time-edit" value={value} disabled={busy} step={900} aria-label={`Reporting time for ${a.patientName}`}
+      title="OPD patient: change the reporting time (the patient is told)"
+      onChange={(e) => {
+        const [hh, mm] = e.target.value.split(":").map(Number);
+        if (Number.isNaN(hh)) return;
+        const at = Dates.at(Dates.startOfDay(a.dateTime), hh, mm || 0);
+        if (at !== a.dateTime && confirm(`Change ${a.patientName}'s time to ${Dates.time(at)}? The patient will be told.`))
+          run(() => staff.setTime(a, at), `Time changed to ${Dates.time(at)}. ${a.patientName} has been told.`);
+      }}
+    />
   );
 }

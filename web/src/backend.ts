@@ -144,6 +144,14 @@ export class Staff {
     if (ward) await this.notify(a.patientId, ward);
   }
 
+  /** Changes only the reporting time on the same day (e.g. for an OPD patient); the patient is told. */
+  async setTime(a: Appointment, dateTime: number) {
+    if (!a.dateTime || dateTime === a.dateTime) return;
+    if (!Dates.sameDay(a.dateTime, dateTime)) throw new Error("Use Move to change the date.");
+    await this.d.update("appointments", a.id, { dateTime, patientConfirmedAt: 0 });
+    await this.notify(a.patientId, Messages.timeChanged(a, dateTime));
+  }
+
   /**
    * Takes a planned scan off its date and puts the patient back on the "to be planned" list.
    * The old time is offered to others waiting, and the patient is told gently.

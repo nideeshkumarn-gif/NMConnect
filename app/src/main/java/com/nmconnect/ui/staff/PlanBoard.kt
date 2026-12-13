@@ -140,6 +140,7 @@ fun PatientBoard(
                         if (!planned) Button(onClick = { onPick(a) }, enabled = !busy) { Text("Give a date") }
                         if (canMove(a)) {
                             OutlinedButton(onClick = { onPick(a) }, enabled = !busy) { Text("Move") }
+                            if (a.source == com.nmconnect.data.PatientSource.OPD) TimeButton(vm, a, busy)
                             UnplanButton(vm, a, busy)
                         }
                     }
@@ -149,6 +150,32 @@ fun PatientBoard(
         }
         if (list.size > 8) TextButton(onClick = { showAll = !showAll }) { Text(if (showAll) "Show fewer" else "Show all ${list.size}") }
     }
+}
+
+/** OPD patients: change the reporting time on the same day; the patient is told. */
+@Composable
+fun TimeButton(vm: AppViewModel, a: Appointment, busy: Boolean) {
+    var open by remember { mutableStateOf(false) }
+    var time by remember { mutableStateOf<LocalTime?>(Dates.toLocalDateTime(a.dateTime).toLocalTime()) }
+    TextButton(onClick = { open = true }) { Text("Time") }
+    if (open) AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text("Reporting time for ${a.patientName}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Muted("${a.type.label} · ${Dates.date(a.dateTime)} · now ${Dates.time(a.dateTime)}")
+                WrapChips(Dates.slots, time, { Dates.slotLabel(it) }) { time = it }
+                Muted("The patient is told the new time. The date stays the same.")
+            }
+        },
+        confirmButton = {
+            val t = time
+            Button(enabled = !busy && t != null, onClick = {
+                if (t != null) vm.changeTime(a, Dates.millis(Dates.toLocalDate(a.dateTime), t)) { open = false }
+            }) { Text("Change time") }
+        },
+        dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } },
+    )
 }
 
 /** Takes a planned patient off their date and back onto the unplanned list, with an optional reason for the patient. */

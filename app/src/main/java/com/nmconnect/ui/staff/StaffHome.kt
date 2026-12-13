@@ -564,6 +564,7 @@ private fun DayPlanner(
         plannedToday.sortedBy { it.dateTime }.forEach { a ->
             PlanPatientRow(vm, a, people.firstOrNull { it.id == a.personId }, Dates.time(a.dateTime) + if (a.patientConfirmedAt > 0) " ✓" else "") { nav.navigate("details/${a.id}") }
             if (a.status == AppointmentStatus.CONFIRMED || a.status == AppointmentStatus.REQUESTED) Row {
+                if (a.source == PatientSource.OPD) TimeButton(vm, a, busy)
                 MoveButton(vm, a, config, busy)
                 UnplanButton(vm, a, busy)
             }

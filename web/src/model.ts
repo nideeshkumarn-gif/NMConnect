@@ -629,6 +629,10 @@ export const Messages = {
     const why = reason.trim() ? ` Reason: ${reason.trim().replace(/[.\s]+$/, "")}.` : "";
     return ["Your appointment date has changed", `Your ${serviceLabel(a.type)} is now on ${Dates.dateTime(dateTime)} (it was ${Dates.date(a.dateTime)}).${why} We're sorry for any inconvenience. If the new date is difficult, just let us know in the app.`];
   },
+  /** Same text as Messages.timeChangedBody in DemoRepository.kt. */
+  timeChanged(a: Appointment, dateTime: number): [string, string] {
+    return ["Your reporting time has changed", `Please come at ${Dates.time(dateTime)} on ${Dates.date(dateTime)} for your ${serviceLabel(a.type)} (the date is the same). We're sorry for the change.`];
+  },
   /** Same text as Messages.unplannedBody in DemoRepository.kt. */
   appointmentUnplanned(a: Appointment, reason: string): [string, string] {
     const why = reason.trim() ? ` Reason: ${reason.trim().replace(/[.\s]+$/, "")}.` : "";

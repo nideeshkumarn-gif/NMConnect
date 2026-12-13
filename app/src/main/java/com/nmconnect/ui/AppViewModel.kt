@@ -190,6 +190,8 @@ class AppViewModel : ViewModel() {
         act(if (a.isPlanned) "Added to ${Dates.date(a.dateTime)}" else "Added to the waiting list", onDone) { repo.addScanPatient(p, a) }
     fun moveAppointment(a: Appointment, newDateTime: Long, reason: String, onDone: () -> Unit = {}) =
         act("Moved. The patient has been told.", onDone) { repo.moveAppointment(a, newDateTime, reason) }
+    fun changeTime(a: Appointment, newDateTime: Long, onDone: () -> Unit = {}) =
+        act("Time changed. The patient has been told.", onDone) { repo.changeTime(a, newDateTime) }
     fun unplan(a: Appointment, reason: String, onDone: () -> Unit = {}) =
         act("${a.patientName} is back on the to-be-planned list.", onDone) { repo.unplanAppointment(a, reason) }
     fun addPersonByStaff(p: Person, onDone: () -> Unit = {}) =

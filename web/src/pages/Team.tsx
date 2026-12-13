@@ -94,6 +94,21 @@ export function StaffNotes({ a }: { a: Appointment }) {
   );
 }
 
+/** "Notes (2)" button for a patient row, with the latest note as a hint; opens the staff notes. */
+export function NotesButton({ a }: { a: Appointment }) {
+  const [open, setOpen] = useState(false);
+  const notes = useNotes().filter((x) => x.appointmentId === a.id);
+  const last = notes[0];
+  return (
+    <>
+      <button className="btn-outline notes-btn" onClick={() => setOpen(true)} title={last ? `${last.authorName}: ${last.text}` : "Add a staff note"}>
+        💬 {notes.length ? `Notes (${notes.length})` : "Note"}
+      </button>
+      {open && <Modal title={`Staff notes: ${a.patientName}`} onClose={() => setOpen(false)}><StaffNotes a={a} /></Modal>}
+    </>
+  );
+}
+
 function PostCard({ p, staff, isNew, onOpen }: { p: TeamPost; staff: StaffMember[]; isNew: boolean; onOpen: () => void }) {
   return (
     <button type="button" className={`card team-post ${isNew ? "card-hl" : ""}`} onClick={onOpen}>

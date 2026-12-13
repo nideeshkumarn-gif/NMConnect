@@ -414,6 +414,12 @@ class DemoRepository : Repository {
         return Result.success(Unit)
     }
 
+    override suspend fun changeTime(appointment: Appointment, newDateTime: Long): Result<Unit> {
+        appointments.update { l -> l.map { if (it.id == appointment.id) it.copy(dateTime = newDateTime, patientConfirmedAt = 0L) else it } }
+        notify(appointment.patientId, Messages.timeChangedTitle(), Messages.timeChangedBody(appointment, newDateTime))
+        return Result.success(Unit)
+    }
+
     override suspend fun unplanAppointment(appointment: Appointment, reason: String): Result<Unit> {
         if (!appointment.isPlanned) return Result.success(Unit)
         if (appointment.isScan && appointment.dateTime > now()) openSlotFor(appointment)
@@ -638,6 +644,10 @@ object Messages {
     fun followUpReplyTitle() = "A reply from the department"
     fun followUpReplyBody(text: String) = "${text.ifBlank { "We've sent you a file." }} You can see it in the app under Follow-up."
 
+    /** Same text as Messages.timeChanged in web/src/model.ts. */
+    fun timeChangedTitle() = "Your reporting time has changed"
+    fun timeChangedBody(a: Appointment, newDateTime: Long) =
+        "Please come at ${Dates.time(newDateTime)} on ${Dates.date(newDateTime)} for your ${a.type.label} (the date is the same). We're sorry for the change."
     /** Same text as Messages.appointmentUnplanned in web/src/model.ts. */
     fun unplannedTitle() = "Your scan date will be planned again"
     fun unplannedBody(a: Appointment, reason: String) =
