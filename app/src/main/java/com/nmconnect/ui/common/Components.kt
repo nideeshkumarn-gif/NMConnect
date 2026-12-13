@@ -81,7 +81,7 @@ object Warm {
 
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = modifier.padding(top = 12.dp, bottom = 4.dp))
+    Text(tr(text), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = modifier.padding(top = 12.dp, bottom = 4.dp))
 }
 
 @Composable
@@ -115,7 +115,7 @@ fun StatusChip(status: AppointmentStatus, forPatient: Boolean = false) {
 
 @Composable
 fun Muted(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(tr(text), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 fun LazyListScope.emptyState(show: Boolean, text: String) {
@@ -131,7 +131,7 @@ fun Bullets(items: List<String>) {
         items.forEach { line ->
             Row {
                 Box(Modifier.padding(top = 8.dp, end = 12.dp).size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondary))
-                Text(line, style = MaterialTheme.typography.bodyMedium)
+                Text(tr(line), style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
@@ -171,13 +171,19 @@ fun DateField(
     }
 }
 
-/** Horizontally scrolling single-choice chips. */
+/**
+ * Single-choice chips that wrap onto the next line, so no chip is ever cut off at the edge of the
+ * screen (the old scrolling row hid the last chip on narrow phones and with large font sizes).
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun <T> ChoiceChips(options: List<T>, selected: T?, label: (T) -> String, onSelect: (T) -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+    androidx.compose.foundation.layout.FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         options.forEach { o ->
             FilterChip(selected = o == selected, onClick = { onSelect(o) }, label = { Text(label(o)) })
-            Spacer(Modifier.width(8.dp))
         }
     }
 }

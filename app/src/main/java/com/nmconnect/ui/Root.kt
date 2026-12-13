@@ -374,8 +374,8 @@ fun NotificationsScreen(vm: AppViewModel, padding: PaddingValues) {
         emptyState(list.isEmpty(), "All quiet for now. We'll let you know when there's news.")
         items(list, key = { it.id }) { n ->
             InfoCard(highlight = !n.read, onClick = { if (!n.read) vm.markRead(n.id) }) {
-                Text(n.title, fontWeight = FontWeight.SemiBold)
-                Text(n.body, style = MaterialTheme.typography.bodyMedium)
+                Text(com.nmconnect.ui.common.tr(n.title), fontWeight = FontWeight.SemiBold)
+                Text(com.nmconnect.ui.common.tr(n.body), style = MaterialTheme.typography.bodyMedium)
                 Muted(com.nmconnect.data.Dates.dateTime(n.createdAt))
             }
         }

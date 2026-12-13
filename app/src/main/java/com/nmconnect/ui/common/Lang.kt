@@ -40,7 +40,8 @@ object LangSettings {
     private const val PREFS = "language"
     var current by mutableStateOf(Language.EN)
         private set
-    private var appContext: Context? = null
+    internal var appContext: Context? = null
+        private set
 
     fun init(context: Context) {
         appContext = context.applicationContext
@@ -59,8 +60,41 @@ fun tr(english: String): String {
     val l = LangSettings.current
     if (l == Language.EN) return english
     val i = KEYS.indexOf(english)
-    if (i < 0) return english
-    return TRANSLATIONS[l]?.getOrNull(i) ?: english
+    if (i >= 0) TRANSLATIONS[l]?.getOrNull(i)?.let { return it }
+    return GuideText.forLanguage(l)[english.trim()] ?: english
+}
+
+/**
+ * Longer patient texts (scan preparation, what to expect, radiation safety, fixed notifications) are
+ * translated in assets/i18n/<code>.json as {"English sentence": "translation"}. Keyed by the English
+ * text, so a native speaker can review a file without touching the code. Missing entries stay in English.
+ */
+private object GuideText {
+    private val cache = HashMap<Language, Map<String, String>>()
+
+    /**
+     * Medical instructions are only shown in a language once a full translation exists. Until then a
+     * language shows them in the closest language most of its readers also read (Hindi, Urdu, Marathi),
+     * or in English. A new assets/i18n/<code>.json replaces the fallback automatically.
+     */
+    private val FALLBACK = mapOf(
+        Language.BRX to Language.HI, Language.DOI to Language.HI, Language.MAI to Language.HI,
+        Language.SA to Language.HI, Language.SAT to Language.HI, Language.KOK to Language.MR,
+        Language.KS to Language.UR, Language.SD to Language.UR, Language.MNI to Language.EN,
+    )
+
+    fun forLanguage(l: Language): Map<String, String> = cache.getOrPut(l) {
+        load(l) ?: FALLBACK[l]?.let { load(it) } ?: emptyMap()
+    }
+
+    private fun load(l: Language): Map<String, String>? {
+        if (l == Language.EN) return null
+        val ctx = LangSettings.appContext ?: return null
+        return runCatching {
+            val json = org.json.JSONObject(ctx.assets.open("i18n/${l.code}.json").bufferedReader(Charsets.UTF_8).use { it.readText() })
+            json.keys().asSequence().associateWith { json.getString(it) }
+        }.getOrNull()
+    }
 }
 
 private val KEYS = listOf(
