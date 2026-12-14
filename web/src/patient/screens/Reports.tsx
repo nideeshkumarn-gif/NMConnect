@@ -21,6 +21,7 @@ export function ReportsScreen() {
       )}
       <SectionTitle>Ready</SectionTitle>
       {loaded && !reports.length && <Empty>No reports yet. We'll let you know the moment one is ready.</Empty>}
+      {loaded && !reports.length && <Muted>Had a scan with us before you installed the app? Show this app at reception and we'll add your earlier visits and reports to it.</Muted>}
       {reports.map((r) => {
         const gamma = r.type && SERVICE_TYPES[r.type]?.category === "GAMMA";
         return (

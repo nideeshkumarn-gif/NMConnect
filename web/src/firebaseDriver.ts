@@ -254,6 +254,16 @@ export class FirebaseDriver implements Driver {
     return "fs://" + meta.id;
   }
 
+  async query(col: Collection, field: string, value: string) {
+    const snap = await getDocs(query(collection(this.db, col), where(field, "==", value)));
+    return snap.docs.map((d) => ({ ...d.data(), id: d.id }));
+  }
+
+  async setFileOwner(ref: string, patientId: string) {
+    if (!ref.startsWith("fs://")) return;
+    await updateDoc(doc(this.db, "files", ref.slice(5)), { patientId });
+  }
+
   async fetchFile(ref: string): Promise<LocalFile> {
     if (!ref.startsWith("fs://")) throw new Error("Unknown file");
     const meta = doc(this.db, "files", ref.slice(5));

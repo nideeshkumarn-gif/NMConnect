@@ -95,6 +95,9 @@ export class DemoDriver implements Driver {
         xa("x17", "x117", "Raghav Menon", "PET_CT_FDG", 0, { diagnosis: "Sepsis, ? occult malignancy", indication: "Source of infection", petCategory: "FOLLOW_UP", source: "ICU", createdAt: now - 86_400_000 }),
         xa("x18", "x118", "Tenzing Bhutia", "PET_CT_FDG", 0, { diagnosis: "Ca stomach", indication: "Post-treatment follow-up", petCategory: "FOLLOW_UP", source: "WARD", createdAt: now - 5 * 86_400_000 }),
         xa("x19", "x119", "Farida Begum", "PET_CT_FDG", 0, { diagnosis: "Ca ovary", indication: "Recurrence", petCategory: "RECURRENCE", source: "WARD", unavailableDates: [Dates.addDays(today, nextDow(3))], createdAt: now - 2 * 86_400_000 }),
+        // Added at reception from the paper register; Ravi Menon has since installed the app (round 16 linking demo).
+        xa("x20", "x120", "Ravi Menon", "BONE_SCAN", at(-3, 10, 0), { status: "REPORT_READY", diagnosis: "Ca prostate", indication: "Staging", referrerSpeciality: "Urology" }),
+        xa("x21", "x121", "Kamala Menon", "THYROID_SCAN", 0, { diagnosis: "Thyroid nodule", indication: "Hot vs cold nodule", referrerSpeciality: "Endocrinology" }),
         { id: "a8", personId: "pp2", patientId: "p2", patientName: p2, type: "RENAL_DMSA", dateTime: at(-1, 9, 30), doctorName: "Dr. S. Iyer", status: "COMPLETED", notes: "", queueNumber: 2, createdAt: now },
       ],
       changeRequests: [
@@ -103,6 +106,7 @@ export class DemoDriver implements Driver {
       reports: [
         { id: "rep1", patientId: "p1", personId: "pp1", patientName: p1, type: "BONE_SCAN", appointmentId: "a2", title: "Whole-body bone scan", summary: "No scintigraphic evidence of skeletal metastases. (Sample text for demo.)", fileUrl: "", readyAt: at(-8, 15), collectedAt: 0, collectedBy: "", collectedByMobile: "" },
         { id: "rep2", patientId: "p2", personId: "pp2", patientName: p2, type: "PET_CT_FDG", appointmentId: "a14", title: "FDG PET-CT", summary: "", fileUrl: "", readyAt: at(-20, 15), collectedAt: at(-18, 11), collectedBy: "Priya Menon (wife)", collectedByMobile: "+91 90000 00009" },
+        { id: "rep9", patientId: "", personId: "x120", patientName: "Ravi Menon", type: "BONE_SCAN", appointmentId: "x20", title: "Whole-body bone scan", summary: "No scintigraphic evidence of skeletal metastases. (Sample text for demo.)", fileUrl: "", readyAt: at(-1, 15), collectedAt: 0, collectedBy: "", collectedByMobile: "" },
         // Older reports, for the storage page: some ready to archive, one archived, one the patient asked for again.
         { id: "rep3", patientId: "p1", personId: "pp1", patientName: p1, type: "THYROID_SCAN", appointmentId: "", title: "Thyroid scan", summary: "", fileUrl: "fs://demo-old1", readyAt: at(-130, 15), collectedAt: 0, collectedBy: "", collectedByMobile: "", openedAt: at(-129, 19) },
         { id: "rep4", patientId: "", personId: "x101", patientName: "Vikram Singh", type: "PET_CT_FDG", appointmentId: "", title: "FDG PET-CT", summary: "", fileUrl: "fs://demo-old2", readyAt: at(-100, 15), collectedAt: at(-95, 11), collectedBy: "Self", collectedByMobile: "" },
@@ -159,10 +163,14 @@ export class DemoDriver implements Driver {
         xp("x116", "Sarita Devi", "FEMALE", 55, "SERVICE", "Sub Maj", "Ram Prasad", "SPOUSE", "+91 90000 01116", "1 Bihar"),
         xp("x117", "Raghav Menon", "MALE", 48, "SERVICE", "Col", "Raghav Menon", "SELF", "+91 90000 01117", "HQ EC"),
         xp("x118", "Tenzing Bhutia", "MALE", 59, "VETERAN", "Hav (Retd)", "Tenzing Bhutia", "SELF", "+91 90000 01118"),
+        xp("x120", "Ravi Menon", "MALE", 58, "VETERAN", "Sub (Retd)", "Ravi Menon", "SELF", "09000000007"),
+        xp("x121", "Kamala Menon", "FEMALE", 81, "VETERAN", "Sub (Retd)", "Ravi Menon", "MOTHER", "+91 90000 00007"),
         xp("x119", "Farida Begum", "FEMALE", 57, "SERVICE", "Sub", "Imran Khan", "SPOUSE", "+91 90000 01119", "5 Assam"),
         { id: "pp1", accountId: "p1", name: p1, sex: "FEMALE", age: 52, mobility: "WALKING", category: "SERVICE", servingName: "Suresh Sharma", servingRank: "Lt Col", relation: "SPOUSE", mobile: "+91 90000 00001", hospitalId: "NM-2026-0142", createdAt: now },
         { id: "pp1b", accountId: "p1", name: "Suresh Sharma", sex: "MALE", age: 55, mobility: "WALKING", category: "SERVICE", servingName: "Suresh Sharma", servingRank: "Lt Col", relation: "SELF", mobile: "+91 90000 00001", hospitalId: "NM-2026-0311", createdAt: now },
         { id: "pp2", accountId: "p2", name: p2, sex: "MALE", age: 67, mobility: "WHEELCHAIR", category: "VETERAN", servingName: p2, servingRank: "Sub Maj (Retd)", relation: "SELF", mobile: "+91 90000 00002", hospitalId: "NM-2026-0188", createdAt: now },
+        // Ravi Menon signed up in the app after his scan (no hospital ID typed yet).
+        { id: "pp7", accountId: "s7", name: "Ravi Menon", sex: "MALE", age: 58, mobility: "WALKING", category: "VETERAN", servingName: "Ravi Menon", servingRank: "Sub (Retd)", relation: "SELF", mobile: "+91 90000 00007", hospitalId: "", createdAt: now - 3_600_000 },
         { id: "pp3", accountId: "p3", name: "Lakshmi Nair", sex: "FEMALE", age: 71, mobility: "BEDRIDDEN", category: "CIVIL", servingName: "", servingRank: "", relation: "SELF", mobile: "+91 90000 00003", hospitalId: "NM-2026-0203", createdAt: now },
       ],
       scanDays: [
@@ -408,6 +416,13 @@ export class DemoDriver implements Driver {
     await this.set(col, id, { ...(cur ?? {}), ...data });
     return true;
   }
+
+  async query(col: Collection, field: string, value: string) {
+    return this.data[col].filter((r) => r[field] === value).map((r) => ({ ...r }));
+  }
+
+  /** Demo files have no owner record; nothing to change. */
+  async setFileOwner(_ref: string, _patientId: string) {}
 
   async fetchFile(ref: string) {
     const sample = this.demoFile(ref);

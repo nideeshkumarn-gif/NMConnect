@@ -698,6 +698,7 @@ private fun ReportsScreen(vm: AppViewModel, padding: PaddingValues) {
         }
         item { SectionTitle("Ready") }
         emptyState(reports.isEmpty(), "No reports yet. We'll let you know the moment one is ready.")
+        if (reports.isEmpty()) item { Muted(com.nmconnect.ui.common.tr("Had a scan with us before you installed the app? Show this app at reception and we'll add your earlier visits and reports to it.")) }
         items(reports, key = { it.id }) { r ->
             InfoCard(highlight = r.collectedAt == 0L) {
                 Text(r.title, style = MaterialTheme.typography.titleMedium)
@@ -968,7 +969,10 @@ private fun CompleteDetailsCard(vm: AppViewModel, nav: NavHostController) {
 @Composable
 private fun FamilyScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues) {
     val people by vm.people.collectAsStateWithLifecycle()
+    val user by vm.user.collectAsStateWithLifecycle()
     Screen(padding) {
+        // Reception may ask to see this when they add your earlier scans and reports to the app.
+        user?.email?.takeIf { it.isNotBlank() }?.let { item { Muted("Signed in as $it") } }
         item { Muted("Family members under this login.") }
         items(people, key = { it.id.ifEmpty { "self" } }) { p ->
             InfoCard(onClick = { nav.navigate("person/${p.id.ifEmpty { "self" }}") }) {

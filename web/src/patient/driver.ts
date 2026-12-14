@@ -174,7 +174,8 @@ export class PatientFirebaseDriver implements PatientDriver {
 
   async set(col: Collection, id: string | null, data: Record<string, unknown>) {
     const ref = id ? doc(this.db, col, id) : doc(collection(this.db, col));
-    await setDoc(ref, data);
+    // Profiles merge, so fields this app doesn't edit (e.g. the link details staff add) are kept.
+    await setDoc(ref, data, { merge: col === "people" });
     return ref.id;
   }
 

@@ -53,6 +53,7 @@ export const mappers = {
     servingName: s(r.servingName), servingRank: s(r.servingRank), relation: (s(r.relation) || "SELF") as Person["relation"],
     mobile: s(r.mobile), hospitalId: s(r.hospitalId), createdAt: n(r.createdAt), serviceNumber: s(r.serviceNumber), unit: s(r.unit),
     residence: s(r.residence), travelTime: s(r.travelTime), ...(r.addedByStaff === true ? { addedByStaff: true } : {}),
+    mergedInto: s(r.mergedInto), linkedAccountId: s(r.linkedAccountId), linkedAt: n(r.linkedAt), linkedByName: s(r.linkedByName),
   }),
   consults: (r: Row): Consult => ({
     id: r.id, patientId: s(r.patientId), personId: s(r.personId), patientName: s(r.patientName), patientSummary: s(r.patientSummary),

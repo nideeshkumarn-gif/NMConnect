@@ -202,6 +202,16 @@ export interface Person {
   /** Where the patient is staying now, and roughly how long it takes to reach the hospital (round 6). */
   residence?: string;
   travelTime?: string;
+  /**
+   * Linking (round 16): a reception record that staff joined to a profile the patient made in the app. Its scans,
+   * forms and reports were moved to that profile (each record keeps linkedFromPersonId, so it can be undone), and
+   * this record is hidden from lists. "" = not merged.
+   */
+  mergedInto?: string;
+  /** The app account (users/{uid}) this reception record was linked to, who did it and when. */
+  linkedAccountId?: string;
+  linkedAt?: number;
+  linkedByName?: string;
 }
 
 // ---------- Teleconsultation ----------
@@ -605,6 +615,22 @@ export const Rules = {
 // ---------- Text of notifications sent to patients (same warm wording as the app) ----------
 
 export const Messages = {
+  /** Staff linked a patient added at reception to the app account (round 16). Gentle, and says what to do if it's wrong. */
+  recordsLinked(name: string, scans: number, reports: number): [string, string] {
+    const parts = [scans ? `${scans} visit${scans === 1 ? "" : "s"}` : "", reports ? `${reports} report${reports === 1 ? "" : "s"}` : ""].filter(Boolean);
+    const what = parts.length ? ` (${parts.join(" and ")})` : "";
+    return [
+      "Your earlier records are now in the app",
+      `Welcome to NMConnect. We've added ${name.trim() || "your"}${name.trim() ? "'s" : ""} records from the department${what} to your app, so you'll find them under Visits and Reports. If anything there isn't yours, please tell us at reception and we'll put it right.`,
+    ];
+  },
+  /** A link made by mistake was undone. */
+  recordsUnlinked(name: string): [string, string] {
+    return [
+      "We've corrected your records",
+      `Some records for ${name.trim() || "a patient"} were added to your app by mistake, and we've taken them off. We're sorry for the mix-up. If you have any questions, please ask us at reception.`,
+    ];
+  },
   /** An archived report put back in the app because the patient asked. */
   reportRestored(r: { title: string; patientName: string }): [string, string] {
     const whose = r.patientName.trim() ? `${r.patientName}'s ` : "Your ";

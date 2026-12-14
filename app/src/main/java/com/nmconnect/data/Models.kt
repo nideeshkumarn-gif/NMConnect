@@ -243,6 +243,11 @@ data class Person(
     /** Where the patient is staying now, and roughly how long it takes to reach the hospital (free text). */
     val residence: String = "",
     val travelTime: String = "",
+    /**
+     * A reception record that staff linked to a profile the patient made in the app (web dashboard, round 16).
+     * Its scans and reports now sit under that profile, so this record is hidden from lists. "" = not merged.
+     */
+    val mergedInto: String = "",
 ) {
     /** Always-present ID for the worklist: service no, else hospital ID, else "NMC-" + 6 characters of the profile id. */
     val patientCode: String

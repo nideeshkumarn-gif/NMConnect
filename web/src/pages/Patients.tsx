@@ -6,10 +6,15 @@ import {
 } from "../model";
 import { Badge, Card, Chips, Empty, Modal, Muted, PriorityFields, ScanChips, StatusChip } from "../ui";
 import { ReceptionAddDialog } from "./ScanDetails";
+import { LinkBanner, LinkDialog, LinkedNote } from "./Linking";
 
-/** Patient profiles, plus older accounts that have no profile yet. */
+/**
+ * Patient profiles, plus older accounts that have no profile yet. Reception records merged into an app profile
+ * (round 16 linking) are left out: their scans and reports now sit under that profile.
+ */
 export function usePeople() {
-  const { rows: people, loading } = useCollection("people");
+  const { rows: all, loading } = useCollection("people");
+  const people = all.filter((p) => !p.mergedInto);
   const { rows: users, loading: usersLoading } = useCollection("users");
   const withProfile = new Set(people.map((p) => p.accountId));
   const legacy: Person[] = users.filter((u) => !withProfile.has(u.uid)).map((u) => ({
@@ -64,6 +69,9 @@ export function Patients() {
   const [scheduleFor, setScheduleFor] = useState<Person | null>(null);
   const [adding, setAdding] = useState(false);
   const [filter, setFilter] = useState<"ALL" | PlanState>("ALL");
+  const [linkFor, setLinkFor] = useState<Person | null>(null);
+  const { rows: allPeople } = useCollection("people");
+  const mergedOf = (p: Person) => (p.id ? allPeople.filter((x) => x.mergedInto === p.id) : []);
 
   const q = query.trim().toLowerCase();
   const scansOf = (p: Person) => appts.filter((a) => isFor(a, p) && planState(a));
@@ -79,6 +87,7 @@ export function Patients() {
         <h1>Patients</h1>
         <button onClick={() => setAdding(true)}>+ Add patient</button>
       </div>
+      <LinkBanner onOpen={setLinkFor} />
       <div className="row" style={{ alignItems: "center", marginTop: 0 }}>
         <input className="search" style={{ flex: 1, margin: 0 }} placeholder="Search name, hospital ID, mobile, or serving person" value={query} onChange={(e) => setQuery(e.target.value)} autoFocus />
         <div className="seg seg-sm">
@@ -99,7 +108,11 @@ export function Patients() {
                 const tone = scans.some((a) => planState(a) === "unplanned") ? "pl-row-unplanned" : scans.length ? "pl-row-planned" : "";
                 return [
                   <tr key={k} className={tone}>
-                    <td className="pt-name"><b>{p.name}</b>{p.relation !== "SELF" && <Muted>{RELATION_LABEL[p.relation]} of {p.servingName || "account holder"}</Muted>}{p.addedByStaff && <Muted>Added at reception</Muted>}</td>
+                    <td className="pt-name"><b>{p.name}</b>{p.relation !== "SELF" && <Muted>{RELATION_LABEL[p.relation]} of {p.servingName || "account holder"}</Muted>}{p.addedByStaff && !p.accountId && (
+                      <div className="muted">Added at reception · no app yet <button className="btn-text" onClick={() => setLinkFor(p)} title="The patient has the app now: add these records to it">Link to app</button></div>
+                    )}
+                    {p.linkedAccountId && <LinkedNote rec={p} />}
+                    {mergedOf(p).map((r) => <LinkedNote key={r.id} rec={r} label={`Reception record "${r.name}" joined`} />)}</td>
                     <td className="nowrap">{p.sex !== "OTHER" ? SEX_LABEL[p.sex] : ""}{p.age ? ` · ${p.age}` : ""}</td>
                     <td><MobilityChip m={p.mobility} /></td>
                     <td className="pt-cat">
@@ -137,6 +150,7 @@ export function Patients() {
       </Card>
       {scheduleFor && <Schedule patient={scheduleFor} onClose={() => setScheduleFor(null)} />}
       {adding && <ReceptionAddDialog onClose={() => setAdding(false)} />}
+      {linkFor && <LinkDialog rec={linkFor} onClose={() => setLinkFor(null)} />}
     </>
   );
 }

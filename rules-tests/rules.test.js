@@ -235,3 +235,91 @@ describe("staff", () => {
     await assertFails(addDoc(collection(as(P1), "auditLog"), { action: "VIEW_FILE", byUid: P1, at: serverTimestamp() }));
   });
 });
+
+// Round 16: a patient added at reception (no app) is linked by staff to the app account they make later.
+describe("linking a reception patient to their app account", () => {
+  const seedReception = () => env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, "people", "rec1"), { accountId: "", name: "Ravi Menon", mobile: "9000000007", addedByStaff: true });
+    await setDoc(doc(db, "appointments", "ra1"), { patientId: "", personId: "rec1", type: "BONE_SCAN", dateTime: 1, status: "REPORT_READY", requisitionUrl: "fs://rf1" });
+    await setDoc(doc(db, "reports", "rr1"), { patientId: "", personId: "rec1", appointmentId: "ra1", title: "Bone scan", fileUrl: "fs://rp1" });
+    await setDoc(doc(db, "files", "rf1"), { patientId: "", size: 100, chunkCount: 1 });
+    await setDoc(doc(db, "files", "rf1", "chunks", "0"), { data: "x" });
+    await setDoc(doc(db, "files", "rp1"), { patientId: "", size: 100, chunkCount: 1 });
+    await setDoc(doc(db, "files", "rp1", "chunks", "0"), { data: "x" });
+  });
+
+  test("before linking, no patient can see a reception patient's records", async () => {
+    await seedReception();
+    for (const uid of [P1, P2]) {
+      const db = as(uid);
+      await assertFails(getDoc(doc(db, "people", "rec1")));
+      await assertFails(getDoc(doc(db, "appointments", "ra1")));
+      await assertFails(getDoc(doc(db, "reports", "rr1")));
+      await assertFails(getDoc(doc(db, "files", "rp1")));
+      await assertFails(getDoc(doc(db, "files", "rp1", "chunks", "0")));
+      await assertFails(getDocs(query(collection(db, "people"), where("accountId", "==", ""))));
+      await assertFails(getDocs(query(collection(db, "appointments"), where("patientId", "==", ""))));
+    }
+  });
+
+  test("a patient can't link records to themselves", async () => {
+    await seedReception();
+    const db = as(P1);
+    await assertFails(updateDoc(doc(db, "people", "rec1"), { accountId: P1 }));
+    await assertFails(updateDoc(doc(db, "appointments", "ra1"), { patientId: P1 }));
+    await assertFails(updateDoc(doc(db, "reports", "rr1"), { patientId: P1 }));
+    await assertFails(updateDoc(doc(db, "files", "rp1"), { patientId: P1 }));
+  });
+
+  test("staff link: records move to the account, the patient can read them, others still can't", async () => {
+    await seedReception();
+    const s = as(STAFF);
+    await assertSucceeds(updateDoc(doc(s, "people", "rec1"), { mergedInto: "pp1", linkedAccountId: P1, linkedAt: 1, linkedBy: STAFF, linkedByName: "Dr Staff" }));
+    await assertSucceeds(updateDoc(doc(s, "appointments", "ra1"), { patientId: P1, personId: "pp1", linkedFromPersonId: "rec1" }));
+    await assertSucceeds(updateDoc(doc(s, "reports", "rr1"), { patientId: P1, personId: "pp1", linkedFromPersonId: "rec1" }));
+    await assertSucceeds(updateDoc(doc(s, "files", "rf1"), { patientId: P1 }));
+    await assertSucceeds(updateDoc(doc(s, "files", "rp1"), { patientId: P1 }));
+    await assertSucceeds(addDoc(collection(s, "notifications"), { userId: P1, title: "Your earlier records are now in the app", body: "x", read: false, createdAt: 1 }));
+    await assertSucceeds(addDoc(collection(s, "auditLog"), { action: "LINK_PATIENT", byUid: STAFF, byName: "Dr Staff", at: serverTimestamp(), patientId: P1, detail: "x" }));
+    await assertSucceeds(addDoc(collection(s, "auditLog"), { action: "UNLINK_PATIENT", byUid: STAFF, byName: "Dr Staff", at: serverTimestamp(), patientId: P1, detail: "x" }));
+
+    const p1 = as(P1);
+    await assertSucceeds(getDoc(doc(p1, "appointments", "ra1")));
+    await assertSucceeds(getDoc(doc(p1, "reports", "rr1")));
+    await assertSucceeds(getDoc(doc(p1, "files", "rp1", "chunks", "0")));
+    await assertSucceeds(getDocs(query(collection(p1, "reports"), where("patientId", "==", P1))));
+    await assertFails(getDoc(doc(p1, "people", "rec1"))); // the merged reception record stays staff only
+    const p2 = as(P2);
+    await assertFails(getDoc(doc(p2, "reports", "rr1")));
+    await assertFails(getDoc(doc(p2, "files", "rp1")));
+    // The patient still can't change the moved records beyond what they always could.
+    await assertFails(updateDoc(doc(p1, "appointments", "ra1"), { linkedFromPersonId: "" }));
+    await assertFails(updateDoc(doc(p1, "reports", "rr1"), { personId: "x" }));
+  });
+
+  test("a relative linked as a new profile is the patient's to edit; only staff can merge or hide a profile", async () => {
+    await seedReception();
+    await assertSucceeds(updateDoc(doc(as(STAFF), "people", "rec1"), { accountId: P1, linkedAccountId: P1, linkedAt: 1 }));
+    const p1 = as(P1);
+    await assertSucceeds(getDoc(doc(p1, "people", "rec1")));
+    await assertSucceeds(setDoc(doc(p1, "people", "rec1"), { name: "Ravi K Menon", accountId: P1 }, { merge: true }));
+    await assertFails(updateDoc(doc(p1, "people", "rec1"), { mergedInto: "pp1" }));
+    await assertFails(updateDoc(doc(p1, "people", "pp1"), { mergedInto: "rec1" }));
+    await assertFails(setDoc(doc(p1, "people", "new1"), { accountId: P1, name: "X", mergedInto: "pp1" }));
+    await assertSucceeds(setDoc(doc(p1, "people", "new2"), { accountId: P1, name: "X" }));
+    await assertFails(updateDoc(doc(p1, "people", "rec1"), { accountId: P2 })); // can't hand it to someone else
+  });
+
+  test("staff unlink: records go back to staff only", async () => {
+    await seedReception();
+    const s = as(STAFF);
+    await updateDoc(doc(s, "reports", "rr1"), { patientId: P1, personId: "pp1", linkedFromPersonId: "rec1" });
+    await updateDoc(doc(s, "files", "rp1"), { patientId: P1 });
+    await assertSucceeds(getDoc(doc(as(P1), "reports", "rr1")));
+    await assertSucceeds(updateDoc(doc(s, "reports", "rr1"), { patientId: "", personId: "rec1", linkedFromPersonId: "" }));
+    await assertSucceeds(updateDoc(doc(s, "files", "rp1"), { patientId: "" }));
+    await assertFails(getDoc(doc(as(P1), "reports", "rr1")));
+    await assertFails(getDoc(doc(as(P1), "files", "rp1", "chunks", "0")));
+  });
+});

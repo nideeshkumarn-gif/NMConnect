@@ -66,11 +66,15 @@ service cloud.firestore {
     }
 
     // Patient profiles. One login (accountId) can hold several: self, spouse, parents, children.
+    // A patient added at reception has accountId "" (staff only) until staff link it to the app account the
+    // patient makes later (round 16): staff set accountId, or merge it into an app profile (mergedInto). Only
+    // staff link or merge; a patient can't hide a profile by marking it merged.
+    function notMerged() { return request.resource.data.get('mergedInto', '') == ''; }
     match /people/{id} {
       allow read: if isStaff() || (signedIn() && resource.data.accountId == request.auth.uid);
-      allow create: if isStaff() || (signedIn() && request.resource.data.accountId == request.auth.uid);
+      allow create: if isStaff() || (signedIn() && request.resource.data.accountId == request.auth.uid && notMerged());
       allow update: if isStaff() ||
-        (signedIn() && resource.data.accountId == request.auth.uid && request.resource.data.accountId == request.auth.uid);
+        (signedIn() && resource.data.accountId == request.auth.uid && request.resource.data.accountId == request.auth.uid && notMerged());
       allow delete: if isStaff();
     }
 
@@ -246,7 +250,7 @@ service cloud.firestore {
       allow read: if isAdmin();
       allow create: if isStaff() && request.resource.data.byUid == request.auth.uid &&
         request.resource.data.at == request.time &&
-        request.resource.data.action in ['VIEW_FILE', 'EXPORT_WORKLIST', 'PRINT_SCHEDULE', 'EXPORT_LIST', 'STAFF_CHANGE', 'NOTIFY_SLOT'] &&
+        request.resource.data.action in ['VIEW_FILE', 'EXPORT_WORKLIST', 'PRINT_SCHEDULE', 'EXPORT_LIST', 'STAFF_CHANGE', 'NOTIFY_SLOT', 'LINK_PATIENT', 'UNLINK_PATIENT'] &&
         request.resource.data.keys().hasOnly(['action', 'byUid', 'byName', 'at', 'fileRef', 'fileName', 'patientId', 'detail']);
       allow update, delete: if false;
     }

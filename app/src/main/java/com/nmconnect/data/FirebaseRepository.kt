@@ -195,7 +195,7 @@ class FirebaseRepository : Repository {
     override fun patients() = listen(col("users").whereEqualTo("role", Role.PATIENT.name)) { it.toUser() }.map { l -> l.sortedBy { it.name } }
     override fun people(user: UserProfile) =
         listen(if (user.role == Role.STAFF) col("people") else col("people").whereEqualTo("accountId", user.uid)) { it.toPerson() }
-            .map { l -> l.sortedBy { it.createdAt } }
+            .map { l -> l.filter { it.mergedInto.isBlank() }.sortedBy { it.createdAt } }
     override fun scanDays() = listen(col("scanDays")) { it.toScanDays() }
     override fun followUps() = listen(col("followUps")) { it.toFollowUp() }.map { l -> l.sortedByDescending { it.updatedAt } }
 
@@ -232,7 +232,8 @@ class FirebaseRepository : Repository {
             accountId = person.accountId.ifBlank { user.uid },
             createdAt = if (person.createdAt == 0L) now() else person.createdAt,
         )
-        ref.set(p.toMap()).await()
+        // Merge: keeps fields this app doesn't know about (e.g. the link details written by the web dashboard).
+        ref.set(p.toMap(), SetOptions.merge()).await()
     }
 
     override suspend fun confirmAttendance(appointment: Appointment): Result<Unit> = runCatching {
@@ -512,7 +513,7 @@ class FirebaseRepository : Repository {
             accountId = if (person.id.isBlank()) appointment.patientId else person.accountId,
             createdAt = if (person.createdAt == 0L) now() else person.createdAt,
         )
-        ref.set(p.toMap()).await()
+        ref.set(p.toMap(), SetOptions.merge()).await()
         col("appointments").document(appointment.id).update(
             mapOf(
                 "personId" to ref.id, "patientName" to p.name.ifBlank { appointment.patientName },
@@ -786,7 +787,7 @@ private fun DocumentSnapshot.toPerson() = Person(
     id, str("accountId"), str("name"), enumOr(getString("sex"), Sex.MALE), long("age").toInt(), enumOr(getString("mobility"), Mobility.WALKING),
     enumOr(getString("category"), PersonCategory.SERVICE), str("servingName"), str("servingRank"), enumOr(getString("relation"), Relation.SELF),
     str("mobile"), str("hospitalId"), long("createdAt"), str("serviceNumber"), str("unit"), getBoolean("addedByStaff") ?: false,
-    str("residence"), str("travelTime"),
+    str("residence"), str("travelTime"), str("mergedInto"),
 )
 
 private fun ScanDays.toMap() = mapOf(

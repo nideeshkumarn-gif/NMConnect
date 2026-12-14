@@ -166,6 +166,8 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   EXPORT_LIST: "Exported a list",
   STAFF_CHANGE: "Changed staff access",
   NOTIFY_SLOT: "Told patients of a free slot",
+  LINK_PATIENT: "Linked a patient to their app",
+  UNLINK_PATIENT: "Undid a patient's app link",
 };
 
 /** Who on the staff opened patients' files or took lists out of the app. Nobody can edit or delete entries. */

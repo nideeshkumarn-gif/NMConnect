@@ -96,7 +96,9 @@ export class PatientActions {
   }
 
   savePerson(p: Person) {
-    const data = { ...strip(p), accountId: p.accountId || this.uid, createdAt: p.createdAt || Date.now() };
+    // Link details are written by staff only (round 16); the driver merges, so they are kept as they are.
+    const { mergedInto: _m, linkedAccountId: _l, linkedAt: _a, linkedByName: _b, ...rest } = strip(p);
+    const data = { ...rest, accountId: p.accountId || this.uid, createdAt: p.createdAt || Date.now() };
     return this.d.set("people", p.id || null, data);
   }
 

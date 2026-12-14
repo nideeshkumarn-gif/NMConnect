@@ -4,6 +4,13 @@ import {
 } from "./model";
 import type { FileMeta } from "./storage";
 import { staffRoleLabel } from "./staffRoles";
+import { fillBlanks } from "./linking";
+
+/** Records that belong to one patient profile (personId) and move with it when staff link it to an app account. */
+const PERSON_RECORDS = ["appointments", "reports", "followUpRequests", "followUps", "therapyPlans"] as const;
+/** Records that hang off an appointment (they follow it on unlink even if made after the link). */
+const APPOINTMENT_RECORDS = ["reports", "followUpRequests", "followUps"] as const;
+const fsRefs = (r: Row) => [r.requisitionUrl, r.fileUrl].filter((u): u is string => typeof u === "string" && u.startsWith("fs://"));
 
 export type Collection =
   | "users" | "appointments" | "changeRequests" | "reports" | "documents" | "doctors" | "holidays" | "notifications" | "openSlots" | "people" | "scanDays" | "followUps" | "consults" | "therapyPlans" | "followUpRequests" | "staffNotes" | "teamPosts" | "appMeta";
@@ -11,7 +18,7 @@ export type Collection =
 export type Row = Record<string, unknown> & { id: string };
 
 /** What the audit log records: a staff member opening a patient's file, or taking a patient list out of the app. */
-export type AuditAction = "VIEW_FILE" | "EXPORT_WORKLIST" | "PRINT_SCHEDULE" | "EXPORT_LIST" | "STAFF_CHANGE" | "NOTIFY_SLOT";
+export type AuditAction = "VIEW_FILE" | "EXPORT_WORKLIST" | "PRINT_SCHEDULE" | "EXPORT_LIST" | "STAFF_CHANGE" | "NOTIFY_SLOT" | "LINK_PATIENT" | "UNLINK_PATIENT";
 export type AuditInfo = { fileRef?: string; fileName?: string; patientId?: string; detail?: string };
 export type AuditEntry = AuditInfo & { id: string; action: AuditAction; byUid: string; byName: string; at: number };
 
@@ -61,6 +68,10 @@ export interface Driver {
   /** Stores a file and returns its reference ("fs://id"). */
   saveFile(patientId: string, file: LocalFile): Promise<string>;
   fetchFile(ref: string): Promise<LocalFile>;
+  /** Rows of a collection where field == value, read once from the server. */
+  query(col: Collection, field: string, value: string): Promise<Row[]>;
+  /** Sets which patient account may open a stored file (files/{id}.patientId; "" = staff only). */
+  setFileOwner(ref: string, patientId: string): Promise<void>;
 
   /** Adds an entry to the append-only audit log (best effort: never blocks or fails the action). */
   audit(action: AuditAction, info?: AuditInfo): void;
@@ -285,6 +296,94 @@ export class Staff {
     await this.d.update("appointments", a.id, { dateTime: 0, status: "REQUESTED", queueNumber: 0, patientConfirmedAt: 0 });
     if (isScan(a.type) && a.dateTime > Date.now()) await this.openSlot(a);
     await this.notify(a.patientId, Messages.appointmentUnplanned(a, reason));
+  }
+
+  /**
+   * Links a patient added at reception to the app account they made later (round 16). Staff check it with the
+   * patient first; nothing is linked automatically. The reception record's scans, requisition forms, reports,
+   * follow-up questions and therapy plans move to the account, so the patient sees them in the app.
+   *
+   * `into`: the app profile that is the same person (the reception record is then merged into it and hidden), or
+   * null to add the reception record to the account as another family profile (e.g. a parent on the same mobile).
+   * Every moved record keeps linkedFromPersonId, so Unlink can put everything back. Returns how many records moved.
+   */
+  async linkPerson(rec: Person, account: { uid: string; email: string; name: string }, into: Person | null): Promise<number> {
+    if (!rec.id) throw new Error("Only patients added at reception can be linked.");
+    if (into && into.accountId !== account.uid) throw new Error("That profile belongs to another app account.");
+    const fresh = await this.d.get("people", rec.id);
+    if (!fresh) throw new Error("This patient record is no longer there.");
+    if (fresh.accountId || fresh.mergedInto) throw new Error("This patient is already linked to an app account.");
+    const me = this.d.currentUser();
+    const now = Date.now();
+    const targetId = into?.id ?? rec.id;
+    // Claim the record first: if anything below fails half way, Unlink puts back whatever had moved.
+    const mark = { linkedAccountId: account.uid, linkedAt: now, linkedBy: me?.uid ?? "", linkedByName: me?.name ?? "" };
+    await this.d.update("people", rec.id, into ? { ...mark, mergedInto: into.id } : { ...mark, accountId: account.uid });
+    if (into) {
+      const blanks = fillBlanks(into, rec);
+      if (Object.keys(blanks).length) await this.d.update("people", into.id, blanks);
+    }
+    let moved = 0, scans = 0, reports = 0;
+    const files = new Set<string>();
+    for (const col of PERSON_RECORDS) {
+      for (const r of await this.d.query(col, "personId", rec.id)) {
+        // A record already on another login is left alone (it is not this reception patient's to move).
+        if (r.patientId && r.patientId !== account.uid) continue;
+        await this.d.update(col, r.id, { patientId: account.uid, personId: targetId, linkedFromPersonId: rec.id });
+        fsRefs(r).forEach((f) => files.add(f));
+        moved++;
+        if (col === "appointments") scans++;
+        if (col === "reports") reports++;
+      }
+    }
+    for (const f of files) await this.d.setFileOwner(f, account.uid);
+    await this.notify(account.uid, Messages.recordsLinked(rec.name, scans, reports));
+    this.d.audit("LINK_PATIENT", {
+      patientId: account.uid,
+      detail: `${rec.name} (added at reception) linked to app account ${account.email || account.name}${into ? `, profile ${into.name}` : ", as a new profile"}: ${moved} record${moved === 1 ? "" : "s"}`,
+    });
+    return moved;
+  }
+
+  /**
+   * Undoes a link made by mistake: every record that came from the reception record (and reports or follow-ups made
+   * since for those scans) goes back to staff only, and the reception record shows again on its own.
+   */
+  async unlinkPerson(rec: Person) {
+    const uid = rec.linkedAccountId ?? "";
+    if (!uid) throw new Error("This patient is not linked to an app account.");
+    let moved = 0;
+    const files = new Set<string>();
+    const back = async (col: Collection, r: Row) => {
+      await this.d.update(col, r.id, { patientId: "", personId: rec.id, linkedFromPersonId: "" });
+      fsRefs(r).forEach((f) => files.add(f));
+      moved++;
+    };
+    const apptIds: string[] = [];
+    const done = new Set<string>();
+    for (const col of PERSON_RECORDS) {
+      for (const r of await this.d.query(col, "linkedFromPersonId", rec.id)) {
+        await back(col, r);
+        done.add(`${col}/${r.id}`);
+        if (col === "appointments") apptIds.push(r.id);
+      }
+    }
+    for (const id of apptIds) {
+      for (const col of APPOINTMENT_RECORDS) {
+        for (const r of await this.d.query(col, "appointmentId", id)) {
+          if (!done.has(`${col}/${r.id}`) && r.patientId === uid) { await back(col, r); done.add(`${col}/${r.id}`); }
+        }
+      }
+    }
+    for (const f of files) await this.d.setFileOwner(f, "");
+    const me = this.d.currentUser();
+    await this.d.update("people", rec.id, {
+      accountId: "", mergedInto: "", linkedAccountId: "", linkedAt: 0, linkedBy: "", linkedByName: "",
+      unlinkedAt: Date.now(), unlinkedByName: me?.name ?? "",
+    });
+    await this.notify(uid, Messages.recordsUnlinked(rec.name));
+    this.d.audit("UNLINK_PATIENT", { patientId: uid, detail: `${rec.name}: link to the app account undone, ${moved} record${moved === 1 ? "" : "s"} back to staff only` });
+    return moved;
   }
 
   /** Saves a patient profile. Returns its id (new profiles get one). */
