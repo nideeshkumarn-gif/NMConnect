@@ -6,7 +6,7 @@ import {
 } from "../model";
 import { Badge, Card, Chips, IconButton, Sym, Empty, Modal, Muted, PriorityFields, ScanChips, StatusChip, shortDate } from "../ui";
 import { ageSex } from "./PlanList";
-import { ReceptionAddDialog } from "./ScanDetails";
+import { EditPersonDialog, ReceptionAddDialog } from "./ScanDetails";
 import { LinkBanner, LinkDialog, LinkedNote } from "./Linking";
 
 /**
@@ -71,6 +71,7 @@ export function Patients() {
   const [adding, setAdding] = useState(false);
   const [filter, setFilter] = useState<"ALL" | PlanState>("ALL");
   const [linkFor, setLinkFor] = useState<Person | null>(null);
+  const [editFor, setEditFor] = useState<Person | null>(null);
   const { rows: allPeople } = useCollection("people");
   const mergedOf = (p: Person) => (p.id ? allPeople.filter((x) => x.mergedInto === p.id) : []);
 
@@ -101,6 +102,7 @@ export function Patients() {
         <span><Badge sym="wheelchair" tone="warn" label="Wheelchair" />Wheelchair</span>
         <span><Badge sym="bed" tone="bad" label="Bed-ridden" />Bed-ridden</span>
         <span><Badge sym="reception" tone="info" label="Added at reception, no app yet" />Added at reception, no app yet</span>
+        <span><i className="legend-sym"><Sym name="edit" /></i>Edit details</span>
         <span><i className="legend-sym"><Sym name="link" /></i>Link to app</span>
       </div>
       <Card>
@@ -136,6 +138,7 @@ export function Patients() {
                       </button>
                     </td>
                     <td className="actions">
+                      <IconButton sym="edit" label={`Edit ${p.name}'s details`} onClick={() => setEditFor(p)} />
                       {reception && <IconButton sym="link" label="Link to app: the patient has the app now, add these records to it" onClick={() => setLinkFor(p)} />}
                       <button className="btn-sm" onClick={() => setScheduleFor(p)}>Schedule</button>
                     </td>
@@ -162,6 +165,7 @@ export function Patients() {
       {scheduleFor && <Schedule patient={scheduleFor} onClose={() => setScheduleFor(null)} />}
       {adding && <ReceptionAddDialog onClose={() => setAdding(false)} />}
       {linkFor && <LinkDialog rec={linkFor} onClose={() => setLinkFor(null)} />}
+      {editFor && <EditPersonDialog person={editFor} onClose={() => setEditFor(null)} />}
     </>
   );
 }

@@ -650,10 +650,8 @@ label.check input { margin-top: 3px; }
 .req-what { margin-top: 3px; font-size: 0.88rem; }
 .table .name-line .badge { margin-left: 0; }
 .pt-legend { margin: 10px 0 12px; }
-.pt-scan .pl-badge { max-width: 210px; }
-.pt-cat .clip { max-width: 210px; }
-.pt-name .clip { max-width: 190px; }
-.pt-scan .pl-badge { max-width: 190px; }
+.pt-cat .clip { max-width: 185px; }
+.pt-scan .pl-badge { max-width: 175px; }
 .pt-name .clip { max-width: 170px; }
 .fu-table .clip { max-width: 180px; }
 /* On a phone, dense tables become one small block per row (no sideways scrolling to reach the buttons). */
@@ -673,3 +671,11 @@ label.check input { margin-top: 3px; }
 .table .name-line .prio { flex-wrap: nowrap; margin-left: 2px; }
 .two-col .table .clip { max-width: 200px; }
 @media (max-width: 1320px) { .two-col .table .clip { max-width: 150px; } }
+/* Edit patient: what will change, shown before saving */
+.edit-changes { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); font-size: 13px; }
+.edit-changes ul { margin: 4px 0 0; padding-left: 18px; }
+.edit-changes s { color: var(--muted); }
+.pt-name-line { display: flex; align-items: center; gap: 6px; }
+.pt-name-line .icon-btn { padding: 2px 5px; min-height: 0; }
+/* A question asked from inside a dialog (e.g. Edit patient) sits on top of that dialog. */
+.modal-back:has(> .modal.ask) { z-index: 20; }

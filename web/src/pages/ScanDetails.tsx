@@ -5,7 +5,8 @@ import {
   PET_CATEGORY_LABEL, PetCategory, SERVICE_TYPES, SEX_LABEL, ScanDetails, ServiceType, Sex, Source, serviceLabel,
 } from "../model";
 import { GAMMA_INDICATIONS, PET_INDICATIONS, RANKS, REFERRER_RANKS, SPECIALITIES } from "../reporterLists";
-import { Badge, Modal, Muted, PriorityFields } from "../ui";
+import { Badge, Modal, Muted, PriorityFields, ask } from "../ui";
+import { editWarning, personChanges } from "../personEdit";
 import { isFor, usePeople } from "./Patients";
 import { SCAN_GROUPS } from "./Calendar";
 import { StaffNotes } from "./Team";
@@ -138,9 +139,45 @@ function DetailsForm({ a, found, onClose }: { a: Appointment; found: Person | un
       </div>
       <div className="modal-actions">
         <button className="btn-outline" onClick={onClose}>Cancel</button>
-        <button disabled={busy || !p.name.trim()} onClick={async () => { if (await run(() => staff.saveDetails(a, p, d, source), "Details saved.")) onClose(); }}>Save</button>
+        <button disabled={busy || !p.name.trim()} onClick={async () => { if (await run(() => staff.saveDetails(a, p, d, source, found), "Details saved.")) onClose(); }}>Save</button>
       </div>
       <StaffNotes a={a} />
+    </Modal>
+  );
+}
+
+/**
+ * Correct a patient's details after they were added (typos in name, mobile, age, sex and so on). Shows what will
+ * change before saving; a patient who uses the app gets an extra check (they entered these details themselves).
+ */
+export function EditPersonDialog({ person, onClose }: { person: Person; onClose: () => void }) {
+  const { staff, run, busy } = useApp();
+  const [p, setP] = useState<Person>(person);
+  const changes = personChanges(person, p);
+  const save = async () => {
+    const warning = editWarning(person, p);
+    if (warning && !(await ask({ title: `Save changes to ${person.name}?`, text: warning, ok: "Checked, save" }))) return;
+    if (await run(() => staff.editPerson(person, p), `${p.name.trim()}'s details saved.`)) onClose();
+  };
+  return (
+    <Modal title={`Edit patient: ${person.name}`} onClose={onClose}>
+      <Muted>
+        {person.accountId ? "This patient uses the app and sees these details there." : person.addedByStaff ? "Added at reception, not on the app yet." : ""}
+        {" "}A corrected name also shows on their scans and reports. Every change is written to the access log.
+      </Muted>
+      <Fields type={null} p={p} setP={setP} d={NO_SCAN_DETAILS} setD={() => undefined} />
+      <div className="edit-changes" aria-live="polite">
+        {changes.length === 0 ? <Muted>No changes yet.</Muted> : (
+          <>
+            <b>{changes.length} change{changes.length === 1 ? "" : "s"}:</b>
+            <ul>{changes.map((c) => <li key={c.field}>{c.label}: <s>{c.from || "blank"}</s> → <b>{c.to || "blank"}</b></li>)}</ul>
+          </>
+        )}
+      </div>
+      <div className="modal-actions">
+        <button className="btn-outline" onClick={onClose}>Cancel</button>
+        <button disabled={busy || !p.name.trim() || !changes.length} onClick={save}>Save changes</button>
+      </div>
     </Modal>
   );
 }

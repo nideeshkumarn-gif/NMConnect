@@ -434,6 +434,18 @@ class DemoRepository : Repository {
         return Result.success(Unit)
     }
 
+    override suspend fun editPersonByStaff(before: Person, after: Person): Result<Unit> {
+        if (after.name.isBlank()) return Result.failure(IllegalArgumentException("Please enter the patient's name."))
+        if (personChanges(before, after).isEmpty()) return Result.success(Unit)
+        // Only the patient fields: the account and link details stay as they were.
+        people.update { l -> l.map { if (it.id == before.id) after.copy(id = it.id, accountId = it.accountId, addedByStaff = it.addedByStaff, createdAt = it.createdAt, mergedInto = it.mergedInto) else it } }
+        val newName = after.name.trim()
+        if (before.name.trim() != newName) {
+            appointments.update { l -> l.map { if (it.personId == before.id && it.patientName.trim() == before.name.trim()) it.copy(patientName = newName) else it } }
+        }
+        return Result.success(Unit)
+    }
+
     override suspend fun saveScanDetails(appointment: Appointment, person: Person): Result<Unit> {
         val p = if (person.id.isBlank()) person.copy(id = id(), accountId = appointment.patientId, createdAt = now()) else person
         people.update { l -> if (l.any { it.id == p.id }) l.map { if (it.id == p.id) p else it } else l + p }

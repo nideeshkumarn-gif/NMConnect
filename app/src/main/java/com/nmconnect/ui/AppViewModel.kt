@@ -225,6 +225,8 @@ class AppViewModel : ViewModel() {
         act("${a.patientName} is back on the to-be-planned list.", onDone) { repo.unplanAppointment(a, reason) }
     fun addPersonByStaff(p: Person, onDone: () -> Unit = {}) =
         act("${p.name} registered.", onDone) { repo.addPersonByStaff(p) }
+    fun editPersonByStaff(before: Person, after: Person, onDone: () -> Unit = {}) =
+        act("${after.name.trim()}'s details saved.", onDone) { repo.editPersonByStaff(before, after) }
 
     // ----- Follow-up requests -----
     fun followUpReplies(id: String) = repo.followUpReplies(id)

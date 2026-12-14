@@ -168,6 +168,7 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   NOTIFY_SLOT: "Told patients of a free slot",
   LINK_PATIENT: "Linked a patient to their app",
   UNLINK_PATIENT: "Undid a patient's app link",
+  EDIT_PATIENT: "Corrected a patient's details",
 };
 
 /** Who on the staff opened patients' files or took lists out of the app. Nobody can edit or delete entries. */
@@ -187,8 +188,8 @@ function AccessLog() {
     <Section title="Access log">
       <Card>
         <Muted>
-          Every time someone on the staff opens a patient's report or document, exports a worklist, prints a schedule
-          or changes who is on the staff, it is written here with their name and the time. Entries can't be changed or deleted.
+          Every time someone on the staff opens a patient's report or document, exports a worklist, prints a schedule,
+          changes who is on the staff or corrects a patient's details, it is written here with their name and the time. Entries can't be changed or deleted.
         </Muted>
         {!user.admin ? (
           <Muted>Only an Admin can read the access log.</Muted>

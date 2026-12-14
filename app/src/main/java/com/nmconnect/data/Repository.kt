@@ -118,6 +118,12 @@ interface Repository {
     suspend fun unplanAppointment(appointment: Appointment, reason: String): Result<Unit>
     /** Staff at reception: register a patient without the app (no scan yet). */
     suspend fun addPersonByStaff(person: Person): Result<Unit>
+    /**
+     * Staff correct a patient's details (typos in name, mobile, age, sex...). Only the patient fields change, never the
+     * app account or link details. A corrected name is copied to their scans, reports, follow-ups and therapy plans,
+     * and each change is written to the audit log (EDIT_PATIENT).
+     */
+    suspend fun editPersonByStaff(before: Person, after: Person): Result<Unit>
 
     // Follow-up requests (patient sees their own; staff see all)
     fun followUpRequests(user: UserProfile): Flow<List<FollowUpRequest>>
