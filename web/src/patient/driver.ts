@@ -1,4 +1,5 @@
 import { initializeApp } from "firebase/app";
+import { mobile10 } from "../mobile";
 import {
   browserLocalPersistence, createUserWithEmailAndPassword, getAuth, indexedDBLocalPersistence, initializeAuth,
   onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signOut,
@@ -42,7 +43,7 @@ const CLEAR_FLAG = "nmp.clearCacheOnStart";
 const NOT_PATIENT = "This is a staff login. Please use the staff dashboard instead.";
 
 const toProfile = (uid: string, d: Record<string, unknown>): UserProfile => ({
-  uid, name: String(d.name ?? ""), email: String(d.email ?? ""), phone: String(d.phone ?? ""),
+  uid, name: String(d.name ?? ""), email: String(d.email ?? ""), phone: mobile10(String(d.phone ?? "")),
   role: d.role === "STAFF" ? "STAFF" : "PATIENT", hospitalId: String(d.hospitalId ?? ""),
 });
 
@@ -174,7 +175,8 @@ export class PatientFirebaseDriver implements PatientDriver {
 
   async set(col: Collection, id: string | null, data: Record<string, unknown>) {
     const ref = id ? doc(this.db, col, id) : doc(collection(this.db, col));
-    await setDoc(ref, data);
+    // Profiles merge, so fields this app doesn't edit (e.g. the link details staff add) are kept.
+    await setDoc(ref, data, { merge: col === "people" });
     return ref.id;
   }
 
@@ -214,6 +216,8 @@ export class PatientDemoDriver extends DemoDriver implements PatientDriver {
   constructor() {
     super();
     const now = Date.now();
+    // In the patient demo, staff have already pressed Notify on the freed bone scan time.
+    for (const x of this.data.openSlots) if (x.type === "BONE_SCAN" && x.status === "NEW") Object.assign(x, { status: "OPEN", notifiedBy: "s3", notifiedByName: "Sr. Mary Thomas", notifiedAt: now - 600_000, notifiedCount: 1 });
     const bone = this.data.openSlots.find((x) => x.type === "BONE_SCAN" && x.status === "OPEN") as unknown as Appointment | undefined;
     this.data.notifications = [
       ...(bone ? [{ id: "n3", userId: "p3", ...(([title, body]) => ({ title, body }))(Messages.slotOpened(bone)), createdAt: now - 600_000, read: false }] : []),
@@ -226,7 +230,7 @@ export class PatientDemoDriver extends DemoDriver implements PatientDriver {
     const e = email.trim().toLowerCase();
     const u = this.data.users.find((r) => String(r.email).toLowerCase() === e);
     if (!u) throw new Error("Demo mode: sign in as patient@demo with any password, or create an account.");
-    this.user = { uid: u.id, name: String(u.name), email: String(u.email), phone: String(u.phone), role: "PATIENT", hospitalId: String(u.hospitalId) };
+    this.user = { uid: u.id, name: String(u.name), email: String(u.email), phone: mobile10(String(u.phone)), role: "PATIENT", hospitalId: String(u.hospitalId) };
     this.authCbs.forEach((cb) => cb(this.user));
     return this.user;
   }

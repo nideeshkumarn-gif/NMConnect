@@ -1,9 +1,10 @@
 import { useState } from "react";
+import { useFdgRules } from "./Suggest";
 import { useApp, useCollection } from "../data";
 import {
   Appointment, DAY_NAMES, Dates, Messages, PET_CATEGORY_LABEL, Rules, SERVICE_TYPES, ServiceType, dayKind, isScan, scanDayFor, serviceGroup, serviceLabel,
 } from "../model";
-import { Card, Modal, Muted, OpenFileButton, PriorityTag, StatusChip } from "../ui";
+import { Card, Modal, Muted, OpenFileButton, PriorityTag, StatusChip , ask } from "../ui";
 import { downloadText, worklistCsv, worklistFileName } from "../worklist";
 import { AddPatientDialog, DetailsDialog, MissingTag } from "./ScanDetails";
 import { isFor, servingLine, usePeople } from "./Patients";
@@ -198,6 +199,7 @@ function WeeklySettings({ type }: { type: ServiceType }) {
   const [cap, setCap] = useState<string | null>(null);
   const shownDays = days ?? sd.weekdays;
   const shownCap = cap ?? String(sd.capacity || "");
+  const fdg = useFdgRules().rules;
   const dirty = days !== null || cap !== null;
   return (
     <div className="plan-bar">
@@ -210,10 +212,16 @@ function WeeklySettings({ type }: { type: ServiceType }) {
           </button>
         ))}
       </div>
-      <label className="row" style={{ marginTop: 0 }}>
-        <Muted>Patients per day</Muted>
-        <input type="number" min={0} style={{ width: 80 }} placeholder="No limit" value={shownCap} onChange={(e) => setCap(e.target.value)} />
-      </label>
+      {type === "PET_CT_FDG" ? (
+        <span className="muted" title="FDG places per day are set by an Admin in Settings → FDG planning">
+          {fdg.opdPerDay} OPD + {fdg.wardPerDay} ward/ICU a day (Settings → FDG planning)
+        </span>
+      ) : (
+        <label className="row" style={{ marginTop: 0 }}>
+          <Muted>Patients per day</Muted>
+          <input type="number" min={0} style={{ width: 80 }} placeholder="No limit" value={shownCap} onChange={(e) => setCap(e.target.value)} />
+        </label>
+      )}
       <button
         disabled={busy || !dirty}
         onClick={async () => {
@@ -337,8 +345,8 @@ function TimeEdit({ a }: { a: Appointment }) {
         const [hh, mm] = e.target.value.split(":").map(Number);
         if (Number.isNaN(hh)) return;
         const at = Dates.at(Dates.startOfDay(a.dateTime), hh, mm || 0);
-        if (at !== a.dateTime && confirm(`Change ${a.patientName}'s time to ${Dates.time(at)}? The patient will be told.`))
-          run(() => staff.setTime(a, at), `Time changed to ${Dates.time(at)}. ${a.patientName} has been told.`);
+        if (at !== a.dateTime) ask({ title: `Change ${a.patientName}'s time to ${Dates.time(at)}?`, text: "The patient is told.", ok: "Change time" })
+          .then((y) => y && run(() => staff.setTime(a, at), `Time changed to ${Dates.time(at)}. ${a.patientName} has been told.`));
       }}
     />
   );

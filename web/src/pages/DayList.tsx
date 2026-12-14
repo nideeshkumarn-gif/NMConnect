@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useApp, useCollection } from "../data";
 import { Appointment, Dates, serviceLabel } from "../model";
-import { Card, Empty, Muted, PriorityTag, Section, StatusChip } from "../ui";
+import { Badge, Card, Empty, Muted, PriorityTag, ScanName, Section, StatusChip, Sym , ask } from "../ui";
 import { MobilityChip, usePeople } from "./Patients";
 import { PublishReport } from "./PublishReport";
 import { NotesButton } from "./Team";
@@ -35,14 +35,14 @@ export function DayList() {
         return (
           <>
             <button disabled={busy} onClick={() => run(() => staff.setStatus(a, "CONFIRMED"), "Confirmed. The patient has been told.")}>Confirm</button>
-            <button disabled={busy} className="btn-outline" onClick={() => confirm(`Decline ${a.patientName}'s ${serviceLabel(a.type)}?`) && run(() => staff.setStatus(a, "CANCELLED"), "Declined. The patient has been told gently.")}>Decline</button>
+            <button disabled={busy} className="btn-outline" onClick={() => ask({ title: `Decline ${a.patientName}'s ${serviceLabel(a.type)}?`, text: "The patient is told gently.", ok: "Decline", cancel: "Keep", danger: true }).then((y) => y && run(() => staff.setStatus(a, "CANCELLED"), "Declined. The patient has been told gently."))}>Decline</button>
           </>
         );
       case "CONFIRMED":
         return (
           <>
             <button disabled={busy} onClick={() => run(() => staff.setStatus(a, "CHECKED_IN", nextToken), `Checked in with token ${nextToken}.`)}>Check in</button>
-            <button disabled={busy} className="btn-outline" onClick={() => confirm(`Mark ${a.patientName} as did not attend?`) && run(() => staff.setStatus(a, "NO_SHOW"))}>No-show</button>
+            <button disabled={busy} className="btn-outline" onClick={() => ask({ title: `Mark ${a.patientName} as a no-show?`, text: "They did not come for their appointment.", ok: "No-show" }).then((y) => y && run(() => staff.setStatus(a, "NO_SHOW")))}>No-show</button>
           </>
         );
       case "CHECKED_IN":
@@ -69,6 +69,15 @@ export function DayList() {
         <div className="stat stat-honey"><b>{waiting}</b><span>waiting</span></div>
         <div className="stat stat-sage"><b>{done}</b><span>done</span></div>
       </div>
+      <div className="pl-legend" aria-label="Key to symbols">
+        <span><Badge sym="icu" tone="bad" label="ICU patient" />ICU</span>
+        <span><Badge sym="ward" tone="warn" label="Ward patient" />Ward</span>
+        <span><Badge sym="flag" tone="bad" label="Priority reason" />Priority</span>
+        <span><Badge sym="wheelchair" tone="warn" label="Wheelchair" />Wheelchair</span>
+        <span><Badge sym="bed" tone="bad" label="Bed-ridden" />Bed-ridden</span>
+        <span><Badge sym="check" tone="ok" label="Patient confirmed" />Patient confirmed</span>
+        <span><i className="legend-sym"><Sym name="note" /></i>Notes</span>
+      </div>
 
       <Card>
         {loading ? <Empty>Loading…</Empty> : list.length === 0 ? <Empty>No appointments on this day.</Empty> : (
@@ -82,15 +91,15 @@ export function DayList() {
                   <td className="nowrap">{Dates.time(a.dateTime)}</td>
                   <td>{a.queueNumber > 0 ? a.queueNumber : ""}</td>
                   <td>
-                    <b>{a.patientName}</b><PriorityTag a={a} />
-                    {(() => { const p = people.find((x) => x.id && x.id === a.personId); return p && p.mobility !== "WALKING" ? <> <MobilityChip m={p.mobility} /></> : null; })()}
-                    {a.status === "CONFIRMED" && a.patientConfirmedAt > 0 && <> <span className="chip chip-completed">Patient confirmed</span></>}
+                    <b>{a.patientName}</b><PriorityTag a={a} icons />
+                    {(() => { const p = people.find((x) => x.id && x.id === a.personId); return p && p.mobility !== "WALKING" ? <> <MobilityChip m={p.mobility} icon /></> : null; })()}
+                    {a.status === "CONFIRMED" && a.patientConfirmedAt > 0 && <> <Badge sym="check" tone="ok" label="Patient confirmed they are coming" /></>}
                     {a.notes && <Muted>{a.notes}</Muted>}
                   </td>
-                  <td>{serviceLabel(a.type)}</td>
-                  <td>{a.doctorName}</td>
+                  <td><ScanName type={a.type} /></td>
+                  <td className="nowrap">{a.doctorName}</td>
                   <td><StatusChip status={a.status} />{byWhom(a) && <Muted>{byWhom(a)}</Muted>}</td>
-                  <td className="actions">{actions(a)} <NotesButton a={a} /></td>
+                  <td className="actions">{actions(a)} <NotesButton a={a} icon /></td>
                 </tr>
               ))}
             </tbody>
@@ -107,7 +116,7 @@ export function DayList() {
                   <tr key={a.id}>
                     <td className="nowrap">{Dates.date(a.dateTime)}</td>
                     <td><b>{a.patientName}</b></td>
-                    <td>{serviceLabel(a.type)}</td>
+                    <td><ScanName type={a.type} /></td>
                     <td className="actions"><button onClick={() => setReportFor(a)}>Publish report</button></td>
                   </tr>
                 ))}

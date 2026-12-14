@@ -88,6 +88,13 @@ android {
         // Don't block publishing on lint warnings; CI still reports them.
         checkReleaseBuilds = false
     }
+    testOptions {
+        unitTests {
+            // Robolectric screenshot tests (app/src/test/.../shots) need the app's resources.
+            isIncludeAndroidResources = true
+            all { it.systemProperty("roborazzi.test.record", "true") }
+        }
+    }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -117,4 +124,11 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     testImplementation("junit:junit:4.13.2")
+    // Screenshots of the staff screens without a phone (CI job "Staff screen pictures").
+    testImplementation(composeBom)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.36.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.36.0")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

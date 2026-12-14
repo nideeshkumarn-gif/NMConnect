@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -22,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -87,16 +90,27 @@ fun StaffConsultsScreen(vm: AppViewModel, nav: NavHostController, padding: Paddi
         val waiting = open.filter { it.lastMessageBy == it.patientId }
         item { ChoiceChips(listOf(false, true), showClosed, { if (it) "Closed (${closed.size})" else "Open (${open.size})" }) { showClosed = it } }
         val shown = if (showClosed) closed.sortedByDescending { it.closedAt } else open.sortedWith(compareBy({ it.lastMessageBy != it.patientId }, { it.preferredDate }))
-        if (!showClosed && waiting.isNotEmpty()) item { Text("${waiting.size} waiting for your reply", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold) }
+        if (!showClosed && waiting.isNotEmpty()) item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ToneDot(MaterialTheme.colorScheme.error, "Waiting for your reply")
+                Text("${waiting.size} waiting for your reply", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
+            }
+        }
         emptyState(shown.isEmpty(), if (showClosed) "None yet." else "No open teleconsultations.")
-        items(shown, key = { it.id }) { c ->
+        itemsIndexed(shown, key = { _, c -> c.id }) { i, c ->
             val needsReply = c.isOpen && c.lastMessageBy == c.patientId
-            InfoCard(highlight = needsReply, onClick = { nav.navigate("consult/${c.id}") }) {
-                Text(c.patientName, style = MaterialTheme.typography.titleMedium)
-                if (c.patientSummary.isNotBlank()) Muted(c.patientSummary)
-                Text(c.question, maxLines = 2)
-                Muted((if (c.preferredDate > 0) "For ${Dates.date(c.preferredDate)} · " else "") + "Last: ${c.lastMessagePreview}")
-                if (needsReply) Text("Waiting for your reply", color = MaterialTheme.colorScheme.error)
+            ListLine(index = i, open = false, selected = false, onToggle = { nav.navigate("consult/${c.id}") }, trailing = {
+                if (c.preferredDate > 0) Text(shortDate(c.preferredDate), style = MaterialTheme.typography.labelMedium)
+                Text(" ▸", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }) {
+                if (needsReply) ToneDot(MaterialTheme.colorScheme.error, "Waiting for your reply")
+                Column(Modifier.weight(1f)) {
+                    Hint(c.patientSummary.ifBlank { c.patientName }) {
+                        Text(c.patientName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text(c.lastMessagePreview.ifBlank { c.question }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }
@@ -118,14 +132,20 @@ fun TherapyPlansScreen(vm: AppViewModel, nav: NavHostController, padding: Paddin
         item { OutlinedTextField(query, { query = it }, label = { Text("Search patient") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
         item { ChoiceChips(listOf(false, true), showDone, { if (it) "Finished" else "On therapy" }) { showDone = it } }
         emptyState(shown.isEmpty(), "No therapy plans here.")
-        items(shown, key = { it.id }) { p ->
+        itemsIndexed(shown, key = { _, p -> p.id }) { i, p ->
             val next = p.nextCycle
-            InfoCard(onClick = { nav.navigate("therapyplan/${p.id}") }) {
-                Text("${p.patientName} · ${p.type.label}", fontWeight = FontWeight.SemiBold)
-                Muted("${p.cycles.count { it.status == CycleStatus.DONE }} of ${p.totalCycles} cycles done" +
-                    (next?.let { " · next: cycle ${it.number} on ${Dates.dateTime(it.date)}" } ?: " · next date not fixed"))
-                if (p.investigationsNeeded.isNotBlank()) Muted("Needs: ${p.investigationsNeeded}")
-                Muted("Updated ${Dates.date(p.updatedAt)}" + if (p.updatedBy.isNotBlank()) " by ${p.updatedBy}" else "")
+            val done = p.cycles.count { it.status == CycleStatus.DONE }
+            ListLine(index = i, open = false, selected = false, onToggle = { nav.navigate("therapyplan/${p.id}") }, trailing = {
+                if (next != null && next.date > 0) Hint("Next: cycle ${next.number} on ${Dates.dateTime(next.date)}") {
+                    Text("C${next.number} ${shortDate(next.date)}", style = MaterialTheme.typography.labelMedium)
+                } else if (p.active) ToneDot(PlanColors.unplanned, "Next cycle has no date yet")
+                Text(" ▸", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }) {
+                Column(Modifier.weight(1f)) {
+                    Text(p.patientName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${p.type.label} · $done of ${p.totalCycles} done" + if (p.investigationsNeeded.isNotBlank()) " · needs ${p.investigationsNeeded}" else "",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }

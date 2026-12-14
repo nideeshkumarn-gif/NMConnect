@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.nmconnect.data.Mobile
 import com.nmconnect.data.Mobility
 import com.nmconnect.data.Person
 import com.nmconnect.data.PersonCategory
@@ -43,13 +44,13 @@ class PersonFormState(initial: Person) {
 
     val isValid: Boolean
         get() = name.isNotBlank() && (age.toIntOrNull() ?: -1) in 0..120 && age.isNotBlank() &&
-            mobile.count { it.isDigit() } >= 10 && (!isMilitary || servingName.isNotBlank())
+            Mobile.problem(mobile).isEmpty() && (!isMilitary || servingName.isNotBlank())
 
     fun build(): Person = base.copy(
         name = name.trim(), sex = sex, age = age.toIntOrNull() ?: 0, mobility = mobility, category = category,
         servingName = if (isMilitary) servingName.trim() else "",
         servingRank = if (isMilitary) servingRank.trim() else "",
-        relation = relation, mobile = mobile.trim(), hospitalId = hospitalId.trim(),
+        relation = relation, mobile = Mobile.ten(mobile), hospitalId = hospitalId.trim(),
         serviceNumber = if (isMilitary) serviceNumber.trim() else "",
         unit = if (isMilitary) unit.trim() else "",
         residence = residence.trim(), travelTime = travelTime.trim(),
@@ -71,9 +72,11 @@ fun PersonFields(f: PersonFormState, askRelation: Boolean = true) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(f.age, { f.age = it.filter { c -> c.isDigit() }.take(3) }, label = { Text("Age") }, singleLine = true,
                 modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-            OutlinedTextField(f.mobile, { f.mobile = it.filter { c -> c.isDigit() || c == '+' || c == ' ' }.take(16) },
-                label = { Text("Mobile number") }, singleLine = true, modifier = Modifier.weight(2f),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
+            OutlinedTextField(f.mobile, { f.mobile = Mobile.typed(it) },
+                label = { Text("Mobile (10 digits)") }, singleLine = true, modifier = Modifier.weight(2f),
+                isError = Mobile.isBad(f.mobile),
+                supportingText = { if (Mobile.isBad(f.mobile)) Text(Mobile.problem(f.mobile)) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
         }
         Label("Sex")
         ChoiceChips(Sex.entries, f.sex, { it.label }) { f.sex = it }

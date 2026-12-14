@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { useApp, useCollection } from "../data";
 import { DAY_NAMES, Dates, Doctor } from "../model";
-import { Card, Empty, Muted, Section } from "../ui";
+import { Card, Empty, Muted, Section , ask } from "../ui";
 import type { AuditAction, AuditEntry } from "../backend";
 import { ThemePicker } from "../theme";
+import { ChangePasswordForm } from "./ChangePassword";
+import { FdgSettings } from "./FdgSettings";
 
 export function Manage() {
-  const { staff, run, busy } = useApp();
+  const { staff, run, busy, driver, user } = useApp();
   const { rows: doctors } = useCollection("doctors");
   const { rows: holidays } = useCollection("holidays");
   const [hDate, setHDate] = useState("");
@@ -52,7 +54,7 @@ export function Manage() {
                       <td className="nowrap">{Dates.date(h.date)}</td>
                       <td>{h.name}</td>
                       <td className="actions">
-                        <button className="btn-text" disabled={busy} onClick={() => confirm(`Remove ${h.name}?`) && run(() => staff.removeHoliday(h.id), "Holiday removed.")}>Remove</button>
+                        <button className="btn-text" disabled={busy} onClick={() => ask({ title: `Remove the holiday ${h.name}?`, ok: "Remove", danger: true }).then((y) => y && run(() => staff.removeHoliday(h.id), "Holiday removed."))}>Remove</button>
                       </td>
                     </tr>
                   ))}
@@ -63,7 +65,13 @@ export function Manage() {
           </Card>
         </Section>
       </div>
+      <FdgSettings />
       <AccessLog />
+      <Section title="Your password">
+        <Card>
+          <ChangePasswordForm driver={driver} email={user.email} />
+        </Card>
+      </Section>
       <Section title="Appearance">
         <Card>
           <ThemePicker />
@@ -101,10 +109,10 @@ function DoctorCard({ d, all }: { d: Doctor; all: Doctor[] }) {
         {d.uid === user.uid
           ? <span className="chip chip-completed" title="Teleconsultations with this doctor come to your login">Linked to your login</span>
           : d.uid ? <span className="chip" title="Teleconsultations with this doctor go to another staff login">Linked to a login</span> : null}
-        {d.uid !== user.uid && <button className="btn-text" disabled={busy} onClick={() => confirm(`Link ${d.name} to your login (${user.email})? Their teleconsultations will come to you.`) && run(() => staff.linkDoctor(d, user.uid, all), "Linked. Teleconsultations with this doctor now come to you.")}>This is me</button>}
+        {d.uid !== user.uid && <button className="btn-text" disabled={busy} onClick={() => ask({ title: `Are you ${d.name}?`, text: `Their teleconsultations will come to your login (${user.email}).`, ok: "Yes, that's me" }).then((y) => y && run(() => staff.linkDoctor(d, user.uid, all), "Linked. Teleconsultations with this doctor now come to you."))}>This is me</button>}
         {d.uid === user.uid && <button className="btn-text" disabled={busy} onClick={() => run(() => staff.linkDoctor(d, "", all), "Unlinked.")}>Unlink</button>}
         <button className="btn-text" onClick={() => setEditing(true)}>Edit details</button>
-        <button className="btn-text" disabled={busy} onClick={() => confirm(`Remove ${d.name} from the list patients see?`) && run(() => staff.removeDoctor(d.id), "Doctor removed.")}>Remove</button>
+        <button className="btn-text" disabled={busy} onClick={() => ask({ title: `Remove ${d.name}?`, text: "Patients will no longer see this doctor.", ok: "Remove", danger: true }).then((y) => y && run(() => staff.removeDoctor(d.id), "Doctor removed."))}>Remove</button>
       </div>
     </Card>
   );
@@ -159,6 +167,11 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   PRINT_SCHEDULE: "Printed a schedule",
   EXPORT_LIST: "Exported a list",
   STAFF_CHANGE: "Changed staff access",
+  NOTIFY_SLOT: "Told patients of a free slot",
+  LINK_PATIENT: "Linked a patient to their app",
+  UNLINK_PATIENT: "Undid a patient's app link",
+  EDIT_PATIENT: "Corrected a patient's details",
+  FDG_SETTINGS: "Changed FDG planning settings",
 };
 
 /** Who on the staff opened patients' files or took lists out of the app. Nobody can edit or delete entries. */
@@ -178,8 +191,8 @@ function AccessLog() {
     <Section title="Access log">
       <Card>
         <Muted>
-          Every time someone on the staff opens a patient's report or document, exports a worklist, prints a schedule
-          or changes who is on the staff, it is written here with their name and the time. Entries can't be changed or deleted.
+          Every time someone on the staff opens a patient's report or document, exports a worklist, prints a schedule,
+          changes who is on the staff or corrects a patient's details, it is written here with their name and the time. Entries can't be changed or deleted.
         </Muted>
         {!user.admin ? (
           <Muted>Only an Admin can read the access log.</Muted>

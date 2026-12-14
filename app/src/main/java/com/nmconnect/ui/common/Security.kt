@@ -76,6 +76,16 @@ object Passwords {
         "iloveyou1", "welcome1", "welcome123", "admin123", "india123", "india@123", "passw0rd", "11111111", "00000000",
     )
 
+    private val WORDS = listOf("river", "mango", "lotus", "cedar", "amber", "pearl", "tiger", "maple", "coral", "mint", "olive", "plum", "sage", "jade", "ruby", "lime")
+
+    /** A starting password an Admin gives a new colleague, e.g. "Lotus-7342-mint" (same as web/src/password.ts). */
+    fun starting(): String {
+        val r = java.security.SecureRandom()
+        val w1 = WORDS[r.nextInt(WORDS.size)]
+        val w2 = WORDS[r.nextInt(WORDS.size)]
+        return "${w1.replaceFirstChar { it.uppercase() }}-${1000 + r.nextInt(9000)}-$w2"
+    }
+
     fun hint(password: String, email: String = ""): String? {
         if (password.length < 8) return "Please use at least 8 characters."
         if (password.none { it.isLetter() } || password.none { it.isDigit() }) return "Please mix letters and at least one number."

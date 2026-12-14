@@ -35,7 +35,7 @@ jobs:
           fi
 
       - name: Unit tests (FDG date suggestions)
-        run: ./gradlew testStaffDebugUnitTest --stacktrace
+        run: ./gradlew testStaffDebugUnitTest --tests "com.nmconnect.data.*" --stacktrace
 
       - name: Build debug APKs (patient and staff)
         env:
@@ -52,4 +52,26 @@ jobs:
         with:
           name: NMConnect-staff-debug-apk
           path: app/build/outputs/apk/staff/debug/*.apk
+          retention-days: 14
+
+  # Pictures of the staff app screens on a 360 dp phone (demo data, Robolectric), so layout changes can be
+  # reviewed without a phone. Download the "staff-screen-pictures" artifact from the run.
+  screens:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Take pictures of the staff screens (demo mode)
+        run: ./gradlew testStaffDebugUnitTest --tests "com.nmconnect.shots.*" --stacktrace
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: staff-screen-pictures
+          path: app/build/staff-screens/*.png
           retention-days: 14

@@ -1,6 +1,7 @@
 import type { AuditAction, AuditEntry, AuditInfo, Collection, Driver, Row } from "./backend";
 import { Dates, LocalFile, UserProfile } from "./model";
 import type { FileMeta } from "./storage";
+import { addBusyDemo } from "./demoBusy";
 
 /**
  * Sample data in memory, used when no Firebase config is built in. Same sample data as the
@@ -15,7 +16,8 @@ export class DemoDriver implements Driver {
   protected data: Record<Collection, Row[]>;
   protected seq = 0;
 
-  constructor() {
+  /** busy: add about 50 more patients (?demo&busy), to see how full pages look. */
+  constructor(busy = false) {
     const t0 = Date.now();
     this.messages.set("c1", [
       { id: "m1", fromUid: "p2", fromName: "Rahul Menon", fromDoctor: false, kind: "TEXT", text: "Namaste doctor. My PSA was 4.2 before cycle 2 and now it is 6.8. Attaching the report.", fileUrl: "", fileName: "", mime: "", durationSec: 0, advice: null, createdAt: t0 - 7_000_000 },
@@ -49,9 +51,9 @@ export class DemoDriver implements Driver {
     const year = new Date().getFullYear();
     this.data = {
       users: [
-        { id: "p1", uid: "p1", name: p1, email: "patient@demo", phone: "+919000000001", role: "PATIENT", hospitalId: "NM-2026-0142" },
-        { id: "p3", uid: "p3", name: "Lakshmi Nair", email: "lakshmi@demo", phone: "+91 90000 00003", role: "PATIENT", hospitalId: "NM-2026-0203" },
-        { id: "p2", uid: "p2", name: p2, email: "rahul@demo", phone: "+91 90000 00002", role: "PATIENT", hospitalId: "NM-2026-0188" },
+        { id: "p1", uid: "p1", name: p1, email: "patient@demo", phone: "9000000001", role: "PATIENT", hospitalId: "NM-2026-0142" },
+        { id: "p3", uid: "p3", name: "Lakshmi Nair", email: "lakshmi@demo", phone: "9000000003", role: "PATIENT", hospitalId: "NM-2026-0203" },
+        { id: "p2", uid: "p2", name: p2, email: "rahul@demo", phone: "9000000002", role: "PATIENT", hospitalId: "NM-2026-0188" },
         // Staff logins (job titles: staffRoles.ts). staff@demo is the Admin.
         { id: "s1", uid: "s1", name: "Dept. Front Desk", email: "staff@demo", role: "STAFF", staffRole: "RECEPTION", admin: true },
         { id: "s2", uid: "s2", name: "Dr. S. Iyer", email: "iyer@demo", role: "STAFF", staffRole: "DOCTOR", admin: true },
@@ -59,7 +61,7 @@ export class DemoDriver implements Driver {
         { id: "s4", uid: "s4", name: "Arun Kumar", email: "arun@demo", role: "STAFF", staffRole: "TECHNOLOGIST" },
         { id: "s5", uid: "s5", name: "Dr. K. Rao", email: "rao@demo", role: "STAFF", staffRole: "DOCTOR" },
         { id: "s6", uid: "s6", name: "Priya Das", email: "priya@demo", role: "FORMER_STAFF", staffRole: "TECHNOLOGIST" },
-        { id: "s7", uid: "s7", name: "Ravi Menon", email: "ravi@demo", phone: "+91 90000 00007", role: "PATIENT", hospitalId: "" },
+        { id: "s7", uid: "s7", name: "Ravi Menon", email: "ravi@demo", phone: "9000000007", role: "PATIENT", hospitalId: "" },
       ],
       appointments: [
         { id: "a1", personId: "pp1", patientConfirmedAt: now, patientId: "p1", patientName: p1, type: "PET_CT_FDG", dateTime: at(3, 9, 30), doctorName: "Dr. K. Rao", status: "CONFIRMED", notes: "Bring previous CT CD", queueNumber: 0, createdAt: now },
@@ -95,6 +97,9 @@ export class DemoDriver implements Driver {
         xa("x17", "x117", "Raghav Menon", "PET_CT_FDG", 0, { diagnosis: "Sepsis, ? occult malignancy", indication: "Source of infection", petCategory: "FOLLOW_UP", source: "ICU", createdAt: now - 86_400_000 }),
         xa("x18", "x118", "Tenzing Bhutia", "PET_CT_FDG", 0, { diagnosis: "Ca stomach", indication: "Post-treatment follow-up", petCategory: "FOLLOW_UP", source: "WARD", createdAt: now - 5 * 86_400_000 }),
         xa("x19", "x119", "Farida Begum", "PET_CT_FDG", 0, { diagnosis: "Ca ovary", indication: "Recurrence", petCategory: "RECURRENCE", source: "WARD", unavailableDates: [Dates.addDays(today, nextDow(3))], createdAt: now - 2 * 86_400_000 }),
+        // Added at reception from the paper register; Ravi Menon has since installed the app (round 16 linking demo).
+        xa("x20", "x120", "Ravi Menon", "BONE_SCAN", at(-3, 10, 0), { status: "REPORT_READY", diagnosis: "Ca prostate", indication: "Staging", referrerSpeciality: "Urology" }),
+        xa("x21", "x121", "Kamala Menon", "THYROID_SCAN", 0, { diagnosis: "Thyroid nodule", indication: "Hot vs cold nodule", referrerSpeciality: "Endocrinology" }),
         { id: "a8", personId: "pp2", patientId: "p2", patientName: p2, type: "RENAL_DMSA", dateTime: at(-1, 9, 30), doctorName: "Dr. S. Iyer", status: "COMPLETED", notes: "", queueNumber: 2, createdAt: now },
       ],
       changeRequests: [
@@ -102,7 +107,8 @@ export class DemoDriver implements Driver {
       ],
       reports: [
         { id: "rep1", patientId: "p1", personId: "pp1", patientName: p1, type: "BONE_SCAN", appointmentId: "a2", title: "Whole-body bone scan", summary: "No scintigraphic evidence of skeletal metastases. (Sample text for demo.)", fileUrl: "", readyAt: at(-8, 15), collectedAt: 0, collectedBy: "", collectedByMobile: "" },
-        { id: "rep2", patientId: "p2", personId: "pp2", patientName: p2, type: "PET_CT_FDG", appointmentId: "a14", title: "FDG PET-CT", summary: "", fileUrl: "", readyAt: at(-20, 15), collectedAt: at(-18, 11), collectedBy: "Priya Menon (wife)", collectedByMobile: "+91 90000 00009" },
+        { id: "rep2", patientId: "p2", personId: "pp2", patientName: p2, type: "PET_CT_FDG", appointmentId: "a14", title: "FDG PET-CT", summary: "", fileUrl: "", readyAt: at(-20, 15), collectedAt: at(-18, 11), collectedBy: "Priya Menon (wife)", collectedByMobile: "9000000009" },
+        { id: "rep9", patientId: "", personId: "x120", patientName: "Ravi Menon", type: "BONE_SCAN", appointmentId: "x20", title: "Whole-body bone scan", summary: "No scintigraphic evidence of skeletal metastases. (Sample text for demo.)", fileUrl: "", readyAt: at(-1, 15), collectedAt: 0, collectedBy: "", collectedByMobile: "" },
         // Older reports, for the storage page: some ready to archive, one archived, one the patient asked for again.
         { id: "rep3", patientId: "p1", personId: "pp1", patientName: p1, type: "THYROID_SCAN", appointmentId: "", title: "Thyroid scan", summary: "", fileUrl: "fs://demo-old1", readyAt: at(-130, 15), collectedAt: 0, collectedBy: "", collectedByMobile: "", openedAt: at(-129, 19) },
         { id: "rep4", patientId: "", personId: "x101", patientName: "Vikram Singh", type: "PET_CT_FDG", appointmentId: "", title: "FDG PET-CT", summary: "", fileUrl: "fs://demo-old2", readyAt: at(-100, 15), collectedAt: at(-95, 11), collectedBy: "Self", collectedByMobile: "" },
@@ -111,6 +117,7 @@ export class DemoDriver implements Driver {
         { id: "rep7", patientId: "p1", personId: "pp1", patientName: p1, type: "RENAL_DMSA", appointmentId: "", title: "Renal DMSA scan", summary: "", fileUrl: "", readyAt: at(-300, 15), collectedAt: at(-290, 10), collectedBy: "Self", collectedByMobile: "", openedAt: at(-299, 9), archivedAt: at(-150, 10), archivedIn: "NMConnect-reports-archive-2026-07-17-1030.zip" },
         { id: "rep8", patientId: "p2", personId: "pp2", patientName: p2, type: "THYROID_SCAN", appointmentId: "", title: "Thyroid scan", summary: "", fileUrl: "", readyAt: at(-260, 15), collectedAt: at(-250, 10), collectedBy: "Self", collectedByMobile: "", openedAt: at(-259, 9), archivedAt: at(-150, 10), archivedIn: "NMConnect-reports-archive-2026-07-17-1030.zip", reRequestedAt: now - 2 * 3_600_000 },
       ],
+      settings: [],
       appMeta: [
         { id: "storage", fileBytes: 742 * 1024 ** 2, fileCount: 412, chunkCount: 1260, countedUntil: now - 3_600_000, otherDocs: 5200, recountedAt: now - 9 * 86_400_000,
           updatedAt: now - 3_600_000, archiveAfterDays: 90, archiveUnopenedAfterDays: 180, archivedCount: 61, archivedBytes: 118 * 1024 ** 2,
@@ -141,29 +148,33 @@ export class DemoDriver implements Driver {
           authorUid: "s4", authorName: "Arun Kumar", mentions: ["s3"], createdAt: now - 5 * 3_600_000, lastActivityAt: now - 5 * 3_600_000, commentCount: 0, answered: false },
       ],
       people: [
-        xp("x101", "Vikram Singh", "MALE", 61, "VETERAN", "Hav (Retd)", "Vikram Singh", "SELF", "+91 90000 01101", "4 Sikh"),
-        xp("x102", "Meena Devi", "FEMALE", 34, "SERVICE", "Nb Sub", "Rajesh Kumar", "SPOUSE", "+91 90000 01102", "17 Mech Inf"),
-        xp("x103", "Harish Patil", "MALE", 58, "CIVIL", "", "", "SELF", "+91 90000 01103"),
-        xp("x104", "Joseph Mathew", "MALE", 69, "VETERAN", "Col (Retd)", "Joseph Mathew", "SELF", "+91 90000 01104"),
-        xp("x105", "Sunita Rao", "FEMALE", 47, "SERVICE", "Maj", "Anil Rao", "SPOUSE", "+91 90000 01105", "21 Fd Regt"),
-        xp("x106", "Gurpreet Kaur", "FEMALE", 29, "SERVICE", "Capt", "Gurpreet Kaur", "SELF", "+91 90000 01106", "MH Kolkata"),
-        xp("x107", "Arjun Nair", "MALE", 8, "SERVICE", "Sub", "Prakash Nair", "SON", "+91 90000 01107", "3 Madras"),
-        xp("x108", "Kavita Joshi", "FEMALE", 52, "CIVIL", "", "", "SELF", "+91 90000 01108"),
-        xp("x109", "Ramesh Yadav", "MALE", 74, "VETERAN", "Nk (Retd)", "Ramesh Yadav", "SELF", "+91 90000 01109"),
-        xp("x110", "Mohan Lal", "MALE", 63, "VETERAN", "Sub (Retd)", "Mohan Lal", "SELF", "+91 90000 01110"),
-        xp("x111", "Shalini Gupta", "FEMALE", 51, "SERVICE", "Lt Col", "Amit Gupta", "SPOUSE", "+91 90000 01111", "Sig Regt"),
-        xp("x112", "Abdul Karim", "MALE", 44, "SERVICE", "Hav", "Abdul Karim", "SELF", "+91 90000 01112", "9 Grenadiers"),
-        xp("x113", "Neha Sinha", "FEMALE", 39, "CIVIL", "", "", "SELF", "+91 90000 01113"),
-        xp("x114", "Pradeep Kumar", "MALE", 66, "VETERAN", "Nb Sub (Retd)", "Pradeep Kumar", "SELF", "+91 90000 01114"),
-        xp("x115", "Bhola Prasad", "MALE", 70, "VETERAN", "Sep (Retd)", "Bhola Prasad", "FATHER", "+91 90000 01115"),
-        xp("x116", "Sarita Devi", "FEMALE", 55, "SERVICE", "Sub Maj", "Ram Prasad", "SPOUSE", "+91 90000 01116", "1 Bihar"),
-        xp("x117", "Raghav Menon", "MALE", 48, "SERVICE", "Col", "Raghav Menon", "SELF", "+91 90000 01117", "HQ EC"),
-        xp("x118", "Tenzing Bhutia", "MALE", 59, "VETERAN", "Hav (Retd)", "Tenzing Bhutia", "SELF", "+91 90000 01118"),
-        xp("x119", "Farida Begum", "FEMALE", 57, "SERVICE", "Sub", "Imran Khan", "SPOUSE", "+91 90000 01119", "5 Assam"),
-        { id: "pp1", accountId: "p1", name: p1, sex: "FEMALE", age: 52, mobility: "WALKING", category: "SERVICE", servingName: "Suresh Sharma", servingRank: "Lt Col", relation: "SPOUSE", mobile: "+91 90000 00001", hospitalId: "NM-2026-0142", createdAt: now },
-        { id: "pp1b", accountId: "p1", name: "Suresh Sharma", sex: "MALE", age: 55, mobility: "WALKING", category: "SERVICE", servingName: "Suresh Sharma", servingRank: "Lt Col", relation: "SELF", mobile: "+91 90000 00001", hospitalId: "NM-2026-0311", createdAt: now },
-        { id: "pp2", accountId: "p2", name: p2, sex: "MALE", age: 67, mobility: "WHEELCHAIR", category: "VETERAN", servingName: p2, servingRank: "Sub Maj (Retd)", relation: "SELF", mobile: "+91 90000 00002", hospitalId: "NM-2026-0188", createdAt: now },
-        { id: "pp3", accountId: "p3", name: "Lakshmi Nair", sex: "FEMALE", age: 71, mobility: "BEDRIDDEN", category: "CIVIL", servingName: "", servingRank: "", relation: "SELF", mobile: "+91 90000 00003", hospitalId: "NM-2026-0203", createdAt: now },
+        xp("x101", "Vikram Singh", "MALE", 61, "VETERAN", "Hav (Retd)", "Vikram Singh", "SELF", "9000001101", "4 Sikh"),
+        xp("x102", "Meena Devi", "FEMALE", 34, "SERVICE", "Nb Sub", "Rajesh Kumar", "SPOUSE", "9000001102", "17 Mech Inf"),
+        xp("x103", "Harish Patil", "MALE", 58, "CIVIL", "", "", "SELF", "9000001103"),
+        xp("x104", "Joseph Mathew", "MALE", 69, "VETERAN", "Col (Retd)", "Joseph Mathew", "SELF", "9000001104"),
+        xp("x105", "Sunita Rao", "FEMALE", 47, "SERVICE", "Maj", "Anil Rao", "SPOUSE", "9000001105", "21 Fd Regt"),
+        xp("x106", "Gurpreet Kaur", "FEMALE", 29, "SERVICE", "Capt", "Gurpreet Kaur", "SELF", "9000001106", "MH Kolkata"),
+        xp("x107", "Arjun Nair", "MALE", 8, "SERVICE", "Sub", "Prakash Nair", "SON", "9000001107", "3 Madras"),
+        xp("x108", "Kavita Joshi", "FEMALE", 52, "CIVIL", "", "", "SELF", "9000001108"),
+        xp("x109", "Ramesh Yadav", "MALE", 74, "VETERAN", "Nk (Retd)", "Ramesh Yadav", "SELF", "9000001109"),
+        xp("x110", "Mohan Lal", "MALE", 63, "VETERAN", "Sub (Retd)", "Mohan Lal", "SELF", "9000001110"),
+        xp("x111", "Shalini Gupta", "FEMALE", 51, "SERVICE", "Lt Col", "Amit Gupta", "SPOUSE", "9000001111", "Sig Regt"),
+        xp("x112", "Abdul Karim", "MALE", 44, "SERVICE", "Hav", "Abdul Karim", "SELF", "9000001112", "9 Grenadiers"),
+        xp("x113", "Neha Sinha", "FEMALE", 39, "CIVIL", "", "", "SELF", "9000001113"),
+        xp("x114", "Pradeep Kumar", "MALE", 66, "VETERAN", "Nb Sub (Retd)", "Pradeep Kumar", "SELF", "9000001114"),
+        xp("x115", "Bhola Prasad", "MALE", 70, "VETERAN", "Sep (Retd)", "Bhola Prasad", "FATHER", "9000001115"),
+        xp("x116", "Sarita Devi", "FEMALE", 55, "SERVICE", "Sub Maj", "Ram Prasad", "SPOUSE", "9000001116", "1 Bihar"),
+        xp("x117", "Raghav Menon", "MALE", 48, "SERVICE", "Col", "Raghav Menon", "SELF", "9000001117", "HQ EC"),
+        xp("x118", "Tenzing Bhutia", "MALE", 59, "VETERAN", "Hav (Retd)", "Tenzing Bhutia", "SELF", "9000001118"),
+        xp("x120", "Ravi Menon", "MALE", 58, "VETERAN", "Sub (Retd)", "Ravi Menon", "SELF", "09000000007"),
+        xp("x121", "Kamala Menon", "FEMALE", 81, "VETERAN", "Sub (Retd)", "Ravi Menon", "MOTHER", "9000000007"),
+        xp("x119", "Farida Begum", "FEMALE", 57, "SERVICE", "Sub", "Imran Khan", "SPOUSE", "9000001119", "5 Assam"),
+        { id: "pp1", accountId: "p1", name: p1, sex: "FEMALE", age: 52, mobility: "WALKING", category: "SERVICE", servingName: "Suresh Sharma", servingRank: "Lt Col", relation: "SPOUSE", mobile: "9000000001", hospitalId: "NM-2026-0142", createdAt: now },
+        { id: "pp1b", accountId: "p1", name: "Suresh Sharma", sex: "MALE", age: 55, mobility: "WALKING", category: "SERVICE", servingName: "Suresh Sharma", servingRank: "Lt Col", relation: "SELF", mobile: "9000000001", hospitalId: "NM-2026-0311", createdAt: now },
+        { id: "pp2", accountId: "p2", name: p2, sex: "MALE", age: 67, mobility: "WHEELCHAIR", category: "VETERAN", servingName: p2, servingRank: "Sub Maj (Retd)", relation: "SELF", mobile: "9000000002", hospitalId: "NM-2026-0188", createdAt: now },
+        // Ravi Menon signed up in the app after his scan (no hospital ID typed yet).
+        { id: "pp7", accountId: "s7", name: "Ravi Menon", sex: "MALE", age: 58, mobility: "WALKING", category: "VETERAN", servingName: "Ravi Menon", servingRank: "Sub (Retd)", relation: "SELF", mobile: "9000000007", hospitalId: "", createdAt: now - 3_600_000 },
+        { id: "pp3", accountId: "p3", name: "Lakshmi Nair", sex: "FEMALE", age: 71, mobility: "BEDRIDDEN", category: "CIVIL", servingName: "", servingRank: "", relation: "SELF", mobile: "9000000003", hospitalId: "NM-2026-0203", createdAt: now },
       ],
       scanDays: [
         { id: "PET_CT_FDG", type: "PET_CT_FDG", weekdays: [1, 3, 5], extraDates: [], closedDates: [], capacity: 6 },
@@ -191,10 +202,11 @@ export class DemoDriver implements Driver {
         { id: "fr2", patientId: "p1", personId: "pp1", patientName: p1, appointmentId: "a1", reportId: "", type: "BONE_SCAN", message: "Please send your latest PSA value.", createdBy: "Dept. Front Desk", createdAt: at(-1, 10), status: "OPEN", lastReplyAt: 0, lastReplyBy: "" },
       ],
       openSlots: [
-        { id: "s1", type: "PET_CT_PSMA", dateTime: at(2, 9, 30), doctorName: "Dr. K. Rao", sourceAppointmentId: "x", status: "CLAIMED", claimedBy: "p3", claimedByName: "Lakshmi Nair", claimedAppointmentId: "a13", createdAt: now },
-        { id: "s2", type: "BONE_SCAN", dateTime: at(4, 10, 30), doctorName: "Dr. S. Iyer", sourceAppointmentId: "y", status: "OPEN", claimedBy: "", claimedByName: "", claimedAppointmentId: "", createdAt: now },
+        { id: "s1", type: "PET_CT_PSMA", dateTime: at(2, 9, 30), doctorName: "Dr. K. Rao", sourceAppointmentId: "x", status: "CLAIMED", claimedBy: "p3", claimedByName: "Lakshmi Nair", claimedAppointmentId: "a13", createdAt: now - 7_200_000, notifiedBy: "s3", notifiedByName: "Sr. Mary Thomas", notifiedAt: now - 5_400_000, notifiedCount: 2 },
+        { id: "s2", type: "BONE_SCAN", dateTime: at(4, 10, 30), doctorName: "Dr. S. Iyer", sourceAppointmentId: "y", status: "NEW", claimedBy: "", claimedByName: "", claimedAppointmentId: "", createdAt: now - 1_800_000, notifiedBy: "", notifiedByName: "", notifiedAt: 0, notifiedCount: 0 },
       ],
     };
+    if (busy) addBusyDemo(this.data);
   }
 
   protected emit(col: Collection) {
@@ -208,11 +220,46 @@ export class DemoDriver implements Driver {
     return () => void this.authCbs.delete(cb);
   }
 
-  async signIn(email: string) {
-    if (email.trim().toLowerCase() !== "staff@demo") throw new Error("Demo mode: sign in as staff@demo with any password.");
-    this.user = { uid: "s1", name: "Dept. Front Desk", email: "staff@demo", phone: "", role: "STAFF", hospitalId: "", staffRole: "RECEPTION", admin: true };
+  /** Starting passwords of accounts made on the Staff & roles page in this demo, so they can sign in. */
+  private passwords = new Map<string, string>();
+
+  async signIn(email: string, password = "") {
+    const e = email.trim().toLowerCase();
+    if (e !== "staff@demo") {
+      // Demo: a colleague added on Staff & roles signs in with the starting password the Admin chose.
+      const r = this.data.users.find((u) => String(u.email).toLowerCase() === e && u.role === "STAFF");
+      if (!r || this.passwords.get(e) !== password) throw new Error("Demo mode: sign in as staff@demo with any password, or as a colleague you added on Staff & roles.");
+      this.user = {
+        uid: String(r.uid ?? r.id), name: String(r.name ?? ""), email: e, phone: "", role: "STAFF", hospitalId: "",
+        staffRole: String(r.staffRole ?? ""), admin: r.admin === true, mustChangePassword: r.mustChangePassword === true,
+      };
+    } else {
+      this.user = { uid: "s1", name: "Dept. Front Desk", email: "staff@demo", phone: "", role: "STAFF", hospitalId: "", staffRole: "RECEPTION", admin: true };
+    }
     this.authCbs.forEach((cb) => cb(this.user));
     return this.user;
+  }
+
+  async createLogin(email: string, password: string, record: Record<string, unknown>) {
+    const e = email.trim().toLowerCase();
+    if (this.data.users.some((u) => String(u.email).toLowerCase() === e)) {
+      throw Object.assign(new Error("An account with this email already exists."), { code: "auth/email-already-in-use" });
+    }
+    const uid = `demo${++this.seq}`;
+    await this.set("users", uid, { ...record, uid });
+    this.passwords.set(e, password);
+    return uid;
+  }
+
+  async changePassword(current: string, next: string) {
+    const u = this.user;
+    if (!u) throw new Error("Please sign in again.");
+    const known = this.passwords.get(u.email.toLowerCase());
+    if (known !== undefined && known !== current) throw Object.assign(new Error("wrong"), { code: "auth/invalid-credential" });
+    this.passwords.set(u.email.toLowerCase(), next);
+    await this.update("users", u.uid, { mustChangePassword: false, passwordChangedAt: Date.now() });
+    this.user = { ...u, mustChangePassword: false };
+    this.authCbs.forEach((cb) => cb(this.user));
   }
 
   async signOut() {
@@ -285,11 +332,6 @@ export class DemoDriver implements Driver {
     this.listeners.get("users")!.add(wrapped);
     queueMicrotask(() => wrapped(this.data.users.map((r) => ({ ...r }))));
     return () => void this.listeners.get("users")!.delete(wrapped);
-  }
-
-  async findUserByEmail(email: string) {
-    const r = this.data.users.find((u) => String(u.email).toLowerCase() === email.trim().toLowerCase());
-    return r ? { ...r } : null;
   }
 
   currentUser() {
@@ -378,6 +420,13 @@ export class DemoDriver implements Driver {
     await this.set(col, id, { ...(cur ?? {}), ...data });
     return true;
   }
+
+  async query(col: Collection, field: string, value: string) {
+    return this.data[col].filter((r) => r[field] === value).map((r) => ({ ...r }));
+  }
+
+  /** Demo files have no owner record; nothing to change. */
+  async setFileOwner(_ref: string, _patientId: string) {}
 
   async fetchFile(ref: string) {
     const sample = this.demoFile(ref);

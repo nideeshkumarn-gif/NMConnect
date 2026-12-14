@@ -5,7 +5,7 @@ import { Dates } from "../model";
 import {
   KIND_LABEL, PostKind, Seen, StaffMember, Team, TeamPost, activity, keptMentions, titleOf, useComments, useNotes, usePosts, useStaffList,
 } from "../team";
-import { Card, Empty, Modal, Muted } from "../ui";
+import { Card, Empty, IconButton, Modal, Muted , ask } from "../ui";
 
 /** Shows "@Name" tags in bold. */
 export function MentionText({ text, staff }: { text: string; staff: StaffMember[] }) {
@@ -101,16 +101,21 @@ export function StaffNotes({ a }: { a: Appointment }) {
 }
 
 /** "Notes (2)" button for a patient row, with the latest note as a hint; opens the staff notes. */
-export function NotesButton({ a }: { a: Appointment }) {
+export function NotesButton({ a, icon }: { a: Appointment; icon?: boolean }) {
   const [open, setOpen] = useState(false);
   const notes = useNotes().filter((x) => x.appointmentId === a.id);
   const last = notes[0];
   const staff = useStaffList();
   return (
     <>
-      <button className="btn-outline notes-btn" onClick={() => setOpen(true)} title={last ? `${[last.authorName, titleOf(staff, last.authorUid)].filter(Boolean).join(" · ")}: ${last.text}` : "Add a staff note"}>
-        💬 {notes.length ? `Notes (${notes.length})` : "Note"}
-      </button>
+      {icon ? (
+        <IconButton sym="note" count={notes.length} onClick={() => setOpen(true)}
+          label={last ? `${notes.length} staff note${notes.length === 1 ? "" : "s"}. Last: ${[last.authorName, titleOf(staff, last.authorUid)].filter(Boolean).join(" · ")}: ${last.text}` : "Add a staff note"} />
+      ) : (
+        <button className="btn-outline notes-btn" onClick={() => setOpen(true)} title={last ? `${[last.authorName, titleOf(staff, last.authorUid)].filter(Boolean).join(" · ")}: ${last.text}` : "Add a staff note"}>
+          💬 {notes.length ? `Notes (${notes.length})` : "Note"}
+        </button>
+      )}
       {open && <Modal title={`Staff notes: ${a.patientName}`} onClose={() => setOpen(false)}><StaffNotes a={a} /></Modal>}
     </>
   );
@@ -145,7 +150,7 @@ function PostDialog({ p, onClose }: { p: TeamPost; onClose: () => void }) {
           {p.kind === "QUESTION" && (
             <button className="btn-outline" onClick={() => run(() => Team.setAnswered(driver, p, !p.answered))}>{p.answered ? "Mark as not answered" : "Mark as answered"}</button>
           )}
-          <button className="btn-text" onClick={async () => { if (confirm("Delete this for everyone?") && await run(() => Team.deletePost(driver, p), "Deleted.")) onClose(); }}>Delete</button>
+          <button className="btn-text" onClick={async () => { if (await ask({ title: "Delete this post?", text: "It is removed for everyone.", ok: "Delete", danger: true }) && await run(() => Team.deletePost(driver, p), "Deleted.")) onClose(); }}>Delete</button>
         </div>
       )}
       <h3 className="form-h">{comments.length ? `Comments (${comments.length})` : "Comments"}</h3>

@@ -60,6 +60,8 @@ class AppViewModel : ViewModel() {
     /** Staff: storage tally (one document) kept by the web dashboard. */
     val storage = perUser { if (it.role == com.nmconnect.data.Role.STAFF) repo.storage() else flowOf(emptyList()) }
     val scanDaysSaved = perUser { repo.scanDays() }
+    /** Staff: Settings → FDG planning as stored (one document, or none yet). */
+    val fdgSettings = perUser { if (it.role == com.nmconnect.data.Role.STAFF) repo.fdgSettings() else flowOf(emptyList()) }
     val consults = perUser { repo.consults(it) }
     val therapyPlans = perUser { repo.therapyPlans(it) }
     val followUpRequests = perUser { repo.followUpRequests(it) }
@@ -114,6 +116,8 @@ class AppViewModel : ViewModel() {
     private fun me(): UserProfile = user.value ?: error("Not signed in")
 
     fun signIn(email: String, password: String) = act(null) { repo.signIn(email, password) }
+    fun changePassword(current: String, new: String, onDone: () -> Unit) =
+        act("Your password is changed. Use the new one next time you sign in.", onDone) { repo.changePassword(current, new) }
     /** Set when the patient ticks the privacy box at sign-up, so the app doesn't ask again straight after. */
     var agreedAtSignUp = false
         private set
@@ -206,6 +210,8 @@ class AppViewModel : ViewModel() {
 
     // ----- Staff: planning, collection, follow-up -----
     fun saveScanDays(days: ScanDays) = act("Scan days updated") { repo.saveScanDays(days) }
+    fun saveFdgSettings(before: com.nmconnect.data.FdgSuggest.Rules, after: com.nmconnect.data.FdgSuggest.Rules) =
+        act("FDG planning settings saved") { repo.saveFdgSettings(before, after, user.value?.name.orEmpty()) }
     fun markCollected(report: Report, by: String, mobile: String, onDone: () -> Unit) =
         act("Marked as collected", onDone) { repo.markReportCollected(report, by, mobile) }
     fun saveFollowUp(f: FollowUp, onDone: () -> Unit) = act("Follow-up saved", onDone) { repo.saveFollowUp(f) }
@@ -223,6 +229,8 @@ class AppViewModel : ViewModel() {
         act("${a.patientName} is back on the to-be-planned list.", onDone) { repo.unplanAppointment(a, reason) }
     fun addPersonByStaff(p: Person, onDone: () -> Unit = {}) =
         act("${p.name} registered.", onDone) { repo.addPersonByStaff(p) }
+    fun editPersonByStaff(before: Person, after: Person, onDone: () -> Unit = {}) =
+        act("${after.name.trim()}'s details saved.", onDone) { repo.editPersonByStaff(before, after) }
 
     // ----- Follow-up requests -----
     fun followUpReplies(id: String) = repo.followUpReplies(id)
@@ -258,6 +266,8 @@ class AppViewModel : ViewModel() {
         act(if (confirm) "Confirmed, and the patient has been notified." else "Slot is open again.") { repo.resolveSlot(slot, confirm) }
 
     fun withdrawSlot(slot: com.nmconnect.data.OpenSlot) = act("Slot removed.") { repo.withdrawSlot(slot) }
+
+    fun notifySlot(slot: com.nmconnect.data.OpenSlot) = act("Patients told. They can now ask for this time.") { repo.notifySlot(slot) }
 
     fun deleteDoctor(id: String) = act("Doctor removed") { repo.deleteDoctor(id) }
     fun submitChange(a: Appointment, kind: RequestKind, preferredDate: Long, reason: String, newDoctor: Doctor? = null, onDone: () -> Unit) =

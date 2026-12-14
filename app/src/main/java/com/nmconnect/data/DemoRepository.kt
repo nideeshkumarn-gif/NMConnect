@@ -21,8 +21,8 @@ import java.util.UUID
 class DemoRepository : Repository {
     override val isDemo = true
 
-    private val demoPatient = UserProfile("p1", "Anita Sharma", "patient@demo", "+919000000001", Role.PATIENT, "NM-2026-0142")
-    private val demoPatient2 = UserProfile("p2", "Rahul Menon", "rahul@demo", "+91 90000 00002", Role.PATIENT, "NM-2026-0188")
+    private val demoPatient = UserProfile("p1", "Anita Sharma", "patient@demo", "9000000001", Role.PATIENT, "NM-2026-0142")
+    private val demoPatient2 = UserProfile("p2", "Rahul Menon", "rahul@demo", "9000000002", Role.PATIENT, "NM-2026-0188")
     private val demoStaff = UserProfile("s1", "Dr. K. Rao", "staff@demo", "", Role.STAFF, "", staffRole = "DOCTOR", admin = true)
     private val demoStaff2 = UserProfile("s2", "Dr. S. Iyer", "iyer@demo", "", Role.STAFF, "", staffRole = "DOCTOR")
 
@@ -49,9 +49,9 @@ class DemoRepository : Repository {
     )
     private val people = MutableStateFlow(
         listOf(
-            Person("pe1", "p1", demoPatient.name, Sex.FEMALE, 52, Mobility.WALKING, PersonCategory.SERVICE, "Vikram Sharma", "Col", Relation.SPOUSE, "+919000000001", "NM-2026-0142", now()),
-            Person("pe2", "p1", "Vikram Sharma", Sex.MALE, 56, Mobility.WALKING, PersonCategory.SERVICE, "Vikram Sharma", "Col", Relation.SELF, "+919000000001", "", now()),
-            Person("pe3", "p2", demoPatient2.name, Sex.MALE, 67, Mobility.WHEELCHAIR, PersonCategory.VETERAN, "Rahul Menon", "Sub Maj (Retd)", Relation.SELF, "+919000000002", "NM-2026-0188", now()),
+            Person("pe1", "p1", demoPatient.name, Sex.FEMALE, 52, Mobility.WALKING, PersonCategory.SERVICE, "Vikram Sharma", "Col", Relation.SPOUSE, "9000000001", "NM-2026-0142", now()),
+            Person("pe2", "p1", "Vikram Sharma", Sex.MALE, 56, Mobility.WALKING, PersonCategory.SERVICE, "Vikram Sharma", "Col", Relation.SELF, "9000000001", "", now()),
+            Person("pe3", "p2", demoPatient2.name, Sex.MALE, 67, Mobility.WHEELCHAIR, PersonCategory.VETERAN, "Rahul Menon", "Sub Maj (Retd)", Relation.SELF, "9000000002", "NM-2026-0188", now()),
         )
     )
     private val scanDays = MutableStateFlow(
@@ -88,7 +88,11 @@ class DemoRepository : Repository {
         )
     )
     private val slots = MutableStateFlow(
-        listOf(OpenSlot("os1", ServiceType.THYROID_SCAN, at(2, 10, 30), "Dr. S. Iyer", "x", SlotStatus.OPEN, "", "", "", now()))
+        listOf(
+            OpenSlot("os1", ServiceType.THYROID_SCAN, at(2, 10, 30), "Dr. S. Iyer", "x", SlotStatus.OPEN, "", "", "", now(), "s3", "Sr. Mary Thomas", now() - 600_000L, 1),
+            // Freed but not notified yet: staff see a Notify button, patients don't see it.
+            OpenSlot("os2", ServiceType.BONE_SCAN, at(3, 9, 30), "Dr. K. Rao", "y", SlotStatus.NEW, "", "", "", now()),
+        )
     )
     private val requests = MutableStateFlow(
         listOf(
@@ -143,6 +147,12 @@ class DemoRepository : Repository {
         return Result.success(user)
     }
 
+    override suspend fun changePassword(current: String, new: String): Result<Unit> = runCatching {
+        val u = _currentUser.value ?: error("Please sign in again.")
+        _currentUser.value = u.copy(mustChangePassword = false)
+        users.update { l -> l.map { if (it.uid == u.uid) it.copy(mustChangePassword = false) else it } }
+    }
+
     override suspend fun registerPatient(email: String, password: String, person: Person): Result<UserProfile> {
         if (users.value.any { it.email.equals(email, true) }) return Result.failure(IllegalArgumentException("Email already registered"))
         val user = UserProfile(id(), person.name, email.trim(), person.mobile, Role.PATIENT, person.hospitalId)
@@ -157,7 +167,7 @@ class DemoRepository : Repository {
     override suspend fun sendPasswordReset(email: String): Result<Unit> = Result.success(Unit)
 
     private var pendingPhone = ""
-    private fun digits(p: String) = p.filter { it.isDigit() }.takeLast(10)
+    private fun digits(p: String) = Mobile.ten(p)
 
     override suspend fun sendOtp(activity: Activity, phoneE164: String): Result<Boolean> {
         pendingPhone = phoneE164
@@ -250,9 +260,18 @@ class DemoRepository : Repository {
 
     private fun openSlotFor(a: Appointment) {
         if (!Rules.freesSlot(a)) return
-        slots.update { it + OpenSlot(id(), a.type, a.dateTime, a.doctorName, a.id, SlotStatus.OPEN, "", "", "", now()) }
-        appointments.value.filter { it.type == a.type && !it.isPlanned && it.status == AppointmentStatus.REQUESTED && it.patientId.isNotBlank() && it.patientId != a.patientId }
-            .distinctBy { it.patientId }.forEach { notify(it.patientId, Messages.slotOpenedTitle(), Messages.slotOpenedBody(a)) }
+        // Nobody is told until a staff member presses Notify.
+        slots.update { it + OpenSlot(id(), a.type, a.dateTime, a.doctorName, a.id, SlotStatus.NEW, "", "", "", now()) }
+    }
+
+    override suspend fun notifySlot(slot: OpenSlot): Result<Int> {
+        val fresh = slots.value.firstOrNull { it.id == slot.id } ?: return Result.failure(IllegalStateException("This slot is no longer there."))
+        if (fresh.status != SlotStatus.NEW) return Result.failure(IllegalStateException(alreadyNotified(fresh)))
+        val me = currentUser.value
+        val to = Rules.slotRecipients(fresh, appointments.value)
+        to.forEach { notify(it.patientId, Messages.slotOpenedTitle(), Messages.slotOpenedBody(fresh)) }
+        slots.update { l -> l.map { if (it.id == slot.id) it.copy(status = SlotStatus.OPEN, notifiedBy = me?.uid.orEmpty(), notifiedByName = me?.name.orEmpty(), notifiedAt = now(), notifiedCount = to.size) else it } }
+        return Result.success(to.size)
     }
 
     override suspend fun submitChangeRequest(user: UserProfile, appointment: Appointment, kind: RequestKind, preferredDate: Long, reason: String, newDoctor: Doctor?): Result<Unit> {
@@ -286,6 +305,14 @@ class DemoRepository : Repository {
     }
 
     override fun storage(): Flow<List<StorageTally>> = storageTally
+
+    private val fdgSettingsDoc = MutableStateFlow<List<Map<String, Any?>>>(emptyList())
+    override fun fdgSettings(): Flow<List<Map<String, Any?>>> = fdgSettingsDoc
+    override suspend fun saveFdgSettings(before: FdgSuggest.Rules, after: FdgSuggest.Rules, byName: String): Result<Unit> {
+        fdgSettingsDoc.value = listOf(after.toMap() + mapOf("updatedAt" to now(), "updatedByName" to byName))
+        scanDays.update { l -> l.map { if (it.type == ServiceType.PET_CT_FDG) it.copy(capacity = after.opdPerDay + after.wardPerDay) else it } }
+        return Result.success(Unit)
+    }
 
     override suspend fun recordPrivacyAccepted(version: String) = Unit
 
@@ -412,6 +439,18 @@ class DemoRepository : Repository {
             appointment.type, message.trim(), _currentUser.value?.name.orEmpty(), now())
         followUpRequests.update { it + r }
         notify(appointment.patientId, Messages.followUpTitle(), Messages.followUpBody(r.message))
+        return Result.success(Unit)
+    }
+
+    override suspend fun editPersonByStaff(before: Person, after: Person): Result<Unit> {
+        if (after.name.isBlank()) return Result.failure(IllegalArgumentException("Please enter the patient's name."))
+        if (personChanges(before, after).isEmpty()) return Result.success(Unit)
+        // Only the patient fields: the account and link details stay as they were.
+        people.update { l -> l.map { if (it.id == before.id) after.copy(id = it.id, accountId = it.accountId, addedByStaff = it.addedByStaff, createdAt = it.createdAt, mergedInto = it.mergedInto) else it } }
+        val newName = after.name.trim()
+        if (before.name.trim() != newName) {
+            appointments.update { l -> l.map { if (it.personId == before.id && it.patientName.trim() == before.name.trim()) it.copy(patientName = newName) else it } }
+        }
         return Result.success(Unit)
     }
 
@@ -617,6 +656,18 @@ object Rules {
     }
 
     /** A planned future scan whose time becomes free can be offered to someone else. */
+    /**
+     * The waiting requests whose patients would be told about a freed slot: same scan, not planned yet, with the
+     * app, one per patient, never the patient whose time it was. Same as slotRecipients in web/src/model.ts.
+     */
+    fun slotRecipients(slot: OpenSlot, appointments: List<Appointment>): List<Appointment> {
+        val sourcePatient = appointments.firstOrNull { it.id == slot.sourceAppointmentId }?.patientId.orEmpty()
+        return appointments.filter {
+            it.type == slot.type && !it.isPlanned && it.status == AppointmentStatus.REQUESTED && it.patientId.isNotBlank() &&
+                it.id != slot.sourceAppointmentId && it.patientId != sourcePatient
+        }.distinctBy { it.patientId }
+    }
+
     fun freesSlot(a: Appointment): Boolean =
         a.isScan && a.isPlanned && a.dateTime > System.currentTimeMillis() &&
             (a.status == AppointmentStatus.CONFIRMED || a.status == AppointmentStatus.REQUESTED)
@@ -634,6 +685,11 @@ object Rules {
 }
 
 /** Text of notifications sent to patients. Written to sound like a caring person, not a system. */
+/** Why Notify was refused: the slot was already notified (by whom, when) or is no longer free. */
+fun alreadyNotified(slot: OpenSlot): String =
+    if (slot.notifiedAt > 0) "Patients were already told" + (if (slot.notifiedByName.isNotBlank()) " by ${slot.notifiedByName}" else "") + " at ${Dates.time(slot.notifiedAt)}."
+    else "This slot is no longer waiting to be notified."
+
 object Messages {
     fun scheduledTitle(type: ServiceType) =
         if (type.category == ServiceCategory.THERAPY) "Your therapy date is set" else "We've booked a time for you"
@@ -679,6 +735,7 @@ object Messages {
 
     /** Same text as Messages.slotOpened in web/src/model.ts. */
     fun slotOpenedTitle() = "A time has opened up for you"
+    fun slotOpenedBody(slot: OpenSlot) = slotOpenedBody(Appointment(type = slot.type, dateTime = slot.dateTime))
     fun slotOpenedBody(freed: Appointment) =
         "A ${freed.type.label} time on ${Dates.dateTime(freed.dateTime)} is now free. If you'd like it, open the app and tap “Yes, I'd like this time”. If not, there's nothing to do; we'll plan your date as usual."
     /** Same text as Messages.timeChanged in web/src/model.ts. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { suggestFdgDates, score, poolCapacity, type SuggestInput } from "./fdgSuggest";
+import { suggestFdgDates, score, poolCapacity, rulesFrom, describeRuleChanges, DEFAULT_RULES, type SuggestInput } from "./fdgSuggest";
 import { Dates, NO_SCAN_DETAILS, type Appointment, type ScanDay } from "./model";
 
 // Same cases as app/src/test/java/com/nmconnect/data/FdgSuggestTest.kt.
@@ -134,5 +134,53 @@ describe("suggestFdgDates", () => {
   it("ignores other scans and planned patients in the waiting list", () => {
     const s = run([appt({ type: "BONE_SCAN" }), booked(WED)]);
     expect(s.size).toBe(0);
+  });
+
+  // Settings → FDG planning (round 18).
+  it("uses the places per day set by the Admin", () => {
+    const rules = rulesFrom({ opdPerDay: 4, wardPerDay: 2 });
+    const opd = [1, 2, 3, 4, 5].map(() => appt({ source: "OPD" }));
+    const ward = [1, 2, 3].map(() => appt({ source: "WARD" }));
+    const s = run([...opd, ...ward], [], { rules });
+    expect(opd.map((a) => s.get(a.id)!.day)).toEqual([WED, WED, WED, WED, FRI]);
+    expect(ward.map((a) => s.get(a.id)!.day)).toEqual([WED, WED, FRI]);
+  });
+
+  it("can switch off sharing unused places, or start sharing earlier", () => {
+    const opd = [1, 2, 3, 4].map(() => appt({ source: "OPD" }));
+    const off = run(opd, [], { today: TUE, rules: rulesFrom({ spillOver: false }) });
+    expect(off.get(opd[3].id)!.day).toBe(FRI);
+    const early = run(opd, [], { rules: rulesFrom({ spillDaysBefore: 2 }) });
+    expect(early.get(opd[3].id)!.day).toBe(WED);
+    expect(early.get(opd[3].id)!.spill).toBe(true);
+  });
+
+  it("uses the Admin's points and reporting time", () => {
+    const rules = rulesFrom({ followUp: 60, perWaitDay: 2, maxWaitPoints: 10, urgent: 5, reportTime: "09:15" });
+    const f = appt({ petCategory: "FOLLOW_UP" }), r = appt({ petCategory: "RECURRENCE" }), i = appt({ petCategory: "INTERIM" }), fr = appt({ petCategory: "FRESH" });
+    const s = run([fr, r, i, f], [], { rules });
+    expect(s.get(f.id)!.day).toBe(WED);
+    expect(s.get(i.id)!.day).toBe(FRI);
+    expect(s.get(f.id)!.dateTime).toBe(Dates.at(WED, 9, 15));
+    expect(score(appt({ petCategory: "FOLLOW_UP", createdAt: day(1) }), MON, rules).score).toBe(60 + 10);
+    expect(score(appt({ petCategory: "FOLLOW_UP", createdAt: day(12), priorityReason: "x" }), MON, rules).score).toBe(60 + 4 + 5);
+  });
+
+  it("can treat ICU like ward patients", () => {
+    const ward = [1, 2, 3].map(() => appt({ source: "WARD", petCategory: "FRESH" }));
+    const icu = appt({ source: "ICU", petCategory: "FOLLOW_UP" });
+    const s = run([...ward, icu], [], { rules: rulesFrom({ icuFirst: false }) });
+    expect(s.get(icu.id)!.day).toBe(FRI);
+    expect(s.get(icu.id)!.reasons[0]).not.toBe("ICU, goes first");
+  });
+
+  it("falls back to defaults, or to an old day limit, and keeps values in range", () => {
+    expect(rulesFrom(null)).toEqual(DEFAULT_RULES);
+    expect(rulesFrom(null, { ...fdg, capacity: 5 })).toMatchObject({ opdPerDay: 3, wardPerDay: 2 });
+    expect(rulesFrom({ opdPerDay: 2 }, { ...fdg, capacity: 8 })).toMatchObject({ opdPerDay: 2, wardPerDay: 3 });
+    expect(rulesFrom({ opdPerDay: -4, urgent: 9999, reportTime: "25:00", fresh: "x", spillOver: "no" }))
+      .toMatchObject({ opdPerDay: 0, urgent: 200, reportTime: "08:30", fresh: 40, spillOver: true });
+    expect(describeRuleChanges(DEFAULT_RULES, { ...DEFAULT_RULES, opdPerDay: 4, spillOver: false }))
+      .toBe("OPD places 3 → 4; Share unused places on → off");
   });
 });

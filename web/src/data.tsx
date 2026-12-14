@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState } from "react";
+import { mobile10 } from "./mobile";
 import type { Collection, Driver, Row } from "./backend";
 import { Staff } from "./backend";
 import type {
@@ -11,7 +12,7 @@ const nums = (v: unknown) => (Array.isArray(v) ? v.map(Number).filter((x) => !Nu
 
 // Same defaults as the Kotlin mappers, so a half-filled document never breaks the page.
 export const mappers = {
-  users: (r: Row): UserProfile => ({ uid: r.id, name: s(r.name), email: s(r.email), phone: s(r.phone), role: "PATIENT", hospitalId: s(r.hospitalId) }),
+  users: (r: Row): UserProfile => ({ uid: r.id, name: s(r.name), email: s(r.email), phone: mobile10(s(r.phone)), role: "PATIENT", hospitalId: s(r.hospitalId) }),
   appointments: (r: Row): Appointment => ({
     id: r.id, patientId: s(r.patientId), patientName: s(r.patientName), type: (s(r.type) || "OPD_CONSULT") as Appointment["type"],
     dateTime: n(r.dateTime), doctorName: s(r.doctorName), status: (s(r.status) || "REQUESTED") as Appointment["status"],
@@ -34,7 +35,7 @@ export const mappers = {
   reports: (r: Row): Report => ({
     id: r.id, patientId: s(r.patientId), appointmentId: s(r.appointmentId), title: s(r.title), summary: s(r.summary),
     fileUrl: s(r.fileUrl), readyAt: n(r.readyAt), patientName: s(r.patientName), personId: s(r.personId),
-    type: s(r.type) as Report["type"], collectedAt: n(r.collectedAt), collectedBy: s(r.collectedBy), collectedByMobile: s(r.collectedByMobile),
+    type: s(r.type) as Report["type"], collectedAt: n(r.collectedAt), collectedBy: s(r.collectedBy), collectedByMobile: mobile10(s(r.collectedByMobile)),
     openedAt: n(r.openedAt), archivedAt: n(r.archivedAt), archivedIn: s(r.archivedIn), reRequestedAt: n(r.reRequestedAt),
   }),
   documents: (r: Row): PatientDocument => ({
@@ -51,8 +52,9 @@ export const mappers = {
     id: r.id, accountId: s(r.accountId), name: s(r.name), sex: (s(r.sex) || "OTHER") as Person["sex"], age: n(r.age),
     mobility: (s(r.mobility) || "WALKING") as Person["mobility"], category: (s(r.category) || "CIVIL") as Person["category"],
     servingName: s(r.servingName), servingRank: s(r.servingRank), relation: (s(r.relation) || "SELF") as Person["relation"],
-    mobile: s(r.mobile), hospitalId: s(r.hospitalId), createdAt: n(r.createdAt), serviceNumber: s(r.serviceNumber), unit: s(r.unit),
+    mobile: mobile10(s(r.mobile)), hospitalId: s(r.hospitalId), createdAt: n(r.createdAt), serviceNumber: s(r.serviceNumber), unit: s(r.unit),
     residence: s(r.residence), travelTime: s(r.travelTime), ...(r.addedByStaff === true ? { addedByStaff: true } : {}),
+    mergedInto: s(r.mergedInto), linkedAccountId: s(r.linkedAccountId), linkedAt: n(r.linkedAt), linkedByName: s(r.linkedByName),
   }),
   consults: (r: Row): Consult => ({
     id: r.id, patientId: s(r.patientId), personId: s(r.personId), patientName: s(r.patientName), patientSummary: s(r.patientSummary),
@@ -71,6 +73,8 @@ export const mappers = {
     investigationsNeeded: s(r.investigationsNeeded), notes: s(r.notes), active: r.active !== false,
     updatedAt: n(r.updatedAt), updatedBy: s(r.updatedBy),
   }),
+  /** settings/{id}: kept as stored; fdgSuggest.rulesFrom checks each value. */
+  settings: (r: Row): Row => r,
   scanDays: (r: Row): ScanDay => ({
     type: (s(r.type) || r.id) as ScanDay["type"], weekdays: nums(r.weekdays), extraDates: nums(r.extraDates),
     closedDates: nums(r.closedDates), capacity: n(r.capacity),
@@ -92,6 +96,7 @@ export const mappers = {
     id: r.id, type: (s(r.type) || "BONE_SCAN") as OpenSlot["type"], dateTime: n(r.dateTime), doctorName: s(r.doctorName),
     sourceAppointmentId: s(r.sourceAppointmentId), status: (s(r.status) || "OPEN") as OpenSlot["status"],
     claimedBy: s(r.claimedBy), claimedByName: s(r.claimedByName), claimedAppointmentId: s(r.claimedAppointmentId), createdAt: n(r.createdAt),
+    notifiedBy: s(r.notifiedBy), notifiedByName: s(r.notifiedByName), notifiedAt: n(r.notifiedAt), notifiedCount: n(r.notifiedCount),
   }),
 };
 type Mapped = typeof mappers;

@@ -37,8 +37,8 @@ import kotlinx.coroutines.tasks.await
  * Access control is enforced server-side by firestore.rules in the repo root;
  * the filters here only keep queries within what those rules allow.
  *
- * Staff accounts are not self-registered: create the user in Firebase Auth, then set
- * users/{uid}.role = "STAFF" from the Firebase console.
+ * Staff accounts are not self-registered: an Admin adds them on Staff & roles (TeamStore.createStaff), or the
+ * first Admin is set up by hand in the Firebase console (docs/FIREBASE_SETUP.md step 7).
  */
 class FirebaseRepository : Repository {
     companion object {
@@ -103,6 +103,21 @@ class FirebaseRepository : Repository {
         Unit
     }
 
+    override suspend fun changePassword(current: String, new: String): Result<Unit> = runCatching {
+        val u = auth.currentUser ?: error("Please sign in again.")
+        val email = u.email ?: error("Please sign in again.")
+        try {
+            u.reauthenticate(com.google.firebase.auth.EmailAuthProvider.getCredential(email, current)).await()
+        } catch (e: Exception) {
+            if (e is com.google.firebase.auth.FirebaseAuthInvalidCredentialsException) error("Your current password isn't right. Please try again.")
+            throw e
+        }
+        u.updatePassword(new).await()
+        col("users").document(u.uid).update(mapOf("mustChangePassword" to false, "passwordChangedAt" to now())).await()
+        _currentUser.value = _currentUser.value?.copy(mustChangePassword = false)
+        Unit
+    }
+
     // ---------- Mobile number (SMS code) sign-in ----------
     private var verificationId: String? = null
     private var resendToken: PhoneAuthProvider.ForceResendingToken? = null
@@ -146,7 +161,7 @@ class FirebaseRepository : Repository {
 
     override suspend fun completePatientProfile(name: String, hospitalId: String): Result<UserProfile> = runCatching {
         val u = auth.currentUser ?: error("Please verify your mobile number again.")
-        val profile = UserProfile(u.uid, name, u.email.orEmpty(), u.phoneNumber ?: pendingPhone, Role.PATIENT, hospitalId)
+        val profile = UserProfile(u.uid, name, u.email.orEmpty(), Mobile.ten(u.phoneNumber ?: pendingPhone), Role.PATIENT, hospitalId)
         col("users").document(profile.uid).set(profile.toMap()).await()
         _currentUser.value = profile
         profile
@@ -180,7 +195,7 @@ class FirebaseRepository : Repository {
     override fun patients() = listen(col("users").whereEqualTo("role", Role.PATIENT.name)) { it.toUser() }.map { l -> l.sortedBy { it.name } }
     override fun people(user: UserProfile) =
         listen(if (user.role == Role.STAFF) col("people") else col("people").whereEqualTo("accountId", user.uid)) { it.toPerson() }
-            .map { l -> l.sortedBy { it.createdAt } }
+            .map { l -> l.filter { it.mergedInto.isBlank() }.sortedBy { it.createdAt } }
     override fun scanDays() = listen(col("scanDays")) { it.toScanDays() }
     override fun followUps() = listen(col("followUps")) { it.toFollowUp() }.map { l -> l.sortedByDescending { it.updatedAt } }
 
@@ -217,7 +232,8 @@ class FirebaseRepository : Repository {
             accountId = person.accountId.ifBlank { user.uid },
             createdAt = if (person.createdAt == 0L) now() else person.createdAt,
         )
-        ref.set(p.toMap()).await()
+        // Merge: keeps fields this app doesn't know about (e.g. the link details written by the web dashboard).
+        ref.set(p.toMap(), SetOptions.merge()).await()
     }
 
     override suspend fun confirmAttendance(appointment: Appointment): Result<Unit> = runCatching {
@@ -226,7 +242,7 @@ class FirebaseRepository : Repository {
 
     override fun openSlots(user: UserProfile): Flow<List<OpenSlot>> =
         if (user.role == Role.STAFF)
-            listen(col("openSlots").whereIn("status", listOf(SlotStatus.OPEN.name, SlotStatus.CLAIMED.name))) { it.toSlot() }
+            listen(col("openSlots").whereIn("status", listOf(SlotStatus.NEW.name, SlotStatus.OPEN.name, SlotStatus.CLAIMED.name))) { it.toSlot() }
                 .map { l -> l.sortedBy { it.dateTime } }
         else
             // Another patient's claim (with their name) is private, so the rules only let a patient read
@@ -252,15 +268,30 @@ class FirebaseRepository : Repository {
     private suspend fun openSlotFor(a: Appointment) {
         if (!Rules.freesSlot(a)) return
         val ref = col("openSlots").document()
-        ref.set(OpenSlot(ref.id, a.type, a.dateTime, a.doctorName, a.id, SlotStatus.OPEN, "", "", "", now()).toMap()).await()
-        // Tell each patient (with the app) waiting for the same scan.
-        runCatching {
-            val waiting = col("appointments").whereEqualTo("type", a.type.name).whereEqualTo("status", AppointmentStatus.REQUESTED.name).get().await()
-                .documents.mapNotNull { runCatching { it.toAppointment() }.getOrNull() }
-                .filter { !it.isPlanned && it.patientId.isNotBlank() && it.patientId != a.patientId }
-                .distinctBy { it.patientId }
-            for (w in waiting) notify(w.patientId, Messages.slotOpenedTitle(), Messages.slotOpenedBody(a))
+        // Shown to staff only. Nobody is told until a staff member presses Notify (notifySlot).
+        ref.set(OpenSlot(ref.id, a.type, a.dateTime, a.doctorName, a.id, SlotStatus.NEW, "", "", "", now()).toMap()).await()
+    }
+
+    override suspend fun notifySlot(slot: OpenSlot): Result<Int> = runCatching {
+        val ref = col("openSlots").document(slot.id)
+        val fresh = ref.get().await().takeIf { it.exists() }?.toSlot() ?: error("This slot is no longer there.")
+        if (fresh.status != SlotStatus.NEW) error(alreadyNotified(fresh))
+        if (fresh.dateTime <= now()) error("This time has already passed.")
+        val me = _currentUser.value ?: error("Please sign in again.")
+        // The rules allow this only while the slot is still NEW, so two staff can't both send it.
+        try {
+            ref.update(mapOf("status" to SlotStatus.OPEN.name, "notifiedBy" to me.uid, "notifiedByName" to me.name, "notifiedAt" to now())).await()
+        } catch (e: Exception) {
+            error("Someone else has just notified patients about this slot.")
         }
+        val source = runCatching { col("appointments").document(fresh.sourceAppointmentId).get().await().toAppointment() }.getOrNull()
+        val waiting = col("appointments").whereEqualTo("type", fresh.type.name).whereEqualTo("status", AppointmentStatus.REQUESTED.name).get().await()
+            .documents.mapNotNull { runCatching { it.toAppointment() }.getOrNull() }
+        val to = Rules.slotRecipients(fresh, listOfNotNull(source) + waiting)
+        for (w in to) notify(w.patientId, Messages.slotOpenedTitle(), Messages.slotOpenedBody(fresh))
+        ref.update("notifiedCount", to.size).await()
+        audit("NOTIFY_SLOT", detail = "${fresh.type.label} ${Dates.dateTime(fresh.dateTime)}: told ${to.size} waiting patient" + if (to.size == 1) "" else "s")
+        to.size
     }
 
     override suspend fun planAppointments(appointments: List<Appointment>, dateTime: Long, doctorName: String): Result<Unit> = runCatching {
@@ -371,6 +402,23 @@ class FirebaseRepository : Repository {
         col("reports").document(report.id).update("reRequestedAt", now()).await()
     }
 
+    override fun fdgSettings() = listen(col("settings")) { d ->
+        require(d.id == FdgSuggest.SETTINGS_ID)
+        val m: Map<String, Any?> = d.data.orEmpty()
+        m
+    }
+
+    override suspend fun saveFdgSettings(before: FdgSuggest.Rules, after: FdgSuggest.Rules, byName: String): Result<Unit> = runCatching {
+        val uid = auth.currentUser?.uid.orEmpty()
+        col("settings").document(FdgSuggest.SETTINGS_ID)
+            .set(after.toMap() + mapOf("updatedAt" to now(), "updatedBy" to uid, "updatedByName" to byName)).await()
+        val sd = col("scanDays").document(ServiceType.PET_CT_FDG.name)
+        val total = after.opdPerDay + after.wardPerDay
+        if (sd.get().await().exists()) sd.update("capacity", total).await()
+        else sd.set(ScanDays.default(ServiceType.PET_CT_FDG).copy(capacity = total).toMap()).await()
+        audit("FDG_SETTINGS", detail = FdgSuggest.describeChanges(before, after).ifEmpty { "Saved without changes" })
+    }
+
     override fun storage() = listen(col("appMeta")) { d ->
         require(d.id == "storage")
         fun n(key: String) = (d.get(key) as? Number)?.toLong() ?: 0L
@@ -456,7 +504,7 @@ class FirebaseRepository : Repository {
 
     override suspend fun markReportCollected(report: Report, collectedBy: String, mobile: String): Result<Unit> = runCatching {
         col("reports").document(report.id).update(
-            mapOf("collectedAt" to now(), "collectedBy" to collectedBy.ifBlank { "Self" }, "collectedByMobile" to mobile)
+            mapOf("collectedAt" to now(), "collectedBy" to collectedBy.ifBlank { "Self" }, "collectedByMobile" to Mobile.ten(mobile))
         ).await()
     }
 
@@ -475,14 +523,43 @@ class FirebaseRepository : Repository {
         notify(appointment.patientId, Messages.followUpTitle(), Messages.followUpBody(r.message))
     }
 
+    override suspend fun editPersonByStaff(before: Person, after: Person): Result<Unit> = runCatching {
+        if (after.name.isBlank()) error("Please enter the patient's name.")
+        if (before.id.isBlank()) error("This patient has no profile yet. Please use Details on one of their scans.")
+        val changes = personChanges(before, after)
+        if (changes.isEmpty()) return@runCatching
+        val ref = col("people").document(before.id)
+        val fresh = ref.get().await()
+        if (!fresh.exists()) error("This patient record is no longer there.")
+        if (!fresh.getString("mergedInto").isNullOrBlank()) error("This record was joined to the patient's app profile. Please edit that profile instead.")
+        // Only the fields that changed: the app account and the link details stay as they are.
+        val full = after.toMap()
+        ref.update(changes.associate { it.field to full.getValue(it.field) }).await()
+        copyNewName(before, after)
+        audit("EDIT_PATIENT", patientId = before.accountId, detail = "${after.name.trim()}: ${describeChanges(changes)}")
+    }
+
+    /** A corrected name also shows on the patient's records that still carry the old spelling. */
+    private suspend fun copyNewName(before: Person, after: Person) {
+        val newName = after.name.trim()
+        if (before.id.isBlank() || before.name.trim() == newName) return
+        for (c in listOf("appointments", "reports", "followUpRequests", "followUps", "therapyPlans")) {
+            for (d in col(c).whereEqualTo("personId", before.id).get().await().documents) {
+                val n = d.getString("patientName") ?: continue
+                if (n.trim() == before.name.trim()) d.reference.update("patientName", newName).await()
+            }
+        }
+    }
+
     override suspend fun saveScanDetails(appointment: Appointment, person: Person): Result<Unit> = runCatching {
         val ref = if (person.id.isBlank()) col("people").document() else col("people").document(person.id)
+        val before = if (person.id.isBlank()) null else ref.get().await().takeIf { it.exists() }?.toPerson()
         val p = person.copy(
             id = ref.id,
             accountId = if (person.id.isBlank()) appointment.patientId else person.accountId,
             createdAt = if (person.createdAt == 0L) now() else person.createdAt,
         )
-        ref.set(p.toMap()).await()
+        ref.set(p.toMap(), SetOptions.merge()).await()
         col("appointments").document(appointment.id).update(
             mapOf(
                 "personId" to ref.id, "patientName" to p.name.ifBlank { appointment.patientName },
@@ -493,6 +570,13 @@ class FirebaseRepository : Repository {
                 "petCategory" to appointment.petCategory,
             )
         ).await()
+        if (before != null) {
+            val changes = personChanges(before, p)
+            if (changes.isNotEmpty()) {
+                copyNewName(before, p)
+                audit("EDIT_PATIENT", patientId = p.accountId, detail = "${p.name.trim()}: ${describeChanges(changes)}")
+            }
+        }
     }
 
     override suspend fun addScanPatient(person: Person, appointment: Appointment): Result<Unit> = runCatching {
@@ -688,8 +772,8 @@ private fun UserProfile.toMap() = mapOf(
     "uid" to uid, "name" to name, "email" to email, "phone" to phone, "role" to role.name, "hospitalId" to hospitalId,
 )
 private fun DocumentSnapshot.toUser() = UserProfile(
-    id, str("name"), str("email"), str("phone"), enumOr(getString("role"), Role.PATIENT), str("hospitalId"),
-    str("staffRole"), getBoolean("admin") == true,
+    id, str("name"), str("email"), Mobile.ten(str("phone")), enumOr(getString("role"), Role.PATIENT), str("hospitalId"),
+    str("staffRole"), getBoolean("admin") == true, getBoolean("mustChangePassword") == true,
 )
 
 private fun Appointment.toMap() = mapOf(
@@ -716,10 +800,12 @@ private fun OpenSlot.toMap() = mapOf(
     "type" to type.name, "dateTime" to dateTime, "doctorName" to doctorName, "sourceAppointmentId" to sourceAppointmentId,
     "status" to status.name, "claimedBy" to claimedBy, "claimedByName" to claimedByName,
     "claimedAppointmentId" to claimedAppointmentId, "createdAt" to createdAt,
+    "notifiedBy" to notifiedBy, "notifiedByName" to notifiedByName, "notifiedAt" to notifiedAt, "notifiedCount" to notifiedCount,
 )
 private fun DocumentSnapshot.toSlot() = OpenSlot(
     id, enumOr(getString("type"), ServiceType.BONE_SCAN), long("dateTime"), str("doctorName"), str("sourceAppointmentId"),
     enumOr(getString("status"), SlotStatus.OPEN), str("claimedBy"), str("claimedByName"), str("claimedAppointmentId"), long("createdAt"),
+    str("notifiedBy"), str("notifiedByName"), long("notifiedAt"), long("notifiedCount").toInt(),
 )
 
 private fun ChangeRequest.toMap() = mapOf(
@@ -740,7 +826,7 @@ private fun Report.toMap() = mapOf(
 )
 private fun DocumentSnapshot.toReport() = Report(
     id, str("patientId"), str("appointmentId"), str("title"), str("summary"), str("fileUrl"), long("readyAt"),
-    str("patientName"), str("personId"), str("type"), long("collectedAt"), str("collectedBy"), str("collectedByMobile"),
+    str("patientName"), str("personId"), str("type"), long("collectedAt"), str("collectedBy"), Mobile.ten(str("collectedByMobile")),
     long("openedAt"), long("archivedAt"), str("archivedIn"), long("reRequestedAt"),
 )
 
@@ -753,8 +839,8 @@ private fun Person.toMap() = mapOf(
 private fun DocumentSnapshot.toPerson() = Person(
     id, str("accountId"), str("name"), enumOr(getString("sex"), Sex.MALE), long("age").toInt(), enumOr(getString("mobility"), Mobility.WALKING),
     enumOr(getString("category"), PersonCategory.SERVICE), str("servingName"), str("servingRank"), enumOr(getString("relation"), Relation.SELF),
-    str("mobile"), str("hospitalId"), long("createdAt"), str("serviceNumber"), str("unit"), getBoolean("addedByStaff") ?: false,
-    str("residence"), str("travelTime"),
+    Mobile.ten(str("mobile")), str("hospitalId"), long("createdAt"), str("serviceNumber"), str("unit"), getBoolean("addedByStaff") ?: false,
+    str("residence"), str("travelTime"), str("mergedInto"),
 )
 
 private fun ScanDays.toMap() = mapOf(

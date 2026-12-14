@@ -11,15 +11,23 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.EditCalendar
 import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Groups
@@ -178,20 +186,44 @@ fun PlanPatientRow(vm: AppViewModel, a: Appointment, p: Person?, leading: String
 
 // ---------------- Dashboard ----------------
 
+/** What the coloured line on top of a Home tile means. Same rule as the web Home. */
+private enum class Tone(val color: Color?) {
+    /** Ward, ICU or priority patients waiting. */
+    URGENT(Color(0xFFB3261E)),
+    /** Something here needs a member of staff to act. */
+    ACTION(Color(0xFFE8A33D)),
+    /** Nothing for staff to do now; the number is for information. */
+    NONE(null),
+}
+
+private fun action(n: Int) = if (n > 0) Tone.ACTION else Tone.NONE
+
 @Composable
-private fun StatTile(label: String, value: String, modifier: Modifier, hint: String? = null, alert: Boolean = false, onClick: () -> Unit) {
+private fun StatTile(label: String, value: String, modifier: Modifier, hint: String? = null, tone: Tone = Tone.NONE, onClick: () -> Unit) {
     Card(
         onClick = onClick,
         modifier = modifier,
-        colors = CardDefaults.cardColors(
-            containerColor = if (alert) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
-        ),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
     ) {
+        Box(Modifier.fillMaxWidth().height(4.dp).background(tone.color ?: MaterialTheme.colorScheme.outlineVariant))
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold,
-                color = if (alert) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.primary)
+                color = if (tone == Tone.URGENT) tone.color!! else MaterialTheme.colorScheme.primary)
             Text(label, style = MaterialTheme.typography.titleSmall)
             hint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+    }
+}
+
+/** One-line key for the tile colours, shown above the tiles. */
+@Composable
+private fun ToneKey() {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        listOf(Tone.URGENT to "Urgent waiting", Tone.ACTION to "Needs staff action", Tone.NONE to "Nothing to do").forEach { (t, text) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(16.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(t.color ?: MaterialTheme.colorScheme.outlineVariant))
+                Text(" $text", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
@@ -225,7 +257,7 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
     val gammaWaiting = waiting.count { it.type.category == ServiceCategory.GAMMA }
     val opdRequests = appts.count { it.isPlanned && it.status == AppointmentStatus.REQUESTED }
     val changes = requests.count { it.status == RequestStatus.PENDING }
-    val claimed = slots.count { it.status == SlotStatus.CLAIMED }
+    val claimed = slots.count { it.status == SlotStatus.CLAIMED || (it.status == SlotStatus.NEW && it.dateTime > now) }
     val toReport = appts.count { it.status == AppointmentStatus.COMPLETED }
     val toCollect = reports.count { it.collectedAt == 0L }
     val newDocs = docs.count { !it.reviewed }
@@ -262,17 +294,18 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
                         Nav("Planning", "calendar", Icons.Filled.EditCalendar),
                     ),
                     listOf(
-                        Nav("Teleconsult", "consults", Icons.AutoMirrored.Filled.Chat, consultWaiting), Nav("OPD bookings", "requests", Icons.Filled.MedicalServices),
-                        Nav("Therapy", "therapy", Icons.Filled.LocalHospital),
+                        Nav("Reports", "collect", Icons.Filled.Description), Nav("Follow-ups", "followups", Icons.Filled.Update),
+                        Nav("Teleconsult", "consults", Icons.AutoMirrored.Filled.Chat, consultWaiting),
                     ),
                     listOf(
-                        Nav("Reports", "collect", Icons.Filled.Description), Nav("Follow-ups", "followups", Icons.Filled.Update),
+                        Nav("OPD bookings", "requests", Icons.Filled.MedicalServices), Nav("Therapy", "therapy", Icons.Filled.LocalHospital),
                         Nav("Patients", "patients", Icons.Filled.Groups),
                     ),
                     listOf(
-                        Nav("Team board", "team", Icons.Filled.Forum, boardNew), Nav("Staff notes", "staffnotes", Icons.Filled.EditNote, notesForMe),
-                        Nav("Share app", SHARE_ROUTE, Icons.Filled.Share),
+                        Nav("Statistics", "stats", Icons.Filled.BarChart), Nav("Team board", "team", Icons.Filled.Forum, boardNew),
+                        Nav("Staff notes", "staffnotes", Icons.Filled.EditNote, notesForMe),
                     ),
+                    listOf(Nav("Share app", SHARE_ROUTE, Icons.Filled.Share)),
                 ).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         row.forEach { n ->
@@ -281,6 +314,7 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
                                 else com.nmconnect.ui.goToTab(nav, n.route, "home")
                             }
                         }
+                        repeat(3 - row.size) { androidx.compose.foundation.layout.Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
@@ -297,38 +331,33 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ToneKey()
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatTile("Scan requests", "${waiting.size}", Modifier.weight(1f), "PET $petWaiting · Gamma $gammaWaiting", false) { com.nmconnect.ui.goToTab(nav, "requests", "home") }
-                    StatTile("Ward / ICU / urgent", "$urgent", Modifier.weight(1f), "Waiting to be planned", urgent > 0) { com.nmconnect.ui.goToTab(nav, "requests", "home") }
+                    StatTile("Scan requests", "${waiting.size}", Modifier.weight(1f), "PET $petWaiting · Gamma $gammaWaiting", if (urgent > 0) Tone.URGENT else action(waiting.size)) { com.nmconnect.ui.goToTab(nav, "requests", "home") }
+                    StatTile("Ward / ICU / urgent", "$urgent", Modifier.weight(1f), null, if (urgent > 0) Tone.URGENT else Tone.NONE) { com.nmconnect.ui.goToTab(nav, "requests", "home") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatTile("Not yet confirmed", "${unconfirmed.size}", Modifier.weight(1f), "Visits in the next 2 days") { nav.navigate("unconfirmed") }
-                    StatTile("Change requests", "${changes + opdRequests + claimed}", Modifier.weight(1f),
-                        "$changes change · $opdRequests OPD · $claimed slot", changes + claimed > 0) { com.nmconnect.ui.goToTab(nav, "requests", "home") }
+                    StatTile("Not yet confirmed", "${unconfirmed.size}", Modifier.weight(1f), "Next 2 days", action(unconfirmed.size)) { nav.navigate("unconfirmed") }
+                    StatTile("Reports to publish", "$toReport", Modifier.weight(1f), null, action(toReport)) { com.nmconnect.ui.goToTab(nav, "today", "home") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatTile("Reports to publish", "$toReport", Modifier.weight(1f), "Scans done, report pending") { com.nmconnect.ui.goToTab(nav, "today", "home") }
-                    StatTile("Hard copies to collect", "$toCollect", Modifier.weight(1f), "Signed report not yet collected") { nav.navigate("collect") }
+                    StatTile("Hard copies to collect", "$toCollect", Modifier.weight(1f), null) { nav.navigate("collect") }
+                    StatTile("Follow-ups due", "$followDue", Modifier.weight(1f), if (needFollowUp > 0) "$needFollowUp not followed up" else null, action(followDue)) { nav.navigate("followups") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatTile("Teleconsults waiting", "$consultWaiting", Modifier.weight(1f), "Your patients' messages", consultWaiting > 0) { nav.navigate("consults") }
-                    StatTile("Therapy in 2 weeks", "$therapySoon", Modifier.weight(1f), "Cycles coming up") { nav.navigate("therapy") }
+                    StatTile("Teleconsults waiting", "$consultWaiting", Modifier.weight(1f), null, action(consultWaiting)) { nav.navigate("consults") }
+                    StatTile("OPD & change requests", "${changes + opdRequests + claimed}", Modifier.weight(1f),
+                        "$changes change · $opdRequests OPD · $claimed free slot", action(changes + opdRequests + claimed)) { com.nmconnect.ui.goToTab(nav, "requests", "home") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatTile("Follow-ups due", "$followDue", Modifier.weight(1f), "$needFollowUp scanned, not followed up") { nav.navigate("followups") }
-                    StatTile("New documents", "$newDocs", Modifier.weight(1f), "From patients") { com.nmconnect.ui.goToTab(nav, "patients", "home") }
+                    StatTile("Therapy in 2 weeks", "$therapySoon", Modifier.weight(1f), null) { nav.navigate("therapy") }
+                    StatTile("New documents", "$newDocs", Modifier.weight(1f), null, action(newDocs)) { com.nmconnect.ui.goToTab(nav, "patients", "home") }
                 }
             }
         }
         item { SectionTitle("Coming scan days") }
         item { NextScanDays(appts, scanDays) { nav.navigate("calendar") } }
         storage.firstOrNull()?.let { t -> item { StorageCard(t, reports) } }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { nav.navigate("calendar") }, modifier = Modifier.weight(1f)) { Text("Planning calendar") }
-                OutlinedButton(onClick = { nav.navigate("followups") }, modifier = Modifier.weight(1f)) { Text("Follow-ups") }
-            }
-        }
     }
 }
 
@@ -382,23 +411,32 @@ private fun NextScanDays(appts: List<Appointment>, scanDays: List<ScanDays>, onC
 
 @Composable
 fun UnconfirmedScreen(vm: AppViewModel, padding: PaddingValues) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val appts by vm.appointments.collectAsStateWithLifecycle()
     val people by vm.people.collectAsStateWithLifecycle()
     val today = Dates.today()
     val list = appts.filter { it.isActive && it.isPlanned && it.dateTime > System.currentTimeMillis() && !Dates.toLocalDate(it.dateTime).isAfter(today.plusDays(2)) }
     Screen(padding) {
-        item { Muted("Patients get a reminder 2 days before asking them to confirm, and another the day before. You may want to call those who haven't confirmed.") }
+        item {
+            SymbolKey(listOf(
+                KeyItem("Not confirmed yet", custom = { ToneDot(MaterialTheme.colorScheme.error, "Not confirmed yet") }),
+                KeyItem("Confirmed", Syms.confirmed, SymTone.OK), KeyItem("Call the patient", Icons.Filled.Phone),
+            ), help = "Patients get a reminder 2 days before asking them to confirm, and another the day before. Those who haven't confirmed are at the top; tap the phone to call.")
+        }
         emptyState(list.isEmpty(), "No visits in the next 2 days.")
-        items(list, key = { it.id }) { a ->
+        itemsIndexed(list.sortedWith(compareBy({ it.patientConfirmedAt > 0 }, { it.dateTime })), key = { _, a -> a.id }) { i, a ->
             val p = people.firstOrNull { it.id == a.personId }
-            InfoCard(highlight = a.patientConfirmedAt == 0L) {
-                Text("${a.patientName} · ${a.type.label}", fontWeight = FontWeight.SemiBold)
-                Text(Dates.dateTime(a.dateTime))
-                p?.mobile?.takeIf { it.isNotBlank() }?.let { Muted("Mobile: $it") }
-                Text(
-                    if (a.patientConfirmedAt > 0) "Confirmed on ${Dates.dateTime(a.patientConfirmedAt)}" else "Not confirmed yet",
-                    color = if (a.patientConfirmedAt > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                )
+            val mobile = p?.mobile?.takeIf { it.isNotBlank() }
+            ListLine(index = i, open = false, onToggle = null, selected = false, trailing = {
+                if (mobile != null) SymButton(Icons.Filled.Phone, "Call $mobile") {
+                    runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:$mobile"))) }
+                }
+            }) {
+                if (a.patientConfirmedAt > 0) SymBadge(Syms.confirmed, SymTone.OK, "Confirmed ${Dates.dateTime(a.patientConfirmedAt)}")
+                else ToneDot(MaterialTheme.colorScheme.error, "Not confirmed yet")
+                Text(shortDate(a.dateTime) + " " + Dates.time(a.dateTime), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = 4.dp).width(120.dp))
+                ScanKindTag(a.type)
+                Hint(a.type.label) { Text(a.patientName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
     }
@@ -484,7 +522,7 @@ fun PlanningCalendarScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
                 selectedDay = it.toEpochDay()
             }
         }
-        item { Muted("Shaded days are ${type.label} days. The green number is booked / capacity; red means over capacity. Tap a day to see its patients, add a patient or open an extra day.") }
+        item { SymbolKey(emptyList(), help = "Shaded days are ${type.label} days. The green number is booked / capacity; red means over capacity. Tap a day to see its patients, add a patient or open an extra day.") }
         if (day != null) {
             item { DayPlanner(vm, nav, type, day, config, planned.filter { Dates.toLocalDate(it.dateTime) == day }, waiting, people, doctors.map { it.name }, busy, day in holidayDates) }
             item {
@@ -563,6 +601,7 @@ private fun DayPlanner(
     var selected by rememberSaveable(day.toEpochDay(), type.name) { mutableStateOf(listOf<String>()) }
     var slot by remember(day, type) { mutableStateOf<LocalTime?>(null) }
     var doctor by rememberSaveable(type.name) { mutableStateOf<String?>(null) }
+    var openId by rememberSaveable(day.toEpochDay()) { mutableStateOf<String?>(null) }
     val past = day.isBefore(Dates.today())
     InfoCard(highlight = true) {
         Text(Dates.date(Dates.millis(day)), style = MaterialTheme.typography.titleMedium)
@@ -590,14 +629,25 @@ private fun DayPlanner(
         Row(verticalAlignment = Alignment.CenterVertically) { PlanDot(PlanColors.planned); SectionTitle("Planned") }
         CapacityBar(plannedToday.size, config.capacity)
         if (plannedToday.isEmpty()) Muted("No one yet.")
-        plannedToday.sortedBy { it.dateTime }.forEach { a ->
-            PlanPatientRow(vm, a, people.firstOrNull { it.id == a.personId }, Dates.time(a.dateTime) + if (a.patientConfirmedAt > 0) " ✓" else "") { nav.navigate("details/${a.id}") }
-            if (a.status == AppointmentStatus.CONFIRMED || a.status == AppointmentStatus.REQUESTED) Row {
-                if (a.source == PatientSource.OPD) TimeButton(vm, a, busy)
-                MoveButton(vm, a, config, busy)
-                UnplanButton(vm, a, busy)
+        plannedToday.sortedBy { it.dateTime }.forEachIndexed { i, a ->
+            val p = people.firstOrNull { it.id.isNotEmpty() && it.id == a.personId }
+            ListLine(
+                index = i, open = openId == a.id, onToggle = { openId = if (openId == a.id) null else a.id }, stripe = PlanColors.planned,
+                details = {
+                    PlanPatientRow(vm, a, p) { nav.navigate("details/${a.id}") }
+                    if (a.status == AppointmentStatus.CONFIRMED || a.status == AppointmentStatus.REQUESTED) Row {
+                        if (a.source == PatientSource.OPD) TimeButton(vm, a, busy)
+                        MoveButton(vm, a, config, busy)
+                        UnplanButton(vm, a, busy)
+                    }
+                },
+            ) {
+                Text(Dates.time(a.dateTime), style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(58.dp))
+                Text(listOfNotNull(a.patientName, p?.takeIf { it.age > 0 }?.let { "${it.age}${it.sex.label.first()}" }).joinToString(" · "),
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                PatientSymbols(a, p)
+                if (a.patientConfirmedAt > 0) SymBadge(Syms.confirmed, SymTone.OK, "Patient confirmed they are coming")
             }
-            androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
         if (!past && !isHoliday) OutlinedButton(onClick = { nav.navigate("addscan/${type.name}/${day.toEpochDay()}") }) {
             Text("+ Add a patient to this day")
@@ -605,14 +655,20 @@ private fun DayPlanner(
         if (scanDay && !past) {
             Row(verticalAlignment = Alignment.CenterVertically) { PlanDot(PlanColors.unplanned); SectionTitle("Unplanned (${waiting.size}), most urgent first") }
             if (waiting.isEmpty()) Muted("No requests waiting for this scan.")
-            waiting.forEach { a ->
-                val p = people.firstOrNull { it.id == a.personId }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(a.id in selected, { on -> selected = if (on) selected + a.id else selected - a.id })
-                    Column(Modifier.weight(1f)) {
+            waiting.forEachIndexed { i, a ->
+                val p = people.firstOrNull { it.id.isNotEmpty() && it.id == a.personId }
+                ListLine(
+                    index = i, open = openId == a.id, onToggle = { openId = if (openId == a.id) null else a.id },
+                    selected = openId == a.id || a.id in selected, stripe = PlanColors.unplanned,
+                    details = {
                         PlanPatientRow(vm, a, p) { nav.navigate("details/${a.id}") }
                         Muted("Requested ${Dates.date(a.createdAt)}")
-                    }
+                    },
+                ) {
+                    Checkbox(a.id in selected, { on -> selected = if (on) selected + a.id else selected - a.id })
+                    Text(listOfNotNull(a.patientName, p?.takeIf { it.age > 0 }?.let { "${it.age}${it.sex.label.first()}" }).joinToString(" · "),
+                        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    PatientSymbols(a, p)
                 }
             }
             if (selected.isNotEmpty()) {
@@ -643,8 +699,13 @@ private fun ScanPatternEditor(vm: AppViewModel, config: ScanDays, onDone: () -> 
                     label = { Text(label.take(2)) })
             }
         }
-        OutlinedTextField(cap, { cap = it.filter { c -> c.isDigit() }.take(3) }, label = { Text("Patients per day (optional)") }, singleLine = true)
-        Button(onClick = { vm.saveScanDays(config.copy(weekdays = days.sorted(), capacity = cap.toIntOrNull() ?: 0)); onDone() }) { Text("Save") }
+        if (config.type == ServiceType.PET_CT_FDG) {
+            val r = rememberFdgRules(vm)
+            Muted("${r.opdPerDay} OPD + ${r.wardPerDay} ward/ICU a day (Manage → FDG planning).")
+        } else OutlinedTextField(cap, { cap = it.filter { c -> c.isDigit() }.take(3) }, label = { Text("Patients per day (optional)") }, singleLine = true)
+        Button(onClick = {
+            vm.saveScanDays(config.copy(weekdays = days.sorted(), capacity = if (config.type == ServiceType.PET_CT_FDG) config.capacity else cap.toIntOrNull() ?: 0)); onDone()
+        }) { Text("Save") }
     }
 }
 
@@ -661,19 +722,26 @@ fun CollectionScreen(vm: AppViewModel, padding: PaddingValues) {
         item { OutlinedTextField(query, { query = it }, label = { Text("Search patient or scan") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
         item { SectionTitle("Awaiting collection (${waiting.size})") }
         emptyState(waiting.isEmpty(), "All signed reports have been collected.")
-        items(waiting, key = { it.id }) { r ->
-            InfoCard {
-                Text("${r.patientName.ifBlank { "Patient" }} · ${r.title}", fontWeight = FontWeight.SemiBold)
-                Muted("Ready ${Dates.date(r.readyAt)}" + if (r.isGamma) " · hand over with images" else "")
-                Button(onClick = { marking = r }) { Text("Mark collected") }
+        if (waiting.any { it.isGamma }) item { SymbolKey(listOf(KeyItem("Hand over with the images", Icons.Filled.Image, SymTone.WARN))) }
+        itemsIndexed(waiting, key = { _, r -> r.id }) { i, r ->
+            ListLine(index = i, open = false, onToggle = null, selected = false, trailing = { SmallAction("Collected") { marking = r } }) {
+                Text(shortDate(r.readyAt), style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(84.dp))
+                Hint(r.title) {
+                    Text("${r.patientName.ifBlank { "Patient" }} · ${r.title}", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (r.isGamma) SymBadge(Icons.Filled.Image, SymTone.WARN, "Hand over with the images")
             }
         }
         if (collected.isNotEmpty()) {
             item { SectionTitle("Collected") }
-            items(collected.sortedByDescending { it.collectedAt }.take(50), key = { "c" + it.id }) { r ->
-                InfoCard {
-                    Text("${r.patientName.ifBlank { "Patient" }} · ${r.title}")
-                    Muted("Collected ${Dates.dateTime(r.collectedAt)} by ${r.collectedBy}" + if (r.collectedByMobile.isNotBlank()) " (${r.collectedByMobile})" else "")
+            itemsIndexed(collected.sortedByDescending { it.collectedAt }.take(50), key = { _, r -> "c" + r.id }) { i, r ->
+                val by = "Collected ${Dates.dateTime(r.collectedAt)} by ${r.collectedBy}" + if (r.collectedByMobile.isNotBlank()) " (${r.collectedByMobile})" else ""
+                ListLine(index = i, open = false, onToggle = null, selected = false) {
+                    Text(shortDate(r.collectedAt), style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(84.dp))
+                    Hint(by) {
+                        Text("${r.patientName.ifBlank { "Patient" }} · ${r.title}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text(" · ${r.collectedBy}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
             }
         }
@@ -695,14 +763,17 @@ private fun CollectDialog(r: Report, onDismiss: () -> Unit, onSave: (String, Str
                 ChoiceChips(listOf(true, false), self, { if (it) "By the patient" else "By someone else" }) { self = it }
                 if (!self) {
                     OutlinedTextField(name, { name = it }, label = { Text("Collector's name") }, singleLine = true)
-                    OutlinedTextField(mobile, { mobile = it.filter { c -> c.isDigit() || c == '+' || c == ' ' } }, label = { Text("Collector's mobile") }, singleLine = true)
+                    OutlinedTextField(mobile, { mobile = com.nmconnect.data.Mobile.typed(it) }, label = { Text("Collector's mobile (10 digits)") }, singleLine = true,
+                        isError = com.nmconnect.data.Mobile.isBad(mobile),
+                        supportingText = { if (com.nmconnect.data.Mobile.isBad(mobile)) Text(com.nmconnect.data.Mobile.problem(mobile)) },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
                 }
                 Muted("Today's date and time are recorded automatically.")
             }
         },
         confirmButton = {
-            TextButton(enabled = self || (name.isNotBlank() && mobile.count { it.isDigit() } >= 10),
-                onClick = { if (self) onSave("Self", "") else onSave(name.trim(), mobile.trim()) }) { Text("Save") }
+            TextButton(enabled = self || (name.isNotBlank() && com.nmconnect.data.Mobile.isValid(mobile)),
+                onClick = { if (self) onSave("Self", "") else onSave(name.trim(), com.nmconnect.data.Mobile.ten(mobile)) }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
@@ -752,20 +823,35 @@ fun FollowUpsScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
             items(asked, key = { "r" + it.id }) { r -> com.nmconnect.ui.common.FollowUpListItem(r, forStaff = true) { nav.navigate("fu/${r.id}") } }
             return@Screen
         }
+        item {
+            SymbolKey(listOf(
+                KeyItem("Not followed up yet", custom = { ToneDot(MaterialTheme.colorScheme.error, "Not followed up yet") }),
+                KeyItem("Follow-up open", custom = { ToneDot(PlanColors.unplanned, "Follow-up open") }),
+                KeyItem("Closed", custom = { ToneDot(PlanColors.planned, "Closed") }),
+                KeyItem("Asked by the reporting app", Icons.Filled.Star),
+            ), help = "Each line: scan date, patient, scan, and the next follow-up date. Tap a line to open the follow-up.")
+        }
         emptyState(list.isEmpty(), "No patients here.")
-        items(list, key = { it.id }) { a ->
+        itemsIndexed(list, key = { _, a -> a.id }) { i, a ->
             val f = byAppt[a.id]
-            InfoCard(onClick = { nav.navigate("followup/${a.id}") }) {
-                Text("${a.patientName} · ${a.type.label}", fontWeight = FontWeight.SemiBold)
-                Muted("Scanned ${Dates.date(a.dateTime)}")
-                if (f == null) Text("No follow-up yet", color = MaterialTheme.colorScheme.error)
-                else {
-                    if (f.source == "REPORTER") Text("From the reporting app" + if (f.reason.isNotBlank()) ": ${f.reason}" else "", color = MaterialTheme.colorScheme.primary)
-                    if (f.histopathStatus.isNotBlank()) Text("Histopath: ${f.histopathStatus}")
-                    if (f.presentCondition.isNotBlank()) Muted("Condition: ${f.presentCondition}")
-                    Muted((if (f.nextDate > 0) "Next: ${Dates.date(f.nextDate)} · " else "") + "Updated ${Dates.date(f.updatedAt)}" +
-                        if (f.updatedBy.isNotBlank()) " by ${f.updatedBy}" else "")
+            ListLine(index = i, open = false, selected = false, onToggle = { nav.navigate("followup/${a.id}") }, trailing = {
+                Text(if (f != null && f.nextDate > 0) "Next ${shortDate(f.nextDate)}" else "", style = MaterialTheme.typography.labelMedium)
+                Text(" ▸", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }) {
+                when {
+                    f == null -> ToneDot(MaterialTheme.colorScheme.error, "Not followed up yet")
+                    f.status == FollowUpStatus.CLOSED -> ToneDot(PlanColors.planned, "Closed")
+                    else -> ToneDot(PlanColors.unplanned, "Follow-up open")
                 }
+                Text(shortDate(a.dateTime), style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(84.dp))
+                ScanKindTag(a.type)
+                val hint = listOfNotNull(a.type.label, f?.histopathStatus?.takeIf { it.isNotBlank() }?.let { "Histopath: $it" },
+                    f?.presentCondition?.takeIf { it.isNotBlank() }?.let { "Condition: $it" },
+                    f?.updatedBy?.takeIf { it.isNotBlank() }?.let { "Updated ${shortDate(f.updatedAt)} by $it" }).joinToString(" · ")
+                Hint(hint) {
+                    Text(a.patientName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (f?.source == "REPORTER") SymBadge(Icons.Filled.Star, SymTone.INFO, "Asked by the reporting app" + if (f.reason.isNotBlank()) ": ${f.reason}" else "")
             }
         }
     }

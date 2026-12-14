@@ -4,7 +4,7 @@ import { awaitingReply } from "./Teleconsult";
 import {
   Appointment, Dates, SERVICE_TYPES, ServiceType, byPriority, dayKind, isScan, isUnplanned, isUrgent, scanDayFor, serviceLabel,
 } from "../model";
-import { Card, Empty, Muted, PriorityTag, Section, StatusChip } from "../ui";
+import { Card, Empty, Muted, PriorityTag, Section, StatusChip, shortDate } from "../ui";
 import { useFollowUpsDue } from "./FollowUps";
 import { MobilityChip, usePeople } from "./Patients";
 import { StorageHomeCard } from "./Storage";
@@ -16,6 +16,17 @@ function Tile({ n, label, sub, href, tone }: { n: number; label: string; sub?: s
       <span>{label}</span>
       {sub && <small>{sub}</small>}
     </a>
+  );
+}
+
+/** What the coloured line on top of each Home tile means. Keep in step with the tone rules in Home(). */
+function TileKey() {
+  return (
+    <div className="tile-key" role="note" aria-label="Colour key for the tiles">
+      <span title="Ward, ICU or priority patients are waiting"><i className="tk tk-bad" />Urgent waiting</span>
+      <span title="Something here needs a member of staff to act"><i className="tk tk-warn" />Needs staff action</span>
+      <span title="Nothing for staff to do now; the number is for information"><i className="tk tk-none" />Nothing to do</span>
+    </div>
   );
 }
 
@@ -41,6 +52,7 @@ export function Home() {
   const scanReqs = appts.filter((a) => isUnplanned(a) && isScan(a.type));
   const urgent = scanReqs.filter(isUrgent).sort(byPriority);
   const claimed = slots.filter((s) => s.status === "CLAIMED").length;
+  const toNotify = slots.filter((s) => s.status === "NEW" && s.dateTime > Date.now()).length;
   const opd = appts.filter((a) => a.status === "REQUESTED" && a.dateTime > 0).length;
   const changes = reqs.filter((r) => r.status === "PENDING").length;
   const newDocs = docs.filter((d) => !d.reviewed).length;
@@ -80,11 +92,11 @@ export function Home() {
         {([
           ["today", "Appointments", "Day list, check-in"],
           ["planning", "Scan planning", "PET and gamma requests"],
-          ["teleconsult", "Teleconsult", "Patients asking for advice"],
-          ["requests", "OPD bookings", "OPD and change requests"],
-          ["therapy", "Therapy planning", "Lu-177 and I-131 cycles"],
           ["reports", "Reports", "Hard copy collection"],
           ["followups", "Follow-ups", "Histopathology, condition"],
+          ["teleconsult", "Teleconsult", "Patients asking for advice"],
+          ["requests", "OPD & requests", "OPD and change requests"],
+          ["therapy", "Therapy planning", "Lu-177 and I-131 cycles"],
           ["patients", "Patients", "Profiles and history"],
         ] as const).map(([k, label, sub]) => (
           <a key={k} href={`#${k}`} className="quick-btn">
@@ -94,16 +106,17 @@ export function Home() {
         ))}
       </nav>
 
+      <TileKey />
       <div className="tiles">
         <Tile n={todays.length} label="Booked today" sub={`${waitingIn} waiting · ${doneToday} done`} href="#today" />
-        <Tile n={scanReqs.length} label="Scan requests to plan" sub={urgent.length ? `${urgent.length} ward / ICU / priority` : undefined} href="#planning" tone={urgent.length ? "bad" : undefined} />
-        <Tile n={waitingConsults} label="Teleconsults waiting for you" href="#teleconsult" tone={waitingConsults ? "warn" : undefined} />
-        <Tile n={therapySoon} label="Therapy cycles in 7 days" sub={therapyUnset ? `${therapyUnset} next cycle without a date` : undefined} href="#therapy" />
-        <Tile n={claimed} label="Freed slots asked for" href="#planning" tone={claimed ? "warn" : undefined} />
-        <Tile n={opd + changes} label="Requests" sub={`${opd} OPD · ${changes} changes`} href="#requests" tone={opd + changes ? "warn" : undefined} />
+        <Tile n={scanReqs.length} label="Scan requests to plan" sub={urgent.length ? `${urgent.length} ward / ICU / priority` : undefined} href="#planning" tone={urgent.length ? "bad" : scanReqs.length ? "warn" : undefined} />
+        <Tile n={claimed} label="Freed slots asked for" sub={toNotify ? `${toNotify} free slot${toNotify === 1 ? "" : "s"} not notified yet` : undefined} href="#planning" tone={claimed || toNotify ? "warn" : undefined} />
         <Tile n={toPublish} label="Reports to publish" href="#today" tone={toPublish ? "warn" : undefined} />
-        <Tile n={toCollect} label="Hard copies to collect" href="#reports" />
+        <Tile n={toCollect} label="Hard copies to collect" sub={toCollect ? "Waiting for the patient to come" : undefined} href="#reports" />
         <Tile n={due.length} label="Follow-ups due" href="#followups" tone={due.length ? "warn" : undefined} />
+        <Tile n={waitingConsults} label="Teleconsults waiting for you" href="#teleconsult" tone={waitingConsults ? "warn" : undefined} />
+        <Tile n={opd + changes} label="OPD & change requests" sub={`${opd} OPD · ${changes} changes`} href="#requests" tone={opd + changes ? "warn" : undefined} />
+        <Tile n={therapySoon} label="Therapy cycles in 7 days" sub={therapyUnset ? `${therapyUnset} next cycle without a date` : undefined} href="#therapy" tone={therapyUnset ? "warn" : undefined} />
         <Tile n={newDocs} label="New documents" href="#documents" tone={newDocs ? "warn" : undefined} />
       </div>
 
@@ -112,16 +125,15 @@ export function Home() {
           <Section title="Still to come today" count={toCome.length}>
             <Card>
               {toCome.length === 0 ? <Empty>Everyone booked for today has arrived.</Empty> : (
-                <table className="table">
+                <table className="table dense">
                   <tbody>
                     {toCome.slice(0, 8).map((a) => {
                       const p = personOf(a);
                       return (
                         <tr key={a.id}>
                           <td className="nowrap">{Dates.time(a.dateTime)}</td>
-                          <td><b>{a.patientName}</b><PriorityTag a={a} /></td>
-                          <td>{serviceLabel(a.type)}</td>
-                          <td>{p && p.mobility !== "WALKING" ? <MobilityChip m={p.mobility} /> : <StatusChip status={a.status} />}</td>
+                          <td><span className="name-line"><b>{a.patientName}</b><PriorityTag a={a} icons />{p && <MobilityChip m={p.mobility} icon />}</span><span className="muted clip" title={serviceLabel(a.type)}>{serviceLabel(a.type)}</span></td>
+                          <td><StatusChip status={a.status} /></td>
                         </tr>
                       );
                     })}
@@ -135,19 +147,19 @@ export function Home() {
           <Section title="Not yet confirmed by patient" count={soon.length}>
             <Card>
               {soon.length === 0 ? <Empty>Everyone due in the next two days has confirmed.</Empty> : (
-                <table className="table">
+                <table className="table dense">
                   <tbody>
-                    {soon.map((a) => (
+                    {soon.slice(0, 10).map((a) => (
                       <tr key={a.id}>
-                        <td className="nowrap">{Dates.dateTime(a.dateTime)}</td>
-                        <td><b>{a.patientName}</b></td>
-                        <td>{serviceLabel(a.type)}</td>
+                        <td className="nowrap">{shortDate(a.dateTime)} · {Dates.time(a.dateTime)}</td>
+                        <td><b className="nowrap">{a.patientName}</b><span className="muted clip" title={serviceLabel(a.type)}>{serviceLabel(a.type)}</span></td>
                         <td className="nowrap">{personOf(a)?.mobile}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               )}
+              {soon.length > 10 && <Muted>and {soon.length - 10} more. Call them, or see the Planned list in <a href="#planning">Scan planning</a>.</Muted>}
             </Card>
           </Section>
         </div>
@@ -174,13 +186,13 @@ export function Home() {
           <Section title="Ward, ICU and priority requests" count={urgent.length}>
             <Card>
               {urgent.length === 0 ? <Empty>No urgent scan requests waiting.</Empty> : (
-                <table className="table">
+                <table className="table dense">
                   <tbody>
                     {urgent.slice(0, 8).map((a) => (
                       <tr key={a.id}>
-                        <td><b>{a.patientName}</b><PriorityTag a={a} /></td>
-                        <td>{serviceLabel(a.type)}</td>
-                        <td className="nowrap muted">{Dates.date(a.createdAt)}</td>
+                        <td><span className="name-line"><b>{a.patientName}</b><PriorityTag a={a} icons /></span>{a.priorityReason && <span className="muted clip prio-line" title={a.priorityReason}>{a.priorityReason}</span>}</td>
+                        <td><span className="clip" title={serviceLabel(a.type)}>{serviceLabel(a.type)}</span></td>
+                        <td className="nowrap muted" title={`Asked ${Dates.date(a.createdAt)}`}>{shortDate(a.createdAt)}</td>
                       </tr>
                     ))}
                   </tbody>

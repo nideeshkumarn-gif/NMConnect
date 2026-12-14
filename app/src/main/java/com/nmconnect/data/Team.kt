@@ -101,10 +101,17 @@ interface TeamStore {
     // Staff management (Admin only; the database rules refuse anyone else).
     /** Staff and former staff (access removed), for the Admin's Staff & roles screen. */
     fun allStaff(): Flow<List<StaffMember>>
-    /** The account with this email (any role), or null. */
-    suspend fun findByEmail(email: String): Result<StaffMember?>
     /** Changes role ("STAFF" / "FORMER_STAFF"), job title or admin rights, and writes it in the access log. */
     suspend fun changeStaff(me: UserProfile, target: StaffMember, role: String? = null, staffRole: String? = null, admin: Boolean? = null, detail: String): Result<Unit>
+    /**
+     * Adds a new colleague in one step: makes their login with the starting [password] (without signing the Admin
+     * out) and gives staff access with the job title. They must change the password at first sign-in.
+     * Fails with [EmailInUse] when the email already has a login.
+     */
+    suspend fun createStaff(me: UserProfile, name: String, email: String, staffRole: String, password: String): Result<StaffMember>
+
+    /** The email is already used by another NMConnect account (patient or staff): a different work email is needed. */
+    class EmailInUse(val email: String) : Exception("$email already has an NMConnect login.")
 
     companion object {
         val instance: TeamStore by lazy {
@@ -147,13 +154,6 @@ class FirebaseTeamStore : TeamStore {
     override fun allStaff() = listen(col("users").whereIn("role", listOf("STAFF", "FORMER_STAFF"))) { it.toMember() }
         .map { l -> l.sortedBy { it.name.lowercase() } }
 
-    override suspend fun findByEmail(email: String) = runCatching {
-        val e = email.trim()
-        listOf(e, e.lowercase()).distinct().firstNotNullOfOrNull { v ->
-            col("users").whereEqualTo("email", v).limit(1).get().await().documents.firstOrNull()?.toMember()
-        }
-    }
-
     override suspend fun changeStaff(me: UserProfile, target: StaffMember, role: String?, staffRole: String?, admin: Boolean?, detail: String) = runCatching {
         val data = mutableMapOf<String, Any>("staffUpdatedAt" to now(), "staffUpdatedBy" to me.name)
         role?.let { data["role"] = it }
@@ -167,6 +167,44 @@ class FirebaseTeamStore : TeamStore {
             ).await()
         }
         Unit
+    }
+
+    override suspend fun createStaff(me: UserProfile, name: String, email: String, staffRole: String, password: String) = runCatching {
+        val e = email.trim().lowercase()
+        // A second, throw-away Firebase app makes the new login, so this phone stays signed in as the Admin.
+        val main = com.google.firebase.FirebaseApp.getInstance()
+        val helper = com.google.firebase.FirebaseApp.initializeApp(main.applicationContext, main.options, "add-staff-${now()}")
+        try {
+            val helperAuth = com.google.firebase.auth.FirebaseAuth.getInstance(helper)
+            val user = try {
+                helperAuth.createUserWithEmailAndPassword(e, password).await().user!!
+            } catch (x: com.google.firebase.auth.FirebaseAuthUserCollisionException) {
+                throw TeamStore.EmailInUse(e)
+            }
+            val t = now()
+            val record = mapOf(
+                "uid" to user.uid, "name" to name.trim(), "email" to e, "phone" to "", "role" to "STAFF", "hospitalId" to "",
+                "staffRole" to staffRole, "admin" to false, "mustChangePassword" to true,
+                "createdAt" to t, "createdBy" to me.name, "staffUpdatedAt" to t, "staffUpdatedBy" to me.name,
+            )
+            try {
+                // Written as the Admin (main app); the database rules allow this only for an Admin.
+                col("users").document(user.uid).set(record).await()
+            } catch (x: Exception) {
+                runCatching { user.delete().await() } // don't leave a login without staff access behind
+                throw x
+            }
+            helperAuth.signOut()
+            runCatching {
+                col("auditLog").add(
+                    mapOf("action" to "STAFF_CHANGE", "byUid" to me.uid, "byName" to me.name, "at" to FieldValue.serverTimestamp(),
+                        "detail" to "${name.trim()}: new staff account made ($e) as ${StaffRoles.label(staffRole)}")
+                ).await()
+            }
+            StaffMember(user.uid, name.trim(), staffRole, e)
+        } finally {
+            runCatching { helper.delete() }
+        }
     }
 
     override fun notes() = listen(col("staffNotes")) { it.toNote() }.map { l -> l.sortedByDescending { it.createdAt } }
@@ -284,11 +322,6 @@ class DemoTeamStore : TeamStore {
     override fun staff(): Flow<List<StaffMember>> = staffList.map { l -> l.filter { it.role == "STAFF" } }
     override fun allStaff(): Flow<List<StaffMember>> = staffList
 
-    override suspend fun findByEmail(email: String) = runCatching {
-        staffList.value.firstOrNull { it.email.equals(email.trim(), ignoreCase = true) }
-            ?: if (email.trim().equals("patient@demo", ignoreCase = true)) StaffMember("p1", "Anita Sharma", email = "patient@demo", role = "PATIENT") else null
-    }
-
     override suspend fun changeStaff(me: UserProfile, target: StaffMember, role: String?, staffRole: String?, admin: Boolean?, detail: String) = runCatching {
         val known = staffList.value.any { it.uid == target.uid }
         val base = if (known) staffList.value else staffList.value + target
@@ -299,6 +332,14 @@ class DemoTeamStore : TeamStore {
             )
         }.sortedBy { it.name.lowercase() }
     }
+    override suspend fun createStaff(me: UserProfile, name: String, email: String, staffRole: String, password: String) = runCatching {
+        val e = email.trim().lowercase()
+        if (staffList.value.any { it.email.equals(e, ignoreCase = true) } || e == "patient@demo") throw TeamStore.EmailInUse(e)
+        val m = StaffMember(id(), name.trim(), staffRole, e, updatedBy = me.name)
+        staffList.value = (staffList.value + m).sortedBy { it.name.lowercase() }
+        m
+    }
+
     override fun notes(): Flow<List<StaffNote>> = noteList.map { l -> l.sortedByDescending { it.createdAt } }
 
     override suspend fun addNote(me: UserProfile, appointment: Appointment, text: String, tagged: List<StaffMember>) = runCatching {

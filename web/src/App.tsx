@@ -1,3 +1,4 @@
+import { FirstPassword } from "./pages/ChangePassword";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Driver } from "./backend";
 import { Staff } from "./backend";
@@ -12,6 +13,7 @@ import { FollowUps, useFollowUpsDue } from "./pages/FollowUps";
 import { Home } from "./pages/Home";
 import { Planning } from "./pages/Planning";
 import { Reports } from "./pages/Reports";
+import { Statistics } from "./pages/Statistics";
 import { Storage } from "./pages/Storage";
 import { StaffAdmin } from "./pages/StaffAdmin";
 import { staffRoleLabel } from "./staffRoles";
@@ -20,17 +22,20 @@ import { Therapy } from "./pages/Therapy";
 import { Requests } from "./pages/Requests";
 import { ShareAppButton, TeamBoard, useTeamBadge } from "./pages/Team";
 import { Icon } from "./theme";
+import { AskHost } from "./ui";
 
+/** Menu order follows the day's work: patients in, scans planned, reports out, then follow-up and the rest. Home uses the same order. */
 const PAGES = {
   home: { label: "Home", Page: Home },
   today: { label: "Day list", Page: DayList },
   planning: { label: "Scan planning", Page: Planning },
-  teleconsult: { label: "Teleconsult", Page: Teleconsult },
-  therapy: { label: "Therapy planning", Page: Therapy },
-  requests: { label: "OPD & requests", Page: Requests },
   reports: { label: "Reports", Page: Reports },
   followups: { label: "Follow-ups", Page: FollowUps },
+  teleconsult: { label: "Teleconsult", Page: Teleconsult },
+  requests: { label: "OPD & requests", Page: Requests },
+  therapy: { label: "Therapy planning", Page: Therapy },
   patients: { label: "Patients", Page: Patients },
+  stats: { label: "Statistics", Page: Statistics },
   team: { label: "Team board", Page: TeamBoard },
   documents: { label: "Documents", Page: Documents },
   storage: { label: "Storage & archive", Page: Storage },
@@ -54,6 +59,7 @@ export function App({ driver }: { driver: Driver }) {
 
   if (user === undefined) return <div className="splash">Loading…</div>;
   if (!user) return <Login driver={driver} />;
+  if (user.mustChangePassword) return <FirstPassword driver={driver} name={user.name} email={user.email} />;
   return <Shell driver={driver} user={user} />;
 }
 
@@ -135,6 +141,8 @@ function friendly(err: unknown): string {
   if (code.includes("invalid-credential") || code.includes("wrong-password") || code.includes("user-not-found")) return "That email and password don't match. Please try again.";
   if (code.includes("too-many-requests")) return "Too many attempts. Please wait a few minutes and try again.";
   if (code.includes("network")) return "No internet connection. Please check and try again.";
+  if (code.includes("invalid-email")) return "That email doesn't look right. Please check it.";
+  if (code.includes("weak-password")) return "That password is too short. Please use at least 8 characters.";
   if (code.includes("permission-denied")) return "You don't have permission to do that. Is this account set up as staff?";
   return (err as Error).message || "Something went wrong.";
 }
@@ -200,6 +208,7 @@ function Shell({ driver, user }: { driver: Driver; user: UserProfile }) {
   const { Page } = PAGES[page];
   return (
     <AppCtx.Provider value={{ driver, staff, user, run, busy }}>
+      <AskHost />
       <div className={`shell ${collapsed ? "collapsed" : ""}`}>
         <aside className="side">
           <div className="side-top">
@@ -238,7 +247,7 @@ function Nav({ page }: { page: PageKey }) {
   const { user } = useApp();
   const team = useTeamBadge();
   const badges: Partial<Record<PageKey, number>> = {
-    planning: appts.filter((a) => isUnplanned(a) && isScan(a.type)).length + slots.filter((x) => x.status === "CLAIMED").length,
+    planning: appts.filter((a) => isUnplanned(a) && isScan(a.type)).length + slots.filter((x) => x.status === "CLAIMED" || (x.status === "NEW" && x.dateTime > Date.now())).length,
     requests: appts.filter((a) => a.status === "REQUESTED" && a.dateTime > 0).length + reqs.filter((r) => r.status === "PENDING").length,
     documents: docs.filter((d) => !d.reviewed).length,
     followups: due.length,

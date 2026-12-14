@@ -4,6 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,12 +13,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.EditCalendar
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.Button
@@ -82,13 +95,13 @@ private val tabs = listOf(
 
 private val titles = mapOf(
     "home" to "Dashboard", "calendar" to "Planning calendar", "collect" to "Report collection",
-    "followups" to "Follow-ups", "followup" to "Follow-up", "fu" to "Follow-up request", "details" to "Patient & scan details", "addscan" to "Add a patient", "unconfirmed" to "Next 2 days",
+    "followups" to "Follow-ups", "followup" to "Follow-up", "fu" to "Follow-up request", "details" to "Patient & scan details", "editperson" to "Edit patient", "addscan" to "Add a patient", "unconfirmed" to "Next 2 days",
     "consults" to "Teleconsultations", "consult" to "Teleconsultation", "advice" to "Advice & prescription",
     "therapy" to "Therapy planning", "therapyplan" to "Therapy plan",
     "today" to "Day list", "requests" to "Requests", "patients" to "Patients & documents", "manage" to "Manage & settings",
     "report" to "Publish report", "schedule" to "Schedule for patient", "notifications" to "Notifications", "appearance" to "Appearance",
     "team" to "Team board", "post" to "Team board", "notes" to "Staff notes", "staffnotes" to "Staff notes",
-    "staffadmin" to "Staff & roles",
+    "staffadmin" to "Staff & roles", "stats" to "Statistics", "fdgsettings" to "FDG planning", "password" to "Change password",
 )
 
 @Composable
@@ -111,6 +124,7 @@ fun StaffApp(vm: AppViewModel) {
             composable("home") { DashboardScreen(vm, nav, padding) }
             composable("calendar") { PlanningCalendarScreen(vm, nav, padding) }
             composable("details/{id}") { e -> ScanDetailsScreen(vm, nav, padding, e.arguments?.getString("id").orEmpty()) }
+            composable("editperson/{id}") { e -> EditPersonScreen(vm, nav, padding, e.arguments?.getString("id").orEmpty()) }
             composable("addscan/{type}/{day}") { e ->
                 AddScanPatientScreen(vm, nav, padding, e.arguments?.getString("type").orEmpty(), e.arguments?.getString("day")?.toLongOrNull() ?: 0L)
             }
@@ -137,6 +151,9 @@ fun StaffApp(vm: AppViewModel) {
             composable("notes/{id}") { e -> PatientNotesScreen(vm, team, padding, e.arguments?.getString("id").orEmpty()) }
             composable("staffnotes") { AllNotesScreen(team, nav, padding) }
             composable("staffadmin") { StaffAdminScreen(team, padding) }
+            composable("fdgsettings") { FdgSettingsScreen(vm, padding) }
+            composable("stats") { StatisticsScreen(vm, padding) }
+            composable("password") { com.nmconnect.ui.common.ChangePasswordScreen(vm, vm.user.value?.email.orEmpty(), padding) }
         }
     }
     }
@@ -158,74 +175,113 @@ private fun Screen(padding: PaddingValues, content: LazyListScope.() -> Unit) {
 private fun DayListScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues) {
     val appts by vm.appointments.collectAsStateWithLifecycle()
     val people by vm.people.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
     val staffList = LocalTeam.current?.staff?.collectAsStateWithLifecycle()?.value.orEmpty()
     var day by rememberSaveable { mutableStateOf(Dates.today().toEpochDay()) }
+    var openId by rememberSaveable { mutableStateOf<String?>(null) }
     val date = LocalDate.ofEpochDay(day)
-    val list = appts.filter { Dates.toLocalDate(it.dateTime) == date && it.status != AppointmentStatus.CANCELLED }
-    val toReport = appts.filter { it.status == AppointmentStatus.COMPLETED }
+    val list = appts.filter { Dates.toLocalDate(it.dateTime) == date && it.status != AppointmentStatus.CANCELLED }.sortedBy { it.dateTime }
+    val toReport = appts.filter { it.status == AppointmentStatus.COMPLETED }.sortedBy { it.dateTime }
     val nextToken = (appts.filter { Dates.toLocalDate(it.dateTime) == date }.maxOfOrNull { it.queueNumber } ?: 0) + 1
 
     Screen(padding) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { day -= 1 }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Previous day") }
-                Text(Dates.date(Dates.millis(date)), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Column(Modifier.weight(1f)) {
+                    Text((if (date == Dates.today()) "Today, " else "") + shortDate(Dates.millis(date)), style = MaterialTheme.typography.titleMedium)
+                    val waiting = list.count { it.status == AppointmentStatus.CHECKED_IN }
+                    val done = list.count { it.status == AppointmentStatus.COMPLETED || it.status == AppointmentStatus.REPORT_READY }
+                    Muted("${list.size} booked · $waiting waiting · $done done")
+                }
+                if (date != Dates.today()) TextButton(onClick = { day = Dates.today().toEpochDay() }) { Text("Today") }
                 IconButton(onClick = { day += 1 }) { Icon(Icons.AutoMirrored.Filled.ArrowForward, "Next day") }
             }
         }
         item {
-            val waiting = list.count { it.status == AppointmentStatus.CHECKED_IN }
-            val done = list.count { it.status == AppointmentStatus.COMPLETED || it.status == AppointmentStatus.REPORT_READY }
-            Muted("${list.size} booked · $waiting waiting · $done done")
+            SymbolKey(
+                listOf(KeyItem("PET", custom = { ScanKindTag(ServiceType.PET_CT_FDG) }), KeyItem("Gamma", custom = { ScanKindTag(ServiceType.BONE_SCAN) })) +
+                    patientKey + listOf(KeyItem("Patient confirmed", Syms.confirmed, SymTone.OK), KeyItem("Staff notes", Syms.note)),
+                help = "Each line is time, token, patient. The button on the right is the next step. Tap a line for the scan, notes, who changed it last and the other choices.",
+            )
         }
         emptyState(list.isEmpty(), "No appointments on this day.")
-        items(list, key = { it.id }) { a ->
-            InfoCard(highlight = a.status == AppointmentStatus.CHECKED_IN) {
-                Text("${Dates.time(a.dateTime)} · ${a.patientName}", fontWeight = FontWeight.SemiBold)
-                Text(a.type.label)
-                PriorityTag(a, people.firstOrNull { it.id == a.personId })
-                if (a.status == AppointmentStatus.CONFIRMED) Muted(if (a.patientConfirmedAt > 0) "Patient confirmed ✓" else "Patient has not confirmed yet")
-                if (a.notes.isNotBlank()) Muted(a.notes)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    StatusChip(a.status)
-                    if (a.queueNumber > 0) Text("  Token ${a.queueNumber}")
+        itemsIndexed(list, key = { _, a -> a.id }) { i, a ->
+            val p = people.firstOrNull { it.id.isNotEmpty() && it.id == a.personId }
+            ListLine(
+                index = i, open = openId == a.id, onToggle = { openId = if (openId == a.id) null else a.id },
+                stripe = if (a.status == AppointmentStatus.CHECKED_IN) MaterialTheme.colorScheme.primary else null,
+                trailing = { StatusActions(vm, nav, a, nextToken, busy) },
+                details = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(a.type.label + if (a.doctorName.isNotBlank()) " · ${a.doctorName}" else "", modifier = Modifier.weight(1f))
+                        StatusChip(a.status)
+                    }
+                    staffList.firstOrNull { a.statusBy.isNotBlank() && it.uid == a.statusBy }?.let { m ->
+                        Muted("Last change by " + com.nmconnect.data.StaffRoles.withTitle(m.name, m.staffRole))
+                    }
+                    PriorityTag(a, p)
+                    if (a.status == AppointmentStatus.CONFIRMED) Muted(if (a.patientConfirmedAt > 0) "Patient confirmed they are coming" else "Patient has not confirmed yet")
+                    if (a.notes.isNotBlank()) Muted(a.notes)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SecondaryStatusAction(vm, a, busy)
+                        NotesButton(a, icon = true)
+                        if (a.isScan) TextButton(onClick = { nav.navigate("details/${a.id}") }) { Text("Patient & scan details") }
+                    }
+                },
+            ) {
+                Text(Dates.time(a.dateTime), style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(58.dp))
+                if (a.queueNumber > 0) Hint("Token ${a.queueNumber}") {
+                    Text("#${a.queueNumber}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 6.dp))
                 }
-                staffList.firstOrNull { a.statusBy.isNotBlank() && it.uid == a.statusBy }?.let { m ->
-                    Muted("by " + com.nmconnect.data.StaffRoles.withTitle(m.name, m.staffRole))
-                }
-                StatusActions(vm, nav, a, nextToken)
-                NotesButton(a)
+                ScanKindTag(a.type)
+                Text(a.patientName, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                PatientSymbols(a, p, missing = false)
+                if (a.status == AppointmentStatus.CONFIRMED && a.patientConfirmedAt > 0) SymBadge(Syms.confirmed, SymTone.OK, "Patient confirmed they are coming")
             }
         }
         if (toReport.isNotEmpty()) {
             item { SectionTitle("Awaiting report (${toReport.size})") }
-            items(toReport, key = { "r" + it.id }) { a ->
-                InfoCard {
-                    Text("${a.patientName} · ${a.type.label}")
-                    Muted(Dates.date(a.dateTime))
-                    Button(onClick = { nav.navigate("report/${a.id}") }) { Text("Publish report") }
+            itemsIndexed(toReport, key = { _, a -> "r" + a.id }) { i, a ->
+                ListLine(index = i, open = false, onToggle = null, trailing = { SmallAction("Publish") { nav.navigate("report/${a.id}") } }) {
+                    Text(shortDate(a.dateTime), style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(84.dp))
+                    ScanKindTag(a.type)
+                    Text(a.patientName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }
         }
     }
 }
 
+/** The next step for this patient, as one short button at the end of the line (or the status when there is none). */
 @Composable
-private fun StatusActions(vm: AppViewModel, nav: NavHostController, a: Appointment, nextToken: Int) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        when (a.status) {
-            AppointmentStatus.REQUESTED -> {
-                Button(onClick = { vm.setStatus(a, AppointmentStatus.CONFIRMED) }) { Text("Confirm") }
-                OutlinedButton(onClick = { vm.setStatus(a, AppointmentStatus.CANCELLED) }) { Text("Decline") }
-            }
-            AppointmentStatus.CONFIRMED -> {
-                Button(onClick = { vm.setStatus(a, AppointmentStatus.CHECKED_IN, nextToken) }) { Text("Check in") }
-                OutlinedButton(onClick = { vm.setStatus(a, AppointmentStatus.NO_SHOW) }) { Text("No-show") }
-            }
-            AppointmentStatus.CHECKED_IN -> Button(onClick = { vm.setStatus(a, AppointmentStatus.COMPLETED) }) { Text("Mark done") }
-            AppointmentStatus.COMPLETED -> Button(onClick = { nav.navigate("report/${a.id}") }) { Text("Publish report") }
-            else -> {}
-        }
+private fun StatusActions(vm: AppViewModel, nav: NavHostController, a: Appointment, nextToken: Int, busy: Boolean) {
+    when (a.status) {
+        AppointmentStatus.REQUESTED -> SmallAction("Confirm", !busy) { vm.setStatus(a, AppointmentStatus.CONFIRMED) }
+        AppointmentStatus.CONFIRMED -> SmallAction("Check in", !busy) { vm.setStatus(a, AppointmentStatus.CHECKED_IN, nextToken) }
+        AppointmentStatus.CHECKED_IN -> SmallAction("Done", !busy) { vm.setStatus(a, AppointmentStatus.COMPLETED) }
+        AppointmentStatus.COMPLETED -> SmallAction("Report", !busy) { nav.navigate("report/${a.id}") }
+        else -> StatusChip(a.status)
+    }
+    NotesButton(a, icon = true, hideIfNone = true)
+}
+
+/** Decline / No-show, kept inside the opened line and asked about first, so they are not tapped by mistake. */
+@Composable
+private fun SecondaryStatusAction(vm: AppViewModel, a: Appointment, busy: Boolean) {
+    var asking by remember { mutableStateOf(false) }
+    when (a.status) {
+        AppointmentStatus.REQUESTED -> OutlinedButton(onClick = { asking = true }, enabled = !busy) { Text("Decline") }
+        AppointmentStatus.CONFIRMED -> OutlinedButton(onClick = { asking = true }, enabled = !busy) { Text("No-show") }
+        else -> {}
+    }
+    if (asking) {
+        if (a.status == AppointmentStatus.REQUESTED) AskDialog("Decline ${a.patientName}'s ${a.type.label}?", "The patient is told gently.", "Decline", "Keep", danger = true,
+            onOk = { vm.setStatus(a, AppointmentStatus.CANCELLED) }, onClose = { asking = false })
+        else AskDialog("Mark ${a.patientName} as a no-show?", "They did not come for their appointment.", "No-show",
+            onOk = { vm.setStatus(a, AppointmentStatus.NO_SHOW) }, onClose = { asking = false })
     }
 }
 
@@ -236,73 +292,153 @@ private fun RequestsScreen(vm: AppViewModel, padding: PaddingValues) {
     val appts by vm.appointments.collectAsStateWithLifecycle()
     val requests by vm.requests.collectAsStateWithLifecycle()
     val slots by vm.openSlots.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
     val toPlan = appts.filter { it.isScan && !it.isPlanned && it.status == AppointmentStatus.REQUESTED }
     val groups = toPlan.groupBy { it.type }.toList()
         .sortedWith(compareBy({ g -> g.second.minOf { it.priorityRank } }, { g -> -g.second.size }))
-    val newBookings = appts.filter { it.isPlanned && it.status == AppointmentStatus.REQUESTED }
+    val newBookings = appts.filter { it.isPlanned && it.status == AppointmentStatus.REQUESTED }.sortedBy { it.dateTime }
     val (pending, resolved) = requests.partition { it.status == RequestStatus.PENDING }
     val now = System.currentTimeMillis()
-    val liveSlots = slots.filter { it.dateTime > now && (it.status == SlotStatus.OPEN || it.status == SlotStatus.CLAIMED) }
+    val liveSlots = slots.filter { it.dateTime > now && (it.status == SlotStatus.NEW || it.status == SlotStatus.OPEN || it.status == SlotStatus.CLAIMED) }
+        .sortedWith(compareBy({ it.status != SlotStatus.CLAIMED }, { it.dateTime }))
+    var notifying by remember { mutableStateOf<com.nmconnect.data.OpenSlot?>(null) }
+    var openId by rememberSaveable { mutableStateOf<String?>(null) }
+    var declining by remember { mutableStateOf<Appointment?>(null) }
+    var showResolved by rememberSaveable { mutableStateOf(false) }
+    val toggle = { id: String -> openId = if (openId == id) null else id }
+    notifying?.let { slot -> NotifySlotDialog(vm, slot, appts, toPlan.count { it.type == slot.type && it.patientId.isBlank() }) { notifying = null } }
+    declining?.let { a ->
+        AskDialog("Decline ${a.patientName}'s request?", "The patient is told gently.", "Decline", "Keep", danger = true,
+            onOk = { vm.setStatus(a, AppointmentStatus.CANCELLED) }, onClose = { declining = null })
+    }
     Screen(padding) {
         item { SectionTitle("Scan requests to plan (${toPlan.size})") }
-        item { Muted("Grouped by scan, most urgent first (ICU, ward, then OPD). Tick the patients, then plan a date on a scan day, or use the planning calendar.") }
+        item {
+            SymbolKey(
+                patientKey + listOf(KeyItem("Missing details", Syms.missing, SymTone.WARN), KeyItem("Requisition form", Icons.Filled.Description)),
+                help = "Grouped by scan, most urgent first (ICU, ward, then OPD). Tick the patients, then plan a date on a scan day, or use Planning on Home.",
+            )
+        }
         emptyState(toPlan.isEmpty(), "No scan requests waiting.")
         items(groups, key = { "g" + it.first.name }) { (type, list) -> PlanGroupCard(vm, type, planningOrder(list)) }
 
         if (liveSlots.isNotEmpty()) {
             item { SectionTitle("Freed slots (${liveSlots.size})") }
-            item { Muted("When a planned scan is cancelled, moved or unplanned, its time is offered in the app to patients waiting for the same scan. If a patient asks for it, give it to them or turn it down.") }
-            items(liveSlots, key = { "s" + it.id }) { slot ->
-                InfoCard(highlight = slot.status == SlotStatus.CLAIMED) {
-                    Text("${slot.type.label} · ${Dates.dateTime(slot.dateTime)}", fontWeight = FontWeight.SemiBold)
-                    if (slot.status == SlotStatus.CLAIMED) {
-                        Text("${slot.claimedByName} would like this time")
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { vm.resolveSlot(slot, true) }) { Text("Give it to ${slot.claimedByName.substringBefore(' ')}") }
-                            OutlinedButton(onClick = { vm.resolveSlot(slot, false) }) { Text("Turn down") }
+            item {
+                SymbolKey(emptyList(), help = "When a planned scan is cancelled, moved or unplanned, its time appears here. Patients are not told until you tap Notify. " +
+                    "If a patient asks for it, give it to them or turn it down. The ✕ removes the slot.")
+            }
+            itemsIndexed(liveSlots, key = { _, s -> "s" + s.id }) { i, slot ->
+                val waitingCount = toPlan.count { it.type == slot.type }
+                val claimed = slot.status == SlotStatus.CLAIMED
+                ListLine(
+                    index = i, open = claimed || openId == slot.id, selected = claimed, onToggle = if (claimed) null else ({ toggle(slot.id) }),
+                    trailing = {
+                        when (slot.status) {
+                            SlotStatus.NEW -> SmallAction("Notify…", !busy) { notifying = slot }
+                            SlotStatus.OPEN -> Hint("Patients were told; $waitingCount waiting") { Muted("Open") }
+                            else -> {}
                         }
-                    } else {
-                        val waitingCount = toPlan.count { it.type == slot.type }
-                        Muted(if (waitingCount > 0) "Offered to $waitingCount waiting patient(s)" else "No one is waiting for this scan yet")
-                        TextButton(onClick = { vm.withdrawSlot(slot) }) { Text("Remove slot") }
-                    }
+                        if (!claimed) SymButton(Icons.Filled.Close, "Remove this slot", enabled = !busy) { vm.withdrawSlot(slot) }
+                    },
+                    details = {
+                        if (claimed) {
+                            Text("${slot.claimedByName} would like this time")
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = { vm.resolveSlot(slot, true) }, enabled = !busy) { Text("Give it to ${slot.claimedByName.substringBefore(' ')}") }
+                                OutlinedButton(onClick = { vm.resolveSlot(slot, false) }, enabled = !busy) { Text("Turn down") }
+                            }
+                        } else Muted(slot.type.label + " · " + if (waitingCount > 0) "$waitingCount waiting for this scan" else "No one is waiting for this scan yet")
+                        if (slot.notifiedAt > 0) Muted("Notified by ${slot.notifiedByName.ifBlank { "staff" }}, ${shortDate(slot.notifiedAt)} ${Dates.time(slot.notifiedAt)} · ${slot.notifiedCount} told")
+                    },
+                ) {
+                    ScanKindTag(slot.type)
+                    Text("${shortDate(slot.dateTime)} · ${Dates.time(slot.dateTime)}", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    if (claimed) Text("  ${slot.claimedByName.substringBefore(' ')} asks", color = MaterialTheme.colorScheme.primary, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    else if (slot.status == SlotStatus.NEW) ToneDot(PlanColors.unplanned, "Not notified yet")
                 }
             }
         }
 
         item { SectionTitle("OPD requests (${newBookings.size})") }
         emptyState(newBookings.isEmpty(), "None.")
-        items(newBookings, key = { it.id }) { a ->
-            InfoCard {
-                Text("${a.patientName} · ${a.type.label}", fontWeight = FontWeight.SemiBold)
-                Text("Asked for: ${Dates.dateTime(a.dateTime)}" + if (a.doctorName.isNotBlank()) " with ${a.doctorName}" else "")
-                if (a.notes.isNotBlank()) Muted(a.notes)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { vm.setStatus(a, AppointmentStatus.CONFIRMED) }) { Text("Confirm") }
-                    OutlinedButton(onClick = { vm.setStatus(a, AppointmentStatus.CANCELLED) }) { Text("Decline") }
-                }
-                NotesButton(a)
+        itemsIndexed(newBookings, key = { _, a -> a.id }) { i, a ->
+            ListLine(
+                index = i, open = openId == a.id, onToggle = { toggle(a.id) },
+                trailing = {
+                    SymButton(Icons.Filled.Check, "Confirm ${a.patientName}'s request", enabled = !busy) { vm.setStatus(a, AppointmentStatus.CONFIRMED) }
+                    SymButton(Icons.Filled.Close, "Decline (asks first)", enabled = !busy, tint = MaterialTheme.colorScheme.error) { declining = a }
+                },
+                details = {
+                    Text(a.type.label + " · " + a.doctorName.ifBlank { "Any doctor" })
+                    Muted("Asked for ${Dates.dateTime(a.dateTime)}")
+                    if (a.notes.isNotBlank()) Muted("Note from patient: ${a.notes}")
+                    NotesButton(a)
+                },
+            ) {
+                Text(shortDate(a.dateTime), style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(84.dp))
+                Text(a.patientName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false))
+                if (a.notes.isNotBlank()) SymBadge(Syms.note, SymTone.INFO, "Note from patient: ${a.notes}")
             }
         }
         item { SectionTitle("Reschedule / cancel requests (${pending.size})") }
         emptyState(pending.isEmpty(), "None.")
-        items(pending, key = { it.id }) { r -> ChangeRequestCard(vm, r) }
+        itemsIndexed(pending, key = { _, r -> r.id }) { i, r -> ChangeRequestLine(vm, r, i, openId == r.id) { toggle(r.id) } }
         if (resolved.isNotEmpty()) {
-            item { SectionTitle("Resolved") }
-            items(resolved.take(30), key = { it.id }) { r ->
-                InfoCard {
-                    Text("${r.patientName}: ${r.kind.label} ${r.appointmentLabel}")
-                    Muted(r.status.label + if (r.staffNote.isNotBlank()) " · ${r.staffNote}" else "")
+            item {
+                TextButton(onClick = { showResolved = !showResolved }) { Text((if (showResolved) "▾ " else "▸ ") + "Recently resolved (${minOf(resolved.size, 30)})") }
+            }
+            if (showResolved) itemsIndexed(resolved.sortedByDescending { it.createdAt }.take(30), key = { _, r -> r.id }) { i, r ->
+                ListLine(index = i, open = false, onToggle = null, trailing = {
+                    Text(r.status.label, style = MaterialTheme.typography.labelMedium,
+                        color = if (r.status == RequestStatus.APPROVED) PlanColors.planned else MaterialTheme.colorScheme.error)
+                }) {
+                    Text(shortDate(r.createdAt), style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(84.dp))
+                    Hint(listOf(r.kind.label + " " + r.appointmentLabel, r.staffNote).filter { it.isNotBlank() }.joinToString(" · ")) {
+                        Text("${r.patientName} · ${r.kind.label}", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
     }
 }
 
-/** Waiting requests for one scan type, with tick boxes and a "plan date" form. */
+/** Asks before telling patients about a free slot, and shows exactly who will be told. Can be sent only once. */
+@Composable
+private fun NotifySlotDialog(vm: AppViewModel, slot: com.nmconnect.data.OpenSlot, appts: List<Appointment>, noApp: Int, onClose: () -> Unit) {
+    val to = com.nmconnect.data.Rules.slotRecipients(slot, appts)
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Tell waiting patients about this time?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("${slot.type.label} on ${Dates.dateTime(slot.dateTime)}", fontWeight = FontWeight.SemiBold)
+                if (to.isEmpty()) Text("No one waiting for this scan has the app, so no message will go out. The time will still show as open.")
+                else {
+                    Text("These ${to.size} patient${if (to.size == 1) "" else "s"} will get “A time has opened up for you” in the app, and can ask for it:")
+                    to.take(12).forEach { Text("• ${it.patientName}") }
+                    if (to.size > 12) Muted("and ${to.size - 12} more")
+                }
+                if (noApp > 0) Muted("$noApp waiting patient${if (noApp == 1) " has" else "s have"} no app login and won't be told.")
+                Muted("This can be sent only once for this slot.")
+            }
+        },
+        confirmButton = {
+            Button(onClick = { vm.notifySlot(slot); onClose() }) {
+                Text(if (to.isEmpty()) "Open the time" else "Notify ${to.size} patient${if (to.size == 1) "" else "s"}")
+            }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+    )
+}
+
+/** Waiting requests for one scan type: one line per patient with a tick box, symbols, the form, and ▸ for details; then "plan date". */
 @Composable
 private fun PlanGroupCard(vm: AppViewModel, type: ServiceType, list: List<Appointment>) {
     val context = LocalContext.current
+    val nav = LocalStaffNav.current
     val doctors by vm.doctors.collectAsStateWithLifecycle()
     val people by vm.people.collectAsStateWithLifecycle()
     val scanDays by vm.scanDays.collectAsStateWithLifecycle()
@@ -312,21 +448,36 @@ private fun PlanGroupCard(vm: AppViewModel, type: ServiceType, list: List<Appoin
     val busy by vm.busy.collectAsStateWithLifecycle()
     var selected by rememberSaveable(type.name) { mutableStateOf(listOf<String>()) }
     var planning by rememberSaveable(type.name) { mutableStateOf(false) }
+    var openId by rememberSaveable(type.name) { mutableStateOf<String?>(null) }
     var date by remember { mutableStateOf<LocalDate?>(null) }
     var slot by remember { mutableStateOf<LocalTime?>(null) }
     var doctor by rememberSaveable(type.name) { mutableStateOf<String?>(null) }
     InfoCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            ScanKindTag(type)
             Text(type.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Text("${list.size} waiting", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
         }
-        list.forEach { a ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.material3.Checkbox(a.id in selected, { on -> selected = if (on) selected + a.id else selected - a.id })
-                Column(Modifier.weight(1f)) {
-                    PlanPatientRow(vm, a, people.firstOrNull { it.id == a.personId })
+        list.forEachIndexed { i, a ->
+            val p = people.firstOrNull { it.id.isNotEmpty() && it.id == a.personId }
+            ListLine(
+                index = i, open = openId == a.id, onToggle = { openId = if (openId == a.id) null else a.id },
+                selected = openId == a.id || a.id in selected,
+                trailing = {
+                    if (a.requisitionUrl.isNotBlank()) SymButton(Icons.Filled.Description, "Open the requisition form") { vm.openFile(context, a.requisitionUrl) }
+                },
+                details = {
+                    PlanPatientRow(vm, a, p) { nav?.navigate("details/${a.id}") }
                     Muted("Requested ${Dates.date(a.createdAt)}" + if (a.notes.isNotBlank()) " · ${a.notes}" else "")
-                }
+                },
+            ) {
+                androidx.compose.material3.Checkbox(a.id in selected, { on -> selected = if (on) selected + a.id else selected - a.id })
+                Text(
+                    listOfNotNull(a.patientName, p?.takeIf { it.age > 0 }?.let { "${it.age}${it.sex.label.first()}" }).joinToString(" · "),
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                PatientSymbols(a, p)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -337,8 +488,7 @@ private fun PlanGroupCard(vm: AppViewModel, type: ServiceType, list: List<Appoin
         }
         if (planning && selected.isNotEmpty()) {
             DateField("Date", date, { date = it }, selectable = { !it.isBefore(Dates.today()) && config.isScanDay(it) && it !in holidayDates })
-            Muted("Only ${type.label} days can be picked (" + config.weekdays.sorted().joinToString { listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[it - 1] } +
-                " and any extra days). Open an extra day in the planning calendar.")
+            Muted("Only ${type.label} days: " + config.weekdays.sorted().joinToString { listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[it - 1] } + " and extra days.")
             ChoiceChips(Dates.slots, slot, { Dates.slotLabel(it) }) { slot = it }
             ChoiceChips(doctors.map { it.name }, doctor, { it }) { doctor = it }
             val d = date; val t = slot
@@ -354,21 +504,36 @@ private fun PlanGroupCard(vm: AppViewModel, type: ServiceType, list: List<Appoin
     }
 }
 
+/** One change request per line; open it for the reason, a note to the patient and Approve / Decline. */
 @Composable
-private fun ChangeRequestCard(vm: AppViewModel, r: ChangeRequest) {
+private fun ChangeRequestLine(vm: AppViewModel, r: ChangeRequest, index: Int, open: Boolean, onToggle: () -> Unit) {
     var note by rememberSaveable(r.id) { mutableStateOf("") }
-    InfoCard(highlight = true) {
-        Text("${r.patientName}: ${r.kind.label}", fontWeight = FontWeight.SemiBold)
-        Text(r.appointmentLabel)
-        if (r.kind == RequestKind.RESCHEDULE && r.preferredDate > 0) Text("Preferred new date: ${Dates.date(r.preferredDate)}")
-        if (r.kind == RequestKind.CHANGE_DOCTOR) Text("Would like to see: ${r.newDoctorName}", fontWeight = FontWeight.SemiBold)
-        if (r.reason.isNotBlank()) Muted("Reason: ${r.reason}")
-        Muted("Sent ${Dates.dateTime(r.createdAt)}")
-        OutlinedTextField(note, { note = it }, label = { Text("Note to patient (optional)") }, modifier = Modifier.fillMaxWidth())
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { vm.resolve(r, true, note.trim()) }) { Text("Approve") }
-            OutlinedButton(onClick = { vm.resolve(r, false, note.trim()) }) { Text("Decline") }
-        }
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    val what = when {
+        r.kind == RequestKind.RESCHEDULE && r.preferredDate > 0 -> "Move to ${shortDate(r.preferredDate)}"
+        r.kind == RequestKind.CHANGE_DOCTOR -> "See ${r.newDoctorName}"
+        else -> r.kind.label
+    }
+    ListLine(
+        index = index, open = open, onToggle = onToggle,
+        details = {
+            Text(r.appointmentLabel)
+            Muted(if (r.reason.isNotBlank()) "Reason: ${r.reason}" else "No reason given")
+            Muted("Sent ${shortDate(r.createdAt)}, ${Dates.time(r.createdAt)}")
+            OutlinedTextField(note, { note = it }, label = { Text("Note to patient (optional)") }, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { vm.resolve(r, true, note.trim()) }, enabled = !busy) { Text("Approve") }
+                OutlinedButton(onClick = { vm.resolve(r, false, note.trim()) }, enabled = !busy) { Text("Decline") }
+            }
+        },
+    ) {
+        Text(r.patientName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false))
+        Text(
+            what, style = MaterialTheme.typography.labelMedium, maxLines = 1, color = PlanColors.unplannedInk,
+            modifier = Modifier.padding(start = 6.dp).clip(RoundedCornerShape(50)).background(PlanColors.unplannedSoft).padding(horizontal = 8.dp, vertical = 2.dp),
+        )
+        if (r.reason.isNotBlank()) SymBadge(Syms.note, SymTone.INFO, "Reason: ${r.reason}")
     }
 }
 
@@ -383,6 +548,8 @@ private fun PatientsScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
     var query by rememberSaveable { mutableStateOf("") }
     val appts by vm.appointments.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf<PlanState?>(null) }
+    var openKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var showReviewed by rememberSaveable { mutableStateOf(false) }
     val unreviewed = docs.filter { !it.reviewed }
     val scansOf = { personId: String, accountId: String ->
         appts.filter { a -> planState(a) != null && (if (a.personId.isNotBlank()) a.personId == personId else accountId.isNotBlank() && a.patientId == accountId) }
@@ -399,24 +566,32 @@ private fun PatientsScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
             r.person?.servingName?.contains(query, true) == true) &&
             (filter == null || r.scans.any { planState(it) == filter })
     }
+    val shownDocs = (if (showReviewed) docs else unreviewed).take(30)
     Screen(padding) {
-        item { SectionTitle("Documents from patients (${unreviewed.size} new)") }
-        emptyState(docs.isEmpty(), "No documents received.")
-        items(docs.take(30), key = { it.id }) { d ->
-            InfoCard(highlight = !d.reviewed) {
-                Text("${d.patientName} · ${d.kind.label}", fontWeight = FontWeight.SemiBold)
-                Text(d.fileName)
-                if (d.note.isNotBlank()) Muted(d.note)
-                Muted(Dates.dateTime(d.uploadedAt))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (d.fileUrl.isNotBlank()) OutlinedButton(onClick = { vm.openFile(context, d.fileUrl) }) { Text("Open") }
-                    if (!d.reviewed) Button(onClick = { vm.reviewed(d) }) { Text("Mark reviewed") }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SectionTitle("Documents from patients (${unreviewed.size} new)", Modifier.weight(1f))
+                if (docs.size > unreviewed.size) TextButton(onClick = { showReviewed = !showReviewed }) { Text(if (showReviewed) "New only" else "All") }
+            }
+        }
+        emptyState(shownDocs.isEmpty(), if (docs.isEmpty()) "No documents received." else "No new documents.")
+        itemsIndexed(shownDocs, key = { _, d -> d.id }) { i, d ->
+            ListLine(
+                index = i, open = false, onToggle = null, selected = false, stripe = if (!d.reviewed) PlanColors.unplanned else null,
+                trailing = {
+                    if (d.fileUrl.isNotBlank()) SymButton(Icons.AutoMirrored.Filled.OpenInNew, "Open ${d.fileName}") { vm.openFile(context, d.fileUrl) }
+                    if (!d.reviewed) SymButton(Icons.Filled.Check, "Mark reviewed") { vm.reviewed(d) }
+                },
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("${d.patientName} · ${d.kind.label}", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Muted(shortDate(d.uploadedAt) + (if (d.note.isNotBlank()) " · ${d.note}" else ""))
                 }
             }
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SectionTitle("Patients", Modifier.weight(1f))
+                SectionTitle("Patients (${rows.size})", Modifier.weight(1f))
                 Button(onClick = { nav.navigate("addscan/RECEPTION/0") }) { Text("+ Add patient") }
             }
         }
@@ -432,25 +607,47 @@ private fun PatientsScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
                     label = { Row(verticalAlignment = Alignment.CenterVertically) { PlanDot(PlanColors.planned); Text("Planned") } })
             }
         }
+        item {
+            SymbolKey(listOf(
+                KeyItem("Unplanned scan", custom = { PlanDot(PlanColors.unplanned) }),
+                KeyItem("Planned scan", custom = { PlanDot(PlanColors.planned) }),
+                KeyItem("Added at reception", Syms.reception), KeyItem("Wheelchair", Syms.wheelchair, SymTone.WARN), KeyItem("Bed-ridden", Syms.bed, SymTone.BAD),
+                KeyItem("Edit details", Icons.Filled.Edit), KeyItem("Schedule scan / therapy", Icons.Filled.EditCalendar),
+            ), help = "Tap a name for the patient's details and scans.")
+        }
         emptyState(rows.isEmpty(), "No patients found.")
-        items(rows, key = { it.key }) { r ->
+        itemsIndexed(rows, key = { _, r -> r.key }) { i, r ->
             val scans = r.scans
             val tone = when {
                 scans.any { planState(it) == PlanState.UNPLANNED } -> PlanColors.unplanned
                 scans.isNotEmpty() -> PlanColors.planned
                 else -> androidx.compose.ui.graphics.Color.Transparent
             }
-            InfoCard {
-                PlanStripe(tone) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(r.name, fontWeight = FontWeight.SemiBold)
-                        r.person?.let { Muted(it.summary) }
-                        Muted(listOf(r.hospitalId, r.phone).filter { it.isNotBlank() }.joinToString(" · ") +
-                            if (r.person?.addedByStaff == true) " · Added at reception" else "")
-                        scans.forEach { PlanBadge(it) }
-                        if (r.accountId.isNotBlank()) TextButton(onClick = { nav.navigate("schedule/${r.accountId}") }) { Text("Schedule scan / therapy") }
-                    }
-                }
+            val p = r.person
+            ListLine(
+                index = i, open = openKey == r.key, onToggle = { openKey = if (openKey == r.key) null else r.key }, stripe = tone,
+                trailing = {
+                    p?.let { SymButton(Icons.Filled.Edit, "Edit ${it.name}'s details") { nav.navigate("editperson/${it.id}") } }
+                    if (r.accountId.isNotBlank()) SymButton(Icons.Filled.EditCalendar, "Schedule scan / therapy for ${r.name}") { nav.navigate("schedule/${r.accountId}") }
+                },
+                details = {
+                    p?.let { Muted(it.summary) }
+                    servingLine(p)?.let { Muted(it) }
+                    listOf(r.hospitalId, r.phone).filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.let { Muted(it.joinToString(" · ")) }
+                    if (p?.addedByStaff == true && r.accountId.isBlank()) Muted("Added at reception, no app login yet")
+                    scans.forEach { a -> Row(verticalAlignment = Alignment.CenterVertically) { ScanKindTag(a.type); PlanBadge(a) } }
+                    if (scans.isEmpty()) Muted("No scan waiting or planned.")
+                },
+            ) {
+                Text(
+                    listOfNotNull(r.name, p?.takeIf { it.age > 0 }?.let { "${it.age}${it.sex.label.first()}" }).joinToString(" · "),
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                MobilitySymbol(p)
+                if (p?.addedByStaff == true && r.accountId.isBlank()) SymBadge(Syms.reception, SymTone.INFO, "Added at reception, no app login yet")
+                scans.take(2).forEach { a -> Box(Modifier.padding(start = 4.dp)) { PlanBadge(a, withScan = false, short = true) } }
+                if (scans.size > 2) Text(" +${scans.size - 2}", style = MaterialTheme.typography.labelSmall)
             }
         }
     }
@@ -542,65 +739,60 @@ private fun ManageScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
     var holidayDate by remember { mutableStateOf<LocalDate?>(null) }
     var holidayName by rememberSaveable { mutableStateOf("") }
     val dayNames = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    var openDoctor by rememberSaveable { mutableStateOf<String?>(null) }
 
     Screen(padding) {
         item { SectionTitle("Doctor availability") }
 
-        items(doctors, key = { it.id }) { d ->
+        item { SymbolKey(emptyList(), help = "The switch says whether a doctor is available today; patients see it when booking OPD. Tap a name for the note shown to patients, teleconsultation link, edit and remove.") }
+        itemsIndexed(doctors, key = { _, d -> d.id }) { i, d ->
             var note by rememberSaveable(d.id) { mutableStateOf(d.note) }
-            InfoCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(d.name, fontWeight = FontWeight.SemiBold)
-                        Muted("${d.opdDays.sorted().joinToString { dayNames[it - 1] }} · ${d.hours}")
+            var editing by rememberSaveable(d.id) { mutableStateOf(false) }
+            var confirmRemove by remember { mutableStateOf(false) }
+            ListLine(
+                index = i, open = openDoctor == d.id, onToggle = { openDoctor = if (openDoctor == d.id) null else d.id },
+                trailing = {
+                    Hint(if (d.availableToday) "Available today" else "Not available today") {
+                        Switch(checked = d.availableToday, onCheckedChange = { vm.saveDoctor(d.copy(availableToday = it, note = note)) })
                     }
-                    Switch(checked = d.availableToday, onCheckedChange = { vm.saveDoctor(d.copy(availableToday = it, note = note)) })
-                }
-                Muted(if (d.availableToday) "Available" else "Not available")
-                Muted(
-                    when {
-                        d.uid.isNotBlank() && d.uid == user?.uid -> "Teleconsultation: linked to this login"
-                        d.uid.isNotBlank() -> "Teleconsultation: linked to the doctor's login"
-                        else -> "Teleconsultation: off (the doctor signs in and taps \"This is me\")"
-                    }
-                )
-                OutlinedTextField(note, { note = it }, label = { Text("Note shown to patients (e.g. on leave till Monday)") }, modifier = Modifier.fillMaxWidth())
-                var editing by rememberSaveable(d.id) { mutableStateOf(false) }
-                var confirmRemove by remember { mutableStateOf(false) }
-                if (d.uid != user?.uid) androidx.compose.material3.OutlinedButton(onClick = { vm.linkDoctor(d) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("This is me", maxLines = 1)
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    androidx.compose.material3.OutlinedButton(onClick = { vm.saveDoctor(d.copy(note = note.trim())) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp)) {
-                        Text("Save note", maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    }
-                    androidx.compose.material3.OutlinedButton(onClick = { editing = !editing }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp)) {
-                        Text(if (editing) "Close" else "Edit details", maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    }
-                    androidx.compose.material3.OutlinedButton(onClick = { confirmRemove = true }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp)) {
-                        Text("Remove", maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    }
-                }
-                if (editing) DoctorForm(vm, d) { editing = false }
-                if (confirmRemove) {
-                    androidx.compose.material3.AlertDialog(
-                        onDismissRequest = { confirmRemove = false },
-                        title = { Text("Remove ${d.name}?") },
-                        text = { Text("Patients will no longer see this doctor when booking OPD. Existing appointments are not changed.") },
-                        confirmButton = { TextButton(onClick = { vm.deleteDoctor(d.id); confirmRemove = false }) { Text("Remove") } },
-                        dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Cancel") } },
+                },
+                details = {
+                    Muted(
+                        when {
+                            d.uid.isNotBlank() && d.uid == user?.uid -> "Teleconsultation: linked to this login"
+                            d.uid.isNotBlank() -> "Teleconsultation: linked to the doctor's login"
+                            else -> "Teleconsultation: off (the doctor signs in and taps \"This is me\")"
+                        }
                     )
+                    OutlinedTextField(note, { note = it }, label = { Text("Note shown to patients (e.g. on leave till Monday)") }, modifier = Modifier.fillMaxWidth())
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { vm.saveDoctor(d.copy(note = note.trim())) }) { Text("Save note") }
+                        if (d.uid != user?.uid) TextButton(onClick = { vm.linkDoctor(d) }) { Text("This is me") }
+                        androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                        SymButton(Icons.Filled.Edit, if (editing) "Close editing" else "Edit ${d.name}'s details") { editing = !editing }
+                        SymButton(Icons.Filled.Close, "Remove ${d.name}", tint = MaterialTheme.colorScheme.error) { confirmRemove = true }
+                    }
+                    if (editing) DoctorForm(vm, d) { editing = false }
+                },
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(d.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text("${d.opdDays.sorted().joinToString { dayNames[it - 1] }} · ${d.hours}" + if (d.note.isNotBlank()) " · ${d.note}" else "",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }
+            if (confirmRemove) AskDialog("Remove ${d.name}?", "Patients will no longer see this doctor when booking OPD. Existing appointments are not changed.",
+                "Remove", danger = true, onOk = { vm.deleteDoctor(d.id) }, onClose = { confirmRemove = false })
         }
         item { AddDoctorCard(vm) }
         item { SectionTitle("Holidays") }
-        items(holidays, key = { it.id }) { h ->
-            InfoCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text(h.name); Muted(Dates.date(h.date)) }
-                    TextButton(onClick = { vm.removeHoliday(h.id) }) { Text("Remove") }
-                }
+        itemsIndexed(holidays.sortedBy { it.date }, key = { _, h -> h.id }) { i, h ->
+            ListLine(index = i, open = false, selected = false, onToggle = null, trailing = {
+                SymButton(Icons.Filled.Close, "Remove ${h.name}", tint = MaterialTheme.colorScheme.error) { vm.removeHoliday(h.id) }
+            }) {
+                Text(shortDate(h.date), style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(110.dp))
+                Text(h.name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
         }
         item {
@@ -618,11 +810,25 @@ private fun ManageScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
             }
         }
         item { SectionTitle("Settings") }
+        item {
+            androidx.compose.material3.ListItem(
+                headlineContent = { Text("FDG planning") },
+                supportingContent = { Text(if (user?.admin == true) "Places per day (OPD, ward/ICU), points, reporting time" else "Places per day and rules (only an Admin can change them)") },
+                modifier = Modifier.clickable { nav.navigate("fdgsettings") },
+            )
+        }
         if (user?.admin == true) item {
             androidx.compose.material3.ListItem(
                 headlineContent = { Text("Staff & roles") },
                 supportingContent = { Text("Add staff, job titles, admin rights") },
                 modifier = Modifier.clickable { nav.navigate("staffadmin") },
+            )
+        }
+        item {
+            androidx.compose.material3.ListItem(
+                headlineContent = { Text("Change password") },
+                supportingContent = { Text("Choose a new password for your login") },
+                modifier = Modifier.clickable { nav.navigate("password") },
             )
         }
         item {

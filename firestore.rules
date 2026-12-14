@@ -18,11 +18,12 @@ service cloud.firestore {
     function ownsNew() { return signedIn() && request.resource.data.patientId == request.auth.uid; }
 
     match /users/{uid} {
-      // An Admin gives or removes staff access, sets job titles and admin rights. Only those fields, and an
-      // Admin can't take away their own staff access or admin rights (so the department is never locked out).
+      // An Admin removes or restores staff access, sets job titles and admin rights of STAFF / FORMER_STAFF accounts
+      // only (a patient account never becomes staff: staff logins are made on Staff & roles). Only those fields, and
+      // an Admin can't take away their own staff access or admin rights (so the department is never locked out).
       function adminChangesStaff(target) {
         let after = request.resource.data;
-        return isAdmin() &&
+        return isAdmin() && resource.data.role in ['STAFF', 'FORMER_STAFF'] &&
           after.diff(resource.data).affectedKeys().hasOnly(['role', 'staffRole', 'admin', 'staffUpdatedAt', 'staffUpdatedBy']) &&
           after.role in ['STAFF', 'FORMER_STAFF'] &&
           after.get('staffRole', '') is string && after.get('admin', false) is bool &&
@@ -30,9 +31,20 @@ service cloud.firestore {
           (target != request.auth.uid || (after.role == 'STAFF' && after.get('admin', false) == true));
       }
 
+      // An Admin adds a new colleague: the Staff & roles page makes the login account, then writes this record.
+      // Always plain staff (no admin rights) who must change the starting password on first sign-in.
+      function adminCreatesStaff() {
+        let d = request.resource.data;
+        return isAdmin() &&
+          d.keys().hasOnly(['uid', 'name', 'email', 'phone', 'role', 'hospitalId', 'staffRole', 'admin', 'mustChangePassword',
+            'createdAt', 'createdBy', 'staffUpdatedAt', 'staffUpdatedBy']) &&
+          d.role == 'STAFF' && d.name is string && d.name.size() > 0 && d.email is string && d.email.size() > 3 &&
+          d.get('staffRole', '') is string && d.get('admin', false) == false && d.mustChangePassword == true;
+      }
+
       allow read: if signedIn() && (request.auth.uid == uid || isStaff());
-      // Patients register themselves; nobody can make themselves staff from the app.
-      allow create: if signedIn() && request.auth.uid == uid && request.resource.data.role == 'PATIENT';
+      // Patients register themselves; nobody can make themselves staff from the app. Only an Admin adds staff.
+      allow create: if (signedIn() && request.auth.uid == uid && request.resource.data.role == 'PATIENT') || adminCreatesStaff();
       // Own profile: never the staff fields (role, job title, admin rights).
       allow update: if (signedIn() && request.auth.uid == uid &&
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'staffRole', 'admin'])) ||
@@ -54,11 +66,15 @@ service cloud.firestore {
     }
 
     // Patient profiles. One login (accountId) can hold several: self, spouse, parents, children.
+    // A patient added at reception has accountId "" (staff only) until staff link it to the app account the
+    // patient makes later (round 16): staff set accountId, or merge it into an app profile (mergedInto). Only
+    // staff link or merge; a patient can't hide a profile by marking it merged.
+    function notMerged() { return request.resource.data.get('mergedInto', '') == ''; }
     match /people/{id} {
       allow read: if isStaff() || (signedIn() && resource.data.accountId == request.auth.uid);
-      allow create: if isStaff() || (signedIn() && request.resource.data.accountId == request.auth.uid);
+      allow create: if isStaff() || (signedIn() && request.resource.data.accountId == request.auth.uid && notMerged());
       allow update: if isStaff() ||
-        (signedIn() && resource.data.accountId == request.auth.uid && request.resource.data.accountId == request.auth.uid);
+        (signedIn() && resource.data.accountId == request.auth.uid && request.resource.data.accountId == request.auth.uid && notMerged());
       allow delete: if isStaff();
     }
 
@@ -110,6 +126,26 @@ service cloud.firestore {
       allow read, write: if isStaff();
     }
 
+    // Settings → FDG planning (round 18): places per day and the rules for suggested FDG dates.
+    // All staff read them; only an Admin changes them, with known keys and numbers in range.
+    match /settings/{id} {
+      allow read: if isStaff();
+      allow write: if isAdmin() && id == 'fdgPlanning' && validFdgSettings(request.resource.data);
+    }
+    function inRange(d, k, lo, hi) { return d[k] is int && d[k] >= lo && d[k] <= hi; }
+    function validFdgSettings(d) {
+      return d.keys().hasOnly(['opdPerDay', 'wardPerDay', 'fresh', 'recurrence', 'interim', 'notSet', 'followUp', 'perWaitDay',
+          'maxWaitPoints', 'urgent', 'dischargeSoonDays', 'dischargeSoon', 'icuFirst', 'spillOver', 'spillDaysBefore', 'reportTime',
+          'horizonDays', 'updatedAt', 'updatedBy', 'updatedByName']) &&
+        inRange(d, 'opdPerDay', 0, 30) && inRange(d, 'wardPerDay', 0, 30) &&
+        inRange(d, 'fresh', 0, 200) && inRange(d, 'recurrence', 0, 200) && inRange(d, 'interim', 0, 200) &&
+        inRange(d, 'notSet', 0, 200) && inRange(d, 'followUp', 0, 200) && inRange(d, 'perWaitDay', 0, 10) &&
+        inRange(d, 'maxWaitPoints', 0, 200) && inRange(d, 'urgent', 0, 200) && inRange(d, 'dischargeSoonDays', 0, 30) &&
+        inRange(d, 'dischargeSoon', 0, 200) && inRange(d, 'spillDaysBefore', 1, 7) && inRange(d, 'horizonDays', 14, 365) &&
+        d.icuFirst is bool && d.spillOver is bool && d.reportTime is string && d.reportTime.matches('([01][0-9]|2[0-3]):[0-5][0-9]') &&
+        d.updatedBy == request.auth.uid;
+    }
+
     match /documents/{id} {
       allow read: if isStaff() || ownsExisting();
       allow create: if ownsNew() && request.resource.data.reviewed == false;
@@ -126,14 +162,22 @@ service cloud.firestore {
       allow write: if isStaff();
     }
 
-    // Planned scan times freed by a cancellation. Patients waiting for the same scan may claim one
-    // (OPEN -> CLAIMED with their own uid); staff then confirm it or release it.
-    // Patients see open times and their own claim, never another patient's claim (it holds their name).
+    // Planned scan times freed by a cancellation. A freed time starts as NEW (staff only); patients are told
+    // only when a staff member presses Notify (NEW -> OPEN, with notifiedBy/notifiedAt). Patients waiting for
+    // the same scan may then claim it (OPEN -> CLAIMED with their own uid); staff confirm it or release it.
+    // Patients see open times and their own claim, never a NEW slot or another patient's claim (it holds their name).
+    function notifyOnce() {
+      // Notify happens once: setting notifiedAt is allowed only while the slot is still NEW, so a second
+      // press (or two staff at the same moment) is refused.
+      return !('notifiedAt' in request.resource.data.diff(resource.data).affectedKeys()) ||
+        (resource.data.status == 'NEW' && request.resource.data.status == 'OPEN' &&
+         request.resource.data.notifiedBy == request.auth.uid);
+    }
     match /openSlots/{id} {
       allow read: if isStaff() || (signedIn() &&
         (resource.data.status == 'OPEN' || resource.data.get('claimedBy', '') == request.auth.uid));
       allow create, delete: if isStaff();
-      allow update: if isStaff() ||
+      allow update: if (isStaff() && notifyOnce()) ||
         (signedIn() && resource.data.status == 'OPEN' && request.resource.data.status == 'CLAIMED' &&
          request.resource.data.claimedBy == request.auth.uid &&
          get(/databases/$(database)/documents/appointments/$(request.resource.data.claimedAppointmentId)).data.patientId == request.auth.uid &&
@@ -220,13 +264,13 @@ service cloud.firestore {
       }
     }
 
-    // Audit log: who on the staff opened or exported patient files and lists. Append-only:
+    // Audit log: who on the staff opened or exported patient files and lists, or corrected a patient's details. Append-only:
     // staff add entries in their own name with the server's time; nobody can change or delete them.
     match /auditLog/{id} {
       allow read: if isAdmin();
       allow create: if isStaff() && request.resource.data.byUid == request.auth.uid &&
         request.resource.data.at == request.time &&
-        request.resource.data.action in ['VIEW_FILE', 'EXPORT_WORKLIST', 'PRINT_SCHEDULE', 'EXPORT_LIST', 'STAFF_CHANGE'] &&
+        request.resource.data.action in ['VIEW_FILE', 'EXPORT_WORKLIST', 'PRINT_SCHEDULE', 'EXPORT_LIST', 'STAFF_CHANGE', 'NOTIFY_SLOT', 'LINK_PATIENT', 'UNLINK_PATIENT', 'EDIT_PATIENT', 'FDG_SETTINGS'] &&
         request.resource.data.keys().hasOnly(['action', 'byUid', 'byName', 'at', 'fileRef', 'fileName', 'patientId', 'detail']);
       allow update, delete: if false;
     }

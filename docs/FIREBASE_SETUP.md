@@ -61,19 +61,28 @@ An Admin can add staff, set job titles and admin rights from the app (web dashbo
 Staff app **Manage → Staff & roles**) and is the only one who can read the access log and archive old reports.
 The first Admin is set by hand:
 1. **Firestore Database → Data → `users`** → open the document of the person (usually the head of department;
-   it must already have `role` = `STAFF`).
+   it must already have `role` = `STAFF`; if they have no staff login yet, make one first as in 7c).
 2. **Add field**: `admin`, type **boolean**, value **true**. Optionally also `staffRole` (string), e.g. `DOCTOR`.
 3. They sign out and in again. **Staff & roles** now appears for them.
 That Admin can then give admin rights to others from the app. An Admin can't remove their own rights, so the
 department always keeps at least one.
 
 ### 7b. Add staff from the app (easiest, once an Admin exists)
-1. The new colleague signs up once in the patient app or on the iPhone page with their own email and password.
-2. The Admin opens **Staff & roles → Add a staff member**, types that email, picks a job title
-   (Doctor, Technologist, Nursing officer, Reception, Office / admin staff, Other) and taps **Give staff access**.
-3. The colleague signs in to the NMConnect Staff app or the web dashboard.
-**Remove access** there signs a person out of the staff side at once (their `role` becomes `FORMER_STAFF`);
-**Restore access** gives it back.
+1. The Admin opens **Staff & roles → Add new staff** (web dashboard, or Staff app **Manage → Staff & roles**).
+2. Types the colleague's **full name**, **email**, picks a **job title** (Doctor, Technologist, Nursing officer,
+   Reception, Office / admin staff, Other) and a **starting password** (or keeps the one the page made up: at least
+   8 characters with letters and a number), then **Add staff member**. This makes the login and gives staff access
+   in one step; nobody uses the patient app.
+3. The Admin gives the email and starting password to the colleague in person.
+4. The colleague signs in to the NMConnect Staff app or the web dashboard. Before anything else opens they must
+   choose their own password (`users/{uid}.mustChangePassword`). Later they can change it in
+   **Settings → Your password** (web) or **Manage & settings → Change password** (app), or use **Forgot password?**.
+
+Staff and patient accounts are never mixed: if the email is already used by any NMConnect account (for example a
+patient account), the page says it is in use and a different work email is needed. A patient account can't be
+turned into a staff one, not even by an Admin (firestore.rules).
+**Remove access** signs a person out of the staff side at once (their `role` becomes `FORMER_STAFF`);
+**Restore access** gives it back. Every add, change and removal is written in **Settings → Access log**.
 
 ### 7c. Or by hand in the console
 For each doctor / staff member:
@@ -83,7 +92,8 @@ For each doctor / staff member:
    - Fields (all type *string*): `name` = their name, `email` = their email, `role` = `STAFF`,
      `phone` = (optional), `hospitalId` = (leave empty), `staffRole` = job title key (optional: `DOCTOR`,
      `TECHNOLOGIST`, `NURSING_OFFICER`, `RECEPTION`, `OFFICE`, `OTHER`)
-3. They sign in on the **NMConnect Staff** app.
+3. They sign in on the **NMConnect Staff** app. (To make them choose their own password first, also add
+   `mustChangePassword` = boolean **true**.)
 
 Patients create their own accounts in the patient app: mobile number → SMS code → their name. Nobody can make themselves staff from the app.
 

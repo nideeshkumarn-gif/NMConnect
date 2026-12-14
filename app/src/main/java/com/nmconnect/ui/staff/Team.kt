@@ -133,9 +133,17 @@ class TeamViewModel(app: Application) : AndroidViewModel(app) {
 
     // Staff & roles (Admin only).
     val allStaff = staffOnly { store.allStaff() }
-    fun findByEmail(email: String, onFound: (StaffMember?) -> Unit) = act { store.findByEmail(email).onSuccess(onFound) }
     fun changeStaff(target: StaffMember, role: String? = null, staffRole: String? = null, admin: Boolean? = null, detail: String, onDone: () -> Unit = {}) =
         me()?.let { u -> act(onDone) { store.changeStaff(u, target, role, staffRole, admin, detail) } }
+    /** [onDone] gets the new colleague; when the email is already used by any account, [onExists] runs instead. */
+    fun createStaff(name: String, email: String, staffRole: String, password: String, onExists: (String) -> Unit, onDone: (StaffMember) -> Unit) =
+        me()?.let { u ->
+            act {
+                store.createStaff(u, name, email, staffRole, password)
+                    .onSuccess(onDone)
+                    .recoverCatching { if (it is TeamStore.EmailInUse) { onExists(it.email); null } else throw it }
+            }
+        }
 }
 
 /** Provided by StaffApp, so any staff card can show a "Staff notes" button. */
@@ -144,11 +152,19 @@ val LocalStaffNav = staticCompositionLocalOf<NavHostController?> { null }
 
 /** "Staff notes (2)" button for any appointment card (planned or still waiting). */
 @Composable
-fun NotesButton(a: Appointment) {
+fun NotesButton(a: Appointment, icon: Boolean = false, hideIfNone: Boolean = false) {
     val team = LocalTeam.current ?: return
     val nav = LocalStaffNav.current ?: return
     val notes by team.notes.collectAsStateWithLifecycle()
     val n = notes.count { it.appointmentId == a.id }
+    if (hideIfNone && n == 0) return
+    if (icon) {
+        val last = notes.filter { it.appointmentId == a.id }.maxByOrNull { it.createdAt }
+        SymButton(Syms.note, if (last == null) "Add a staff note" else "$n staff note${if (n == 1) "" else "s"}. Last: ${last.authorName}: ${last.text}", n) {
+            nav.navigate("notes/${a.id}")
+        }
+        return
+    }
     TextButton(onClick = { nav.navigate("notes/${a.id}") }) {
         Text(if (n == 0) "Add staff note" else "Staff notes ($n)")
     }

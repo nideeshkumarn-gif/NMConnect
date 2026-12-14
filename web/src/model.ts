@@ -16,6 +16,8 @@ export interface UserProfile {
   staffRole?: string;
   /** Admin rights: manage staff, read the access log, archive reports. Staff only. */
   admin?: boolean;
+  /** Set when an Admin creates the account with a starting password: the person must choose their own at first sign-in. */
+  mustChangePassword?: boolean;
 }
 
 export type ServiceCategory = "PET" | "GAMMA" | "THERAPY" | "OPD";
@@ -200,6 +202,16 @@ export interface Person {
   /** Where the patient is staying now, and roughly how long it takes to reach the hospital (round 6). */
   residence?: string;
   travelTime?: string;
+  /**
+   * Linking (round 16): a reception record that staff joined to a profile the patient made in the app. Its scans,
+   * forms and reports were moved to that profile (each record keeps linkedFromPersonId, so it can be undone), and
+   * this record is hidden from lists. "" = not merged.
+   */
+  mergedInto?: string;
+  /** The app account (users/{uid}) this reception record was linked to, who did it and when. */
+  linkedAccountId?: string;
+  linkedAt?: number;
+  linkedByName?: string;
 }
 
 // ---------- Teleconsultation ----------
@@ -356,7 +368,11 @@ export const isScan = (t: ServiceType) => {
 /** dateTime 0 always means "not planned yet". */
 export const isUnplanned = (a: Appointment) => a.status === "REQUESTED" && a.dateTime === 0;
 
-export type SlotStatus = "OPEN" | "CLAIMED" | "FILLED" | "WITHDRAWN";
+/**
+ * NEW: freed, shown to staff only; no patient has been told yet. OPEN: a staff member pressed Notify, so
+ * waiting patients were told and can ask for it. Patients never see NEW slots (rules and queries ask for OPEN).
+ */
+export type SlotStatus = "NEW" | "OPEN" | "CLAIMED" | "FILLED" | "WITHDRAWN";
 
 /** A planned scan time freed by a cancellation, offered to patients waiting for the same scan. */
 export interface OpenSlot {
@@ -372,6 +388,28 @@ export interface OpenSlot {
   /** The claimant's waiting (unplanned) request. */
   claimedAppointmentId: string;
   createdAt: number;
+  /** Who pressed Notify (uid and name) and when; 0 / "" while the slot is NEW. */
+  notifiedBy: string;
+  notifiedByName: string;
+  notifiedAt: number;
+  /** How many patients were told. */
+  notifiedCount: number;
+}
+
+/**
+ * The waiting requests whose patients would be told about a freed slot: same scan, not planned yet, with the
+ * app (a login), one per patient, never the patient whose time it was.
+ */
+export function slotRecipients(slot: Pick<OpenSlot, "type" | "sourceAppointmentId">, appointments: Appointment[]): Appointment[] {
+  const source = appointments.find((a) => a.id === slot.sourceAppointmentId);
+  const seen = new Set<string>(source?.patientId ? [source.patientId] : []);
+  const out: Appointment[] = [];
+  for (const a of appointments) {
+    if (a.type !== slot.type || !isUnplanned(a) || !a.patientId || a.id === slot.sourceAppointmentId || seen.has(a.patientId)) continue;
+    seen.add(a.patientId);
+    out.push(a);
+  }
+  return out;
 }
 
 export type RequestKind = "RESCHEDULE" | "UNABLE_TO_COME" | "CANCEL" | "CHANGE_DOCTOR";
@@ -577,6 +615,22 @@ export const Rules = {
 // ---------- Text of notifications sent to patients (same warm wording as the app) ----------
 
 export const Messages = {
+  /** Staff linked a patient added at reception to the app account (round 16). Gentle, and says what to do if it's wrong. */
+  recordsLinked(name: string, scans: number, reports: number): [string, string] {
+    const parts = [scans ? `${scans} visit${scans === 1 ? "" : "s"}` : "", reports ? `${reports} report${reports === 1 ? "" : "s"}` : ""].filter(Boolean);
+    const what = parts.length ? ` (${parts.join(" and ")})` : "";
+    return [
+      "Your earlier records are now in the app",
+      `Welcome to NMConnect. We've added ${name.trim() || "your"}${name.trim() ? "'s" : ""} records from the department${what} to your app, so you'll find them under Visits and Reports. If anything there isn't yours, please tell us at reception and we'll put it right.`,
+    ];
+  },
+  /** A link made by mistake was undone. */
+  recordsUnlinked(name: string): [string, string] {
+    return [
+      "We've corrected your records",
+      `Some records for ${name.trim() || "a patient"} were added to your app by mistake, and we've taken them off. We're sorry for the mix-up. If you have any questions, please ask us at reception.`,
+    ];
+  },
   /** An archived report put back in the app because the patient asked. */
   reportRestored(r: { title: string; patientName: string }): [string, string] {
     const whose = r.patientName.trim() ? `${r.patientName}'s ` : "Your ";
@@ -655,7 +709,7 @@ export const Messages = {
     return ["Your appointment date has changed", `Your ${serviceLabel(a.type)} is now on ${Dates.dateTime(dateTime)} (it was ${Dates.date(a.dateTime)}).${why} We're sorry for any inconvenience. If the new date is difficult, just let us know in the app.`];
   },
   /** Same text as Messages.slotOpenedBody in DemoRepository.kt. */
-  slotOpened(freed: Appointment): [string, string] {
+  slotOpened(freed: { type: ServiceType; dateTime: number }): [string, string] {
     return ["A time has opened up for you", `A ${serviceLabel(freed.type)} time on ${Dates.dateTime(freed.dateTime)} is now free. If you'd like it, open the app and tap “Yes, I'd like this time”. If not, there's nothing to do; we'll plan your date as usual.`];
   },
   /** Same text as Messages.timeChangedBody in DemoRepository.kt. */
