@@ -593,3 +593,15 @@ label.check input { margin-top: 3px; }
 .table > tbody > tr.pl-detail.row-sel { outline: none; }
 .pl-key > summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; margin-bottom: 4px; }
 @media (min-width: 701px) { .pl-key > summary { display: none; } }
+.info-tip { display: inline-flex; vertical-align: middle; color: var(--accent); cursor: help; }
+.info-tip .sym { width: 16px; height: 16px; }
+.small { font-size: 0.8rem; }
+.time-tag { display: inline-flex; align-items: center; gap: 3px; font-size: 0.8rem; color: var(--accent); font-weight: 600; margin-right: 6px; vertical-align: middle; }
+.time-tag .sym { width: 13px; height: 13px; }
+.inline-field { display: inline-flex; align-items: center; gap: 6px; }
+.inline-field select { padding: 2px 6px; font-size: 0.84rem; }
+.btn-sm { padding: 4px 12px; font-size: 0.84rem; }
+.fdg-list .one-line-rows .pl-name .sym, .group-table .sym { vertical-align: middle; }
+.group-head h2 .kind-tag { vertical-align: 2px; }
+.group-table .one-line { max-width: 320px; }
+.group-head .icon-btn { margin-left: auto; }

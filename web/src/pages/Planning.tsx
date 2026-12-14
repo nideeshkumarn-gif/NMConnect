@@ -4,7 +4,7 @@ import {
   Appointment, CATEGORY_LABEL, Dates, OpenSlot, Rules, SERVICE_TYPES, ServiceType, Source, byPriority, dayKind, isScan, isUnplanned,
   isUrgent, scanDayFor, serviceLabel, slotRecipients,
 } from "../model";
-import { Badge, Card, Empty, Modal, Muted, OpenFileButton, PriorityFields, PriorityTag, Section, Sym } from "../ui";
+import { Badge, Card, Empty, IconButton, Modal, Muted, OpenFileButton, PriorityFields, PriorityTag, ScanKindTag, Section, Sym, shortDate } from "../ui";
 import { PlanningCalendar } from "./Calendar";
 import { PatientBoard } from "./PlanList";
 import { ReceptionAddDialog } from "./ScanDetails";
@@ -107,9 +107,13 @@ function PlanLegend() {
       <span><Badge sym="ward" tone="warn" label="Ward patient" />Ward</span>
       <span><Badge sym="flag" tone="bad" label="Priority reason" />Priority</span>
       <span><Badge sym="warn" tone="warn" count={2} label="Details missing" />Missing details</span>
+      <span><Badge sym="wheelchair" tone="warn" label="Wheelchair" /><Badge sym="bed" tone="bad" label="Bed-ridden" />Wheelchair / bed-ridden</span>
+      <span><Badge sym="calendar" tone="info" label="Planning limits set" />Limits set</span>
       <span><i className="legend-sym"><Sym name="form" /></i>Form</span>
       <span><i className="legend-sym"><Sym name="note" /></i>Notes</span>
       <span><i className="legend-sym"><Sym name="unplan" /></i>Unplan</span>
+      <span><i className="legend-sym"><Sym name="limits" /></i>Limits</span>
+      <span><i className="legend-sym"><Sym name="x" /></i>Decline</span>
     </div>
     </details>
   );
@@ -232,14 +236,13 @@ function Group({ type, list, date, setDate, onCalendar }: {
   return (
     <Card>
       <div className="group-head" id={"group-" + type}>
-        <h2>{serviceLabel(type)} <span className="count">{list.length}</span></h2>
-        <span className="muted">{CATEGORY_LABEL[category]}</span>
+        <h2 title={CATEGORY_LABEL[category]}><ScanKindTag type={type} />{serviceLabel(type)} <span className="count">{list.length}</span></h2>
         {ready
-          ? <span className="ready">Ready to plan</span>
-          : <span className="waiting-note">Waiting for more requests (usually {GAMMA_BATCH} to 3)</span>}
-        <button className="btn-text" onClick={onCalendar}>Calendar</button>
+          ? <span className="ready" title="Enough requests to plan a batch">✓ Ready</span>
+          : <span className="waiting-note" title={`Gamma scans are usually planned once ${GAMMA_BATCH} to 3 similar requests are waiting`}>Waiting for more</span>}
+        <IconButton sym="calendar" label="Show this scan in the planning calendar" onClick={onCalendar} />
       </div>
-      <table className="table" style={{ marginTop: 10 }}>
+      <table className="table one-line-rows group-table" style={{ marginTop: 10 }}>
         <thead>
           <tr>
             <th className="check">
@@ -250,21 +253,24 @@ function Group({ type, list, date, setDate, onCalendar }: {
                 onChange={(e) => setSelected(new Set(e.target.checked ? list.map((a) => a.id) : []))}
               />
             </th>
-            <th>Patient</th><th>Mobility</th><th>Requested</th><th>Requisition form</th><th>Notes</th><th />
+            <th>Patient</th><th>Requested</th><th>Notes</th><th />
           </tr>
         </thead>
         <tbody>
           {list.map((a) => (
             <tr key={a.id}>
               <td className="check"><input type="checkbox" checked={selected.has(a.id)} onChange={() => toggle(a.id)} aria-label={`Select ${a.patientName}`} /></td>
-              <td><b>{a.patientName}</b><PriorityTag a={a} icons /></td>
-              <td>{(() => { const p = people.find((x) => x.id && x.id === a.personId); return p ? <MobilityChip m={p.mobility} /> : null; })()}</td>
-              <td className="nowrap">{a.createdAt ? Dates.date(a.createdAt) : ""}</td>
-              <td>{a.requisitionUrl ? <OpenFileButton fileRef={a.requisitionUrl} label={a.requisitionName ? `Open ${short(a.requisitionName)}` : "Open form"} /> : <Muted>Not attached</Muted>}</td>
-              <td>{a.notes && <Muted>{a.notes}</Muted>}</td>
-              <td className="actions">
-                <button className="btn-text" onClick={() => setEditing(a)}>Priority</button>
-                <button className="btn-text" disabled={busy} onClick={() => confirm(`Decline ${a.patientName}'s ${serviceLabel(a.type)} request?`) && run(() => staff.setStatus(a, "CANCELLED"), "Declined. The patient has been told gently.")}>Decline</button>
+              <td className="pl-name">
+                <b>{a.patientName}</b>
+                <PriorityTag a={a} icons />
+                {(() => { const p = people.find((x) => x.id && x.id === a.personId); return p ? <MobilityChip m={p.mobility} icon /> : null; })()}
+              </td>
+              <td className="nowrap">{a.createdAt ? shortDate(a.createdAt) : ""}</td>
+              <td>{a.notes ? <span className="one-line muted" title={a.notes}>{a.notes}</span> : null}</td>
+              <td className="actions nowrap icon-actions">
+                {a.requisitionUrl ? <OpenFileButton fileRef={a.requisitionUrl} icon label={`Open requisition form${a.requisitionName ? `: ${a.requisitionName}` : ""}`} /> : <span className="icon-gap" title="No requisition form attached" />}
+                <IconButton sym="flag" label="Priority: ICU / ward and urgent reason" onClick={() => setEditing(a)} />
+                <IconButton sym="x" label="Decline this request (the patient is told gently)" disabled={busy} onClick={() => confirm(`Decline ${a.patientName}'s ${serviceLabel(a.type)} request?`) && run(() => staff.setStatus(a, "CANCELLED"), "Declined. The patient has been told gently.")} />
               </td>
             </tr>
           ))}
@@ -296,7 +302,6 @@ function Group({ type, list, date, setDate, onCalendar }: {
   );
 }
 
-const short = (name: string) => (name.length > 22 ? name.slice(0, 20) + "…" : name);
 
 function PriorityEditor({ a, onClose }: { a: Appointment; onClose: () => void }) {
   const { staff, run, busy } = useApp();

@@ -32,7 +32,8 @@ export function servingLine(p: Person | undefined): string {
 }
 
 export function MobilityChip({ m, icon }: { m: Person["mobility"]; icon?: boolean }) {
-  if (icon && m !== "WALKING") return <Badge sym={m === "BEDRIDDEN" ? "bed" : "wheelchair"} tone={m === "BEDRIDDEN" ? "bad" : "warn"} label={MOBILITY_LABEL[m]} />;
+  if (icon && m === "WALKING") return null;
+  if (icon) return <Badge sym={m === "BEDRIDDEN" ? "bed" : "wheelchair"} tone={m === "BEDRIDDEN" ? "bad" : "warn"} label={MOBILITY_LABEL[m]} />;
   if (m === "WALKING") return <span className="muted">Walking</span>;
   return <span className={`chip ${m === "BEDRIDDEN" ? "chip-cancelled" : "chip-requested"}`}>{MOBILITY_LABEL[m]}</span>;
 }

@@ -186,7 +186,7 @@ const SYMS: Record<string, string> = {
   form: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5",
   unplan: "M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3",
   icu: "M3 12h4l2-5 4 10 2-5h6",
-  ward: "M3 7v12M3 15h18v4M21 15v-3a3 3 0 0 0-3-3h-7v6M7 12.5a1.5 1.5 0 1 0 0-.01",
+  ward: "M4 21V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v16M2 21h20M12 7v6M9 10h6M10 21v-4h4v4",
   flag: "M5 21V4M5 4h11l-2 4 2 4H5",
   warn: "M12 3 2 20h20zM12 10v4M12 17v.01",
   check: "M20 6 9 17l-5-5",
@@ -195,6 +195,13 @@ const SYMS: Record<string, string> = {
   bed: "M3 7v12M3 15h18v4M21 15v-3a3 3 0 0 0-3-3h-7v6M7 12.5a1.5 1.5 0 1 0 0-.01",
   suggest: "M12 3l2.4 5.6L20 9.3l-4.3 3.9 1.2 5.8L12 16l-4.9 3 1.2-5.8L4 9.3l5.6-.7z",
   expand: "M8 6l6 6-6 6",
+  clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
+  limits: "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4",
+  calendar: "M8 2v4M16 2v4M3 9h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z",
+  x: "M6 6l12 12M18 6 6 18",
+  info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5v.01",
+  swap: "M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7",
+  text: "M4 6h16M4 12h16M4 18h10",
 };
 
 export function Sym({ name }: { name: keyof typeof SYMS | string }) {

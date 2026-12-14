@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useApp, useCollection } from "../data";
 import { Appointment, Dates, PET_CATEGORY_LABEL, Source, scanDayFor } from "../model";
 import { DEFAULT_TIME, POOL_LABEL, Suggestion, poolCapacity, suggestFdgDates, FDG_PER_DAY } from "../fdgSuggest";
-import { Card, Empty, Modal, Muted, PriorityFields, PriorityTag, shortDate } from "../ui";
+import { Badge, Card, Empty, IconButton, Modal, Muted, PriorityFields, PriorityTag, Sym, shortDate } from "../ui";
 import { dragAppt } from "./Calendar";
 
 /** Live suggestions for every waiting FDG patient. Recomputed whenever anything changes (e.g. a cancellation). */
@@ -51,43 +51,82 @@ export function FdgSuggestions({ onDragType }: { onDragType?: (a: Appointment) =
     run(() => staff.confirmSuggestions(items.map(({ a, s }) => ({ a, dateTime: timeOf(a, s) })), holidays),
       items.length === 1 ? `Planned ${items[0].a.patientName} for ${Dates.dateTime(timeOf(items[0].a, items[0].s))}. They have been told.` : `Planned ${items.length} patients. Each has been told.`);
 
+  const [openRows, setOpenRows] = useState<Set<string>>(new Set());
+  const toggle = (id: string) => setOpenRows((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const howItWorks = `Each FDG day has ${perDay} places: ${cap.OPD} for OPD and ${cap.WARD} for ward / ICU. ICU goes first in its pool, then by category (fresh case, recurrence, interim, follow-up), waiting days and the urgent flag. From the day before, places one pool hasn't used go to the other. Drag a patient onto a calendar day to plan another day. Only the date is suggested: everyone is asked for 8:30 AM unless you pick another time (▸ on the row). Nothing is booked until you confirm.`;
+
   return (
     <Card>
       <div className="board-head">
-        <Muted>
-          Each FDG day has {perDay} places: {cap.OPD} for OPD and {cap.WARD} for ward / ICU. ICU goes first in its pool, then by category
-          (fresh case, recurrence, interim, follow-up), waiting days and the urgent flag. From the day before, places one pool hasn't used go to the other.
-          Drag a patient onto a calendar day to plan another day. Only the date is suggested: everyone is asked for 8:30 AM unless you pick another time. Nothing is booked until you confirm.
-        </Muted>
+        <span className="muted board-hint">
+          Each day: {cap.OPD} OPD + {cap.WARD} ward/ICU, all at 8:30 AM. Nothing is booked until you confirm.{" "}
+          <span className="info-tip" title={howItWorks} role="img" aria-label={howItWorks} tabIndex={0}><Sym name="info" /></span>
+        </span>
         {ok.length > 1 && <button disabled={busy} onClick={() => window.confirm(`Confirm all ${ok.length} suggested dates? Each patient will be told.`) && confirm(ok)}>Confirm all {ok.length}</button>}
       </div>
       {rows.length === 0 ? <Empty>No FDG patients waiting for a date.</Empty> : (
-        <div className="plan-list">
-          <table className="table zebra">
-            <thead><tr><th>Suggested</th><th>Patient</th><th>Pool</th><th>Category</th><th>Why this order</th><th /></tr></thead>
+        <div className="plan-list fdg-list">
+          <table className="table zebra-rows one-line-rows">
+            <thead><tr><th>Day</th><th>Patient</th><th>Category</th><th title="Days waiting since the request">Waiting</th><th /></tr></thead>
             <tbody>
-              {days.map((d) => ok.filter((r) => r.s.day === d).map(({ s, a }, i, arr) => (
-                <tr key={a.id} className="pl-row-suggested draggable" draggable onDragStart={(e) => { dragAppt(e, a); onDragType?.(a); }} title="Drag onto a day in the calendar to plan on another day">
-                  <td className="nowrap">
-                    {i === 0 && <><span className="pl-badge pl-suggested">{Dates.date(d)}</span><Muted>{arr.length} suggested</Muted></>}
-                  </td>
-                  <SuggestCells s={s} a={a} />
-                  <td className="actions nowrap">
-                    <select value={timeFor[a.id] ?? DEFAULT_TIME.join(":")} onChange={(e) => setTimeFor({ ...timeFor, [a.id]: e.target.value })} aria-label={`Reporting time for ${a.patientName}`}>
-                      {Dates.slots.map((t) => <option key={t.join(":")} value={t.join(":")}>{Dates.slotLabel(t)}</option>)}
-                    </select>
-                    <button disabled={busy} onClick={() => confirm([{ s, a }])}>Confirm</button>
-                    <button className="btn-text" onClick={() => setEditing(a)}>Limits</button>
-                  </td>
-                </tr>
-              )))}
-              {stuck.map(({ s, a }) => (
-                <tr key={a.id} className="pl-row-suggested draggable" draggable onDragStart={(e) => { dragAppt(e, a); onDragType?.(a); }}>
-                  <td><span className="pl-badge pl-suggest-problem">No date fits</span></td>
-                  <SuggestCells s={s} a={a} />
-                  <td className="actions"><button className="btn-text" onClick={() => setEditing(a)}>Limits</button></td>
-                </tr>
-              ))}
+              {(() => {
+                let n = 0;
+                const row = (s: Suggestion, a: Appointment, first: { day: number; list: typeof ok } | null) => {
+                  const open = openRows.has(a.id);
+                  const t = timeFor[a.id] ?? DEFAULT_TIME.join(":");
+                  const custom = t !== DEFAULT_TIME.join(":");
+                  const cls = `pl-row-suggested ${n++ % 2 ? "alt" : ""}`;
+                  const opd = first ? first.list.filter((r) => r.s.pool === "OPD").length : 0;
+                  const out = [
+                    <tr key={a.id} className={`${cls} draggable`} draggable onDragStart={(e) => { dragAppt(e, a); onDragType?.(a); }}>
+                      <td className="nowrap">
+                        {s.day ? (first && <span title={`${Dates.date(first.day)}: ${first.list.length} suggested, ${opd} OPD and ${first.list.length - opd} ward/ICU`}>
+                          <span className="pl-badge pl-suggested">{shortDate(first.day)}</span> <span className="muted small">{opd}+{first.list.length - opd}</span></span>)
+                          : <span className="pl-badge pl-suggest-problem" title={s.problem}>No date fits</span>}
+                      </td>
+                      <td className="pl-name">
+                        <button className="btn-text row-fold" onClick={() => toggle(a.id)} aria-expanded={open} aria-label={open ? "Hide details" : "Show details and time"} title={open ? "Hide details" : "Show details and time"}>{open ? "▾" : "▸"}</button>
+                        <b title={s.reasons.join(" · ")}>{a.patientName}</b>
+                        <PriorityTag a={a} icons />
+                        {limitsLine(a) && <Badge sym="calendar" tone="info" label={`Limits: ${limitsLine(a)}`} />}
+                        {s.spill && <Badge sym="swap" tone="info" label={`Released place from the ${s.pool === "OPD" ? "ward / ICU" : "OPD"} pool`} />}
+                      </td>
+                      <td>{a.petCategory ? <span className="cat-tag">{PET_CATEGORY_LABEL[a.petCategory]}</span> : <span className="muted" title="Category not set">?</span>}</td>
+                      <td className="nowrap muted" title={s.reasons.join(" · ")}>{waitDays(a)}</td>
+                      <td className="actions nowrap icon-actions">
+                        {custom && s.day > 0 && <span className="time-tag" title="Reporting time you picked"><Sym name="clock" />{Dates.slotLabel(t.split(":").map(Number) as [number, number])}</span>}
+                        <IconButton sym="limits" label="Limits: ward/ICU, urgent reason, discharge date, not before, days they can't come" onClick={() => setEditing(a)} />
+                        {s.day > 0 && <button className="btn-sm" disabled={busy} onClick={() => confirm([{ s, a }])} title={`Book ${Dates.date(s.day)} at ${Dates.slotLabel(t.split(":").map(Number) as [number, number])} and tell the patient`}>Confirm</button>}
+                      </td>
+                    </tr>,
+                  ];
+                  if (open) out.push(
+                    <tr key={a.id + "-d"} className={`${cls} pl-detail`}>
+                      <td />
+                      <td colSpan={4}>
+                        <div className="pl-detail-grid">
+                          <span>{POOL_LABEL[s.pool]} place{s.spill ? " (released from the other pool)" : ""}</span>
+                          {s.reasons.map((r) => <span key={r}>{r}</span>)}
+                          {limitsLine(a) && <span>{limitsLine(a)}</span>}
+                          {s.day > 0 && (
+                            <label className="inline-field">Time
+                              <select value={t} onChange={(e) => setTimeFor({ ...timeFor, [a.id]: e.target.value })} aria-label={`Reporting time for ${a.patientName}`}>
+                                {Dates.slots.map((x) => <option key={x.join(":")} value={x.join(":")}>{Dates.slotLabel(x)}</option>)}
+                              </select>
+                            </label>
+                          )}
+                          {!s.day && <span className="warn-text">{s.problem}</span>}
+                        </div>
+                      </td>
+                    </tr>,
+                  );
+                  return out;
+                };
+                return [
+                  ...days.flatMap((d) => { const list = ok.filter((r) => r.s.day === d); return list.flatMap(({ s, a }, i) => row(s, a, i === 0 ? { day: d, list } : null)); }),
+                  ...stuck.flatMap(({ s, a }) => row(s, a, null)),
+                ];
+              })()}
             </tbody>
           </table>
         </div>
@@ -98,15 +137,11 @@ export function FdgSuggestions({ onDragType }: { onDragType?: (a: Appointment) =
   );
 }
 
-function SuggestCells({ s, a }: { s: Suggestion; a: Appointment }) {
-  return (
-    <>
-      <td><b>{a.patientName}</b><PriorityTag a={a} />{limitsLine(a) && <Muted>{limitsLine(a)}</Muted>}</td>
-      <td className="nowrap">{POOL_LABEL[s.pool]}{s.spill && <Muted>Released place</Muted>}</td>
-      <td>{a.petCategory ? <span className="cat-tag">{PET_CATEGORY_LABEL[a.petCategory]}</span> : <span className="muted">Not set</span>}</td>
-      <td>{s.reasons.map((r) => <div key={r} className="muted">{r}</div>)}</td>
-    </>
-  );
+/** "3 d" since the request came in. */
+function waitDays(a: Appointment) {
+  if (!a.createdAt) return "";
+  const d = Math.max(0, Math.round((Dates.today() - Dates.startOfDay(a.createdAt)) / 86_400_000));
+  return d === 0 ? "today" : `${d} d`;
 }
 
 function limitsLine(a: Appointment) {
