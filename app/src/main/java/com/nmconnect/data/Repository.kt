@@ -89,6 +89,8 @@ interface Repository {
     suspend fun deleteDoctor(id: String): Result<Unit>
     /** Give waiting requests a date (several similar scans can be planned together). */
     suspend fun planAppointments(appointments: List<Appointment>, dateTime: Long, doctorName: String): Result<Unit>
+    /** Staff: FDG auto-suggest limits (round 9): where the patient is, urgent reason, expected discharge, not before, days the patient can't come. */
+    suspend fun setPlanLimits(appointment: Appointment, source: PatientSource, priorityReason: String, dischargeBy: Long, notBefore: Long, unavailableDates: List<Long>): Result<Unit>
     /** Confirm a claimed slot for the patient who asked for it, or release it back to OPEN. */
     suspend fun resolveSlot(slot: OpenSlot, confirm: Boolean): Result<Unit>
     suspend fun withdrawSlot(slot: OpenSlot): Result<Unit>

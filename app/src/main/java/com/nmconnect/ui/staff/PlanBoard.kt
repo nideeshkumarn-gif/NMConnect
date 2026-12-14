@@ -1,6 +1,7 @@
 package com.nmconnect.ui.staff
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import com.nmconnect.data.Appointment
@@ -91,6 +93,10 @@ fun PlanBadge(a: Appointment, withScan: Boolean = true) {
     )
 }
 
+/** Light shade for every other row, so each patient is easy to pick out. */
+@Composable
+fun ZebraShade(): Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.045f)
+
 /** A coloured bar down the left side of a row. */
 @Composable
 fun PlanStripe(color: Color, content: @Composable () -> Unit) {
@@ -111,6 +117,9 @@ fun PatientBoard(
 ) {
     var show by rememberSaveable { mutableStateOf(PlanState.UNPLANNED) }
     var showAll by rememberSaveable { mutableStateOf(false) }
+    // One line per patient; tap a line to open it.
+    var compact by rememberSaveable { mutableStateOf(false) }
+    var openIds by remember { mutableStateOf(setOf<String>()) }
     val unplanned = planningOrder(appts.filter { planState(it) == PlanState.UNPLANNED })
     val planned = appts.filter { planState(it) == PlanState.PLANNED }.sortedBy { it.dateTime }
     val list = if (show == PlanState.UNPLANNED) unplanned else planned
@@ -123,13 +132,27 @@ fun PatientBoard(
             FilterChip(show == PlanState.PLANNED, { show = PlanState.PLANNED },
                 label = { Row(verticalAlignment = Alignment.CenterVertically) { PlanDot(PlanColors.planned); Text("Planned ${planned.size}") } })
         }
+        FilterChip(compact, { compact = !compact; openIds = emptySet() }, label = { Text("One line each") })
         Muted(if (show == PlanState.UNPLANNED) "Tap “Give a date”, then tap a day in the calendar below." else "Tap “Move”, then tap the new day below. “Unplan” puts the patient back on the unplanned list.")
         if (list.isEmpty()) Muted(if (show == PlanState.UNPLANNED) "Nobody waiting for a date." else "No upcoming planned scans.")
-        shown.forEach { a ->
+        shown.forEachIndexed { i, a ->
             val p = people.firstOrNull { it.id.isNotEmpty() && it.id == a.personId }
             val planned = planState(a) == PlanState.PLANNED
+            val short = compact && a.id !in openIds && a.id != pickingId
+            Box(Modifier.fillMaxWidth().background(if (i % 2 == 1) ZebraShade() else Color.Transparent).padding(vertical = 2.dp)) {
             PlanStripe(if (planned) PlanColors.planned else PlanColors.unplanned) {
-                Column(Modifier.fillMaxWidth()) {
+                if (short) Row(
+                    Modifier.fillMaxWidth().clickable { openIds = openIds + a.id }.padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        listOfNotNull(a.patientName, p?.takeIf { it.age > 0 }?.let { "${it.age}/${it.sex.label.first()}" }, a.type.label).joinToString(" · "),
+                        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                    )
+                    PlanBadge(a, withScan = false)
+                    Text(" ▸", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else Column(Modifier.fillMaxWidth()) {
+                    if (compact) TextButton(onClick = { openIds = openIds - a.id }) { Text("▾ Fold") }
                     if (a.id == pickingId) Text("Choosing a day…", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
                     PlanPatientRow(vm, a, p) { nav.navigate("details/${a.id}") }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -145,6 +168,7 @@ fun PatientBoard(
                         }
                     }
                 }
+            }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }

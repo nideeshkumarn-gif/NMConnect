@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useApp, useCollection } from "../data";
 import {
   Appointment, CATEGORY_LABEL, Dates, OpenSlot, Rules, SERVICE_TYPES, ServiceType, Source, byPriority, dayKind, isScan, isUnplanned,
@@ -10,6 +10,7 @@ import { PatientBoard } from "./PlanList";
 import { ReceptionAddDialog } from "./ScanDetails";
 import { PrintScheduleDialog } from "./PrintSchedule";
 import { MobilityChip, usePeople } from "./Patients";
+import { FdgSuggestions, useFdgSuggestions } from "./Suggest";
 
 /** Gamma scans are planned once a few similar requests have come in. */
 const GAMMA_BATCH = 2;
@@ -23,6 +24,8 @@ export function Planning() {
   const [adding, setAdding] = useState(false);
 
   const waiting = appts.filter((a) => isUnplanned(a) && isScan(a.type));
+  const fdgCount = useFdgSuggestions().list.length;
+  useDragAutoScroll();
   const groups = new Map<ServiceType, Appointment[]>();
   for (const a of waiting.sort(byPriority)) groups.set(a.type, [...(groups.get(a.type) ?? []), a]);
   // Groups with ICU / ward / priority patients first, then the biggest groups.
@@ -46,10 +49,14 @@ export function Planning() {
       <div className="pl-legend">
         <span><i className="pl-dot pl-dot-unplanned" />Unplanned: waiting for a date</span>
         <span><i className="pl-dot pl-dot-planned" />Planned: has a date</span>
+        <span><i className="pl-dot pl-dot-suggested" />Suggested: FDG date worked out for you, not booked until you confirm</span>
       </div>
 
       <Section title="Patients" count={waiting.length}>
         <PatientBoard onDragType={(a) => setCalType(a.type)} />
+      </Section>
+      <Section title="Suggested FDG dates" count={fdgCount}>
+        <FdgSuggestions onDragType={(a) => setCalType(a.type)} />
       </Section>
       <Section title="Planning calendar">
         <PlanningCalendar
@@ -245,4 +252,35 @@ function PriorityEditor({ a, onClose }: { a: Appointment; onClose: () => void })
       </div>
     </Modal>
   );
+}
+
+/**
+ * While a patient is being dragged, scroll the page when the pointer is near the top or bottom edge,
+ * so the calendar can be reached even when it is below the screen. Faster the closer to the edge.
+ */
+function useDragAutoScroll() {
+  useEffect(() => {
+    const EDGE = 90;
+    let speed = 0;
+    let frame = 0;
+    const step = () => {
+      if (speed) { window.scrollBy(0, speed); frame = requestAnimationFrame(step); } else frame = 0;
+    };
+    const over = (e: DragEvent) => {
+      const y = e.clientY;
+      const h = window.innerHeight;
+      speed = y < EDGE ? -Math.ceil((EDGE - y) / 4) : y > h - EDGE ? Math.ceil((y - (h - EDGE)) / 4) : 0;
+      if (speed && !frame) frame = requestAnimationFrame(step);
+    };
+    const stop = () => { speed = 0; };
+    document.addEventListener("dragover", over);
+    document.addEventListener("dragend", stop);
+    document.addEventListener("drop", stop);
+    return () => {
+      document.removeEventListener("dragover", over);
+      document.removeEventListener("dragend", stop);
+      document.removeEventListener("drop", stop);
+      cancelAnimationFrame(frame);
+    };
+  }, []);
 }

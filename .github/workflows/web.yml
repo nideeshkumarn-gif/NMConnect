@@ -29,6 +29,9 @@ jobs:
 
       - run: npm ci
 
+      - name: Unit tests (FDG date suggestions)
+        run: npm test
+
       # Repository secret FIREBASE_WEB_CONFIG = the web app's config from the Firebase console.
       # Without it the site builds in Demo mode (sample data).
       - name: Add Firebase web config if provided

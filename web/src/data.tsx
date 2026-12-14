@@ -22,6 +22,7 @@ export const mappers = {
     diagnosis: s(r.diagnosis), indication: s(r.indication), referrerName: s(r.referrerName), referrerRank: s(r.referrerRank),
     referrerSpeciality: s(r.referrerSpeciality), previousScanId: s(r.previousScanId),
     petCategory: (["FRESH", "INTERIM", "FOLLOW_UP", "RECURRENCE"].includes(s(r.petCategory)) ? s(r.petCategory) : "") as Appointment["petCategory"],
+    dischargeBy: n(r.dischargeBy), notBefore: n(r.notBefore), unavailableDates: nums(r.unavailableDates),
   }),
   changeRequests: (r: Row): ChangeRequest => ({
     id: r.id, appointmentId: s(r.appointmentId), patientId: s(r.patientId), patientName: s(r.patientName),

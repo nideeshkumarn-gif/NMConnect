@@ -445,6 +445,7 @@ fun PlanningCalendarScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
                 if (a.isPlanned) month = YearMonth.from(Dates.toLocalDate(a.dateTime)).toString()
             }
         }
+        if (category == ServiceCategory.PET) item { FdgSuggestionsCard(vm, appts, scanDays, holidays, busy) }
         if (picking != null) item {
             InfoCard(highlight = true) {
                 Text(

@@ -365,6 +365,13 @@ class DemoRepository : Repository {
         return Result.success(Unit)
     }
 
+    override suspend fun setPlanLimits(appointment: Appointment, source: PatientSource, priorityReason: String, dischargeBy: Long, notBefore: Long, unavailableDates: List<Long>): Result<Unit> {
+        appointments.update { l ->
+            l.map { if (it.id == appointment.id) it.copy(source = source, priorityReason = priorityReason, dischargeBy = dischargeBy, notBefore = notBefore, unavailableDates = unavailableDates) else it }
+        }
+        return Result.success(Unit)
+    }
+
     override suspend fun resolveSlot(slot: OpenSlot, confirm: Boolean): Result<Unit> {
         if (confirm) {
             val waiting = appointments.value.firstOrNull { it.id == slot.claimedAppointmentId }

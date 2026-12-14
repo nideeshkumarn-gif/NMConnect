@@ -113,6 +113,20 @@ export class Staff {
     return this.d.update("appointments", a.id, { source, priorityReason });
   }
 
+  /** FDG auto-suggest limits (round 9): expected discharge, not before, days the patient can't come. */
+  setPlanLimits(a: Appointment, limits: { dischargeBy: number; notBefore: number; unavailableDates: number[] }) {
+    return this.d.update("appointments", a.id, limits);
+  }
+
+  /** Confirms suggested dates, one by one; each patient is told, like Plan. */
+  async confirmSuggestions(list: { a: Appointment; dateTime: number }[], holidays: Holiday[]) {
+    for (const { a, dateTime } of list) {
+      const err = Rules.validateDate(dateTime, holidays);
+      if (err) throw new Error(`${a.patientName}: ${err}`);
+      await this.confirmAt(a, dateTime, "");
+    }
+  }
+
   async resolveRequest(r: ChangeRequest, approve: boolean, staffNote: string) {
     await this.d.update("changeRequests", r.id, { status: approve ? "APPROVED" : "DECLINED", staffNote });
     if (approve && r.kind === "CHANGE_DOCTOR") {

@@ -34,6 +34,9 @@ jobs:
             echo "Building in Demo mode"
           fi
 
+      - name: Unit tests (FDG date suggestions)
+        run: ./gradlew testStaffDebugUnitTest --stacktrace
+
       - name: Build debug APKs (patient and staff)
         env:
           VERSION_CODE: ${{ github.run_number }}
