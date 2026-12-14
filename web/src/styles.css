@@ -440,6 +440,21 @@ button.team-post:disabled { opacity: 1; cursor: default; }
 .pl-planned { background: var(--pl-planned-soft); color: var(--pl-planned-ink); }
 .table tr.pl-row-unplanned > td:first-child { box-shadow: inset 4px 0 0 var(--pl-unplanned); }
 .table tr.pl-row-planned > td:first-child { box-shadow: inset 4px 0 0 var(--pl-planned); }
+/* Suggested FDG dates (round 9): violet, distinct from amber unplanned and green planned. */
+:root { --pl-suggested: #7b61c9; --pl-suggested-soft: #ece7fa; --pl-suggested-ink: #4a3591; }
+[data-mode="dark"] { --pl-suggested-soft: #2c2540; --pl-suggested-ink: #c9bcf2; }
+.pl-dot-suggested { background: var(--pl-suggested); }
+.pl-suggested { background: var(--pl-suggested-soft); color: var(--pl-suggested-ink); margin-top: 3px; }
+.pl-suggest-problem { background: transparent; color: var(--pl-suggested-ink); border: 1px dashed var(--pl-suggested); margin-top: 3px; }
+.table tr.pl-row-suggested > td:first-child { box-shadow: inset 4px 0 0 var(--pl-suggested); }
+/* Alternate row shading so each patient is easy to pick out; compact = one line per patient. */
+.table.zebra > tbody > tr:nth-child(even) > td { background: var(--surface-2); }
+.table.compact td, .table.compact td .link-btn { padding-top: 4px; padding-bottom: 4px; white-space: nowrap; }
+.table.compact td .link-btn { padding: 0; }
+.table.compact .prio-reason { -webkit-line-clamp: 1; max-width: 180px; }
+.table .one-line { display: inline-block; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.row-fold { padding: 0 6px 0 0; min-width: 0; }
+.btn-sm { padding: 4px 10px; font-size: 0.82rem; }
 .pl-legend { display: flex; gap: 18px; flex-wrap: wrap; color: var(--muted); font-size: 0.88rem; margin: -4px 0 4px; }
 .board-head { display: flex; gap: 10px 14px; align-items: center; flex-wrap: wrap; }
 .board-head .muted { flex: 1 1 260px; }
@@ -492,3 +507,30 @@ button.team-post:disabled { opacity: 1; cursor: default; }
 .time-edit { width: 140px; padding: 4px 8px; font-weight: 600; }
 .notes-btn { padding: 4px 10px; font-size: 0.82rem; }
 .modal { text-align: left; white-space: normal; }
+
+/* Storage meter and archive (round 10) */
+.meter { display: grid; gap: 8px; }
+.meter-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.meter-pct { font-weight: 700; font-variant-numeric: tabular-nums; }
+.meter-pct-ok { color: var(--ok); }
+.meter-pct-warn { color: var(--warn); }
+.meter-pct-danger { color: var(--bad); }
+.meter-track { position: relative; height: 14px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.meter-fill { height: 100%; border-radius: 999px; background: var(--second); transition: width 0.4s; }
+.meter-warn .meter-fill { background: var(--warn-strong); }
+.meter-danger .meter-fill { background: var(--bad); }
+.meter-mark { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--surface); opacity: 0.9; }
+.meter-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 0.85rem; color: var(--muted); }
+.meter-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.meter-lg-files { background: var(--second); }
+.meter-lg-other { background: var(--surface-2); border: 1px solid var(--line); }
+.meter .notice, .meter .error { margin: 4px 0 0; }
+.archive-steps { display: grid; gap: 12px; margin-top: 14px; }
+.archive-step { display: grid; gap: 8px; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); }
+.archive-step.done { opacity: 0.7; }
+.archive-step > button, .archive-step .row { justify-self: start; }
+label.check { display: flex; gap: 8px; align-items: flex-start; font-weight: 600; }
+label.check input { margin-top: 3px; }
+.btn-danger { background: var(--bad); color: #fff; }
+.btn-danger:hover:not(:disabled) { background: var(--bad); filter: brightness(1.1); }
+.job { color: var(--muted); font-weight: 400; font-size: .92em; }

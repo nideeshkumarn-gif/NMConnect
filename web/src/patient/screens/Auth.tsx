@@ -3,6 +3,7 @@ import type { UserProfile } from "../../model";
 import type { PatientDriver } from "../driver";
 import { emptyPerson } from "../PersonForm";
 import { friendly } from "../store";
+import { passwordHint } from "../../password";
 import { Card, CareIllustration, Field, Muted, Sheet } from "../ui";
 
 export function AuthScreen({ driver, onSignedIn }: { driver: PatientDriver; onSignedIn: (u: UserProfile) => void }) {
@@ -16,7 +17,8 @@ export function AuthScreen({ driver, onSignedIn }: { driver: PatientDriver; onSi
   const [name, setName] = useState("");
   const [mobile, setMobile] = useState("");
   const mobileOk = (mobile.match(/\d/g)?.length ?? 0) >= 10;
-  const canCreate = consent && !!name.trim() && mobileOk && !!email.trim() && password.length >= 6;
+  const canCreate = consent && !!name.trim() && mobileOk && !!email.trim() && !passwordHint(password, email);
+  const pwHint = registering && password ? passwordHint(password, email) : "";
 
   const go = async (job: () => Promise<UserProfile | void>, done?: string) => {
     setBusy(true);
@@ -73,9 +75,10 @@ export function AuthScreen({ driver, onSignedIn }: { driver: PatientDriver; onSi
         <Field label="Email">
           <input type="email" name="email" id="email" inputMode="email" autoComplete={registering ? "email" : "username email"} autoCapitalize="none" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} onInput={(e) => setEmail((e.target as HTMLInputElement).value)} />
         </Field>
-        <Field label={registering ? "Choose a password (6+ characters)" : "Password"}>
+        <Field label={registering ? "Choose a password (8+ characters, letters and a number)" : "Password"}>
           <input type="password" name="password" id="password" onInput={(e) => setPassword((e.target as HTMLInputElement).value)} autoComplete={registering ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} />
         </Field>
+        {pwHint && <Muted>{pwHint}</Muted>}
         {registering ? (
           <>
             <label className="check">

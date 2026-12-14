@@ -58,12 +58,19 @@ interface Repository {
     /** Patient says "yes, I'll come". */
     suspend fun confirmAttendance(appointment: Appointment): Result<Unit>
     fun scanDays(): Flow<List<ScanDays>>
-    fun openSlots(): Flow<List<OpenSlot>>
+    /** Staff see every open or claimed time; a patient sees open times and only their own claims. */
+    fun openSlots(user: UserProfile): Flow<List<OpenSlot>>
     /** Patient asks for a freed slot for their waiting request. */
     suspend fun claimSlot(user: UserProfile, slot: OpenSlot, waiting: Appointment): Result<Unit>
     suspend fun submitChangeRequest(user: UserProfile, appointment: Appointment, kind: RequestKind, preferredDate: Long, reason: String, newDoctor: Doctor? = null): Result<Unit>
     suspend fun uploadDocument(user: UserProfile, kind: DocKind, file: LocalFile, note: String): Result<Unit>
     suspend fun markNotificationRead(id: String)
+    /** Patient: the first time a report is opened (lets staff archive it sooner). */
+    suspend fun markReportOpened(report: Report)
+    /** Patient: asks to have an archived report back in the app. */
+    suspend fun askReportAgain(report: Report): Result<Unit>
+    /** Staff: the storage tally kept by the web dashboard (appMeta/storage); empty if none yet. */
+    fun storage(): Flow<List<StorageTally>>
 
     // Staff actions
     suspend fun scheduleAppointment(patient: UserProfile, type: ServiceType, dateTime: Long, doctorName: String, notes: String): Result<Unit>
@@ -72,11 +79,18 @@ interface Repository {
     suspend fun publishReport(appointment: Appointment, summary: String, file: LocalFile?): Result<Unit>
     /** Loads a file saved by [uploadDocument] or [publishReport], from its `fileUrl` reference. */
     suspend fun fetchFile(ref: String): Result<LocalFile>
+    /**
+     * Adds an entry to the staff audit log (auditLog collection): who opened a patient's file or took a list
+     * out of the app. Best effort and staff only; never blocks the action. Actions: VIEW_FILE, EXPORT_WORKLIST.
+     */
+    fun audit(action: String, fileRef: String = "", fileName: String = "", patientId: String = "", detail: String = "") {}
     suspend fun markDocumentReviewed(document: PatientDocument): Result<Unit>
     suspend fun saveDoctor(doctor: Doctor): Result<Unit>
     suspend fun deleteDoctor(id: String): Result<Unit>
     /** Give waiting requests a date (several similar scans can be planned together). */
     suspend fun planAppointments(appointments: List<Appointment>, dateTime: Long, doctorName: String): Result<Unit>
+    /** Staff: FDG auto-suggest limits (round 9): where the patient is, urgent reason, expected discharge, not before, days the patient can't come. */
+    suspend fun setPlanLimits(appointment: Appointment, source: PatientSource, priorityReason: String, dischargeBy: Long, notBefore: Long, unavailableDates: List<Long>): Result<Unit>
     /** Confirm a claimed slot for the patient who asked for it, or release it back to OPEN. */
     suspend fun resolveSlot(slot: OpenSlot, confirm: Boolean): Result<Unit>
     suspend fun withdrawSlot(slot: OpenSlot): Result<Unit>

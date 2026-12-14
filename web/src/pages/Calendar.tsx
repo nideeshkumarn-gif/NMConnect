@@ -34,7 +34,7 @@ const counted = (a: Appointment) => a.dateTime > 0 && a.status !== "CANCELLED" &
 export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
   type: ServiceType; onType: (t: ServiceType) => void; waiting: number; onPlanOn: (day: number) => void;
 }) {
-  const { staff, run, busy } = useApp();
+  const { staff, run, busy, driver } = useApp();
   const { rows: appts } = useCollection("appointments");
   const { rows: scanDays } = useCollection("scanDays");
   const { rows: holidays } = useCollection("holidays");
@@ -140,7 +140,11 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
                 {pickedKind === "closed" && <button className="btn-outline" disabled={busy} onClick={() => save({ closedDates: sd.closedDates.filter((d) => !Dates.sameDay(d, picked)) }, "Day reopened.")}>Reopen</button>}
                 <button className="btn-outline" onClick={() => setAdding(true)}>Add patient</button>
                 {pickedList.length > 0 && (
-                  <button className="btn-outline" onClick={() => downloadText(worklistFileName(type, picked), worklistCsv(type, pickedList, personOf))}>Export worklist</button>
+                  <button className="btn-outline" onClick={() => {
+                    const name = worklistFileName(type, picked);
+                    downloadText(name, worklistCsv(type, pickedList, personOf));
+                    driver.audit("EXPORT_WORKLIST", { detail: `${name} (${pickedList.length} patients)` });
+                  }}>Export worklist</button>
                 )}
                 {(pickedKind === "regular" || pickedKind === "extra") && waiting > 0 && (
                   <button onClick={() => onPlanOn(picked)}>Plan {waiting} waiting on this day</button>

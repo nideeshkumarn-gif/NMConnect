@@ -1,0 +1,202 @@
+// Runs firestore.rules on the local emulator. `npm test` in this folder (needs Java 11+).
+import { readFileSync } from "node:fs";
+import { after, before, beforeEach, describe, test } from "node:test";
+import { assertFails, assertSucceeds, initializeTestEnvironment } from "@firebase/rules-unit-testing";
+import {
+  addDoc, collection, deleteDoc, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where,
+} from "firebase/firestore";
+
+let env;
+const STAFF = "staff1", ADMIN = "admin1", P1 = "patient1", P2 = "patient2";
+
+before(async () => {
+  env = await initializeTestEnvironment({
+    projectId: "demo-nmconnect",
+    firestore: { rules: readFileSync(new URL("../firestore.rules", import.meta.url), "utf8") },
+  });
+});
+after(() => env.cleanup());
+
+beforeEach(async () => {
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, "users", STAFF), { name: "Dr Staff", role: "STAFF", staffRole: "DOCTOR" });
+    await setDoc(doc(db, "users", ADMIN), { name: "Head", role: "STAFF", staffRole: "DOCTOR", admin: true });
+    await setDoc(doc(db, "users", P1), { name: "Patient One", role: "PATIENT" });
+    await setDoc(doc(db, "users", P2), { name: "Patient Two", role: "PATIENT" });
+    await setDoc(doc(db, "appointments", "a1"), { patientId: P1, type: "PET_CT_FDG", dateTime: 0, status: "REQUESTED" });
+    await setDoc(doc(db, "appointments", "a2"), { patientId: P2, type: "PET_CT_FDG", dateTime: 0, status: "REQUESTED" });
+    await setDoc(doc(db, "reports", "r1"), { patientId: P1, title: "PET report" });
+    await setDoc(doc(db, "files", "f1"), { patientId: P1, size: 100, chunkCount: 1 });
+    await setDoc(doc(db, "files", "f1", "chunks", "0"), { data: "x" });
+    await setDoc(doc(db, "people", "pp1"), { accountId: P1, name: "Patient One" });
+    await setDoc(doc(db, "notifications", "n1"), { userId: P1, title: "t", read: false });
+    await setDoc(doc(db, "notifications", "n0"), { userId: "", title: "holiday", read: false });
+    await setDoc(doc(db, "openSlots", "open1"), { status: "OPEN", type: "PET_CT_FDG", dateTime: 1, claimedBy: "", claimedByName: "" });
+    await setDoc(doc(db, "openSlots", "claimed2"), { status: "CLAIMED", type: "PET_CT_FDG", dateTime: 1, claimedBy: P2, claimedByName: "Patient Two", claimedAppointmentId: "a2" });
+    await setDoc(doc(db, "staffNotes", "s1"), { authorUid: STAFF, text: "note" });
+    await setDoc(doc(db, "auditLog", "l1"), { action: "VIEW_FILE", byUid: STAFF });
+  });
+});
+
+const as = (uid) => env.authenticatedContext(uid).firestore();
+const anon = () => env.unauthenticatedContext().firestore();
+
+describe("not signed in", () => {
+  test("can read nothing", async () => {
+    for (const p of ["users/patient1", "appointments/a1", "reports/r1", "files/f1", "openSlots/open1", "doctors/d1", "scanDays/X"]) {
+      await assertFails(getDoc(doc(anon(), p)));
+    }
+  });
+});
+
+describe("patient privacy", () => {
+  test("reads own appointment, report, file, chunks, people, notifications", async () => {
+    const db = as(P1);
+    await assertSucceeds(getDoc(doc(db, "appointments", "a1")));
+    await assertSucceeds(getDoc(doc(db, "reports", "r1")));
+    await assertSucceeds(getDoc(doc(db, "files", "f1")));
+    await assertSucceeds(getDoc(doc(db, "files", "f1", "chunks", "0")));
+    await assertSucceeds(getDocs(query(collection(db, "people"), where("accountId", "==", P1))));
+    await assertSucceeds(getDocs(query(collection(db, "notifications"), where("userId", "in", [P1, ""]))));
+  });
+  test("cannot read another patient's data", async () => {
+    const db = as(P2);
+    await assertFails(getDoc(doc(db, "users", P1)));
+    await assertFails(getDoc(doc(db, "appointments", "a1")));
+    await assertFails(getDoc(doc(db, "reports", "r1")));
+    await assertFails(getDoc(doc(db, "files", "f1")));
+    await assertFails(getDoc(doc(db, "files", "f1", "chunks", "0")));
+    await assertFails(getDoc(doc(db, "people", "pp1")));
+    await assertFails(getDoc(doc(db, "notifications", "n1")));
+    await assertFails(getDocs(collection(db, "appointments")));
+    await assertFails(getDocs(collection(db, "reports")));
+    await assertFails(getDocs(collection(db, "users")));
+  });
+  test("cannot read staff-only collections", async () => {
+    const db = as(P1);
+    await assertFails(getDoc(doc(db, "staffNotes", "s1")));
+    await assertFails(getDocs(collection(db, "followUps")));
+    await assertFails(getDocs(collection(db, "teamPosts")));
+    await assertFails(getDoc(doc(db, "auditLog", "l1")));
+  });
+  test("freed times: sees open ones and own claim, not another patient's claim", async () => {
+    await assertSucceeds(getDocs(query(collection(as(P1), "openSlots"), where("status", "==", "OPEN"))));
+    await assertSucceeds(getDocs(query(collection(as(P2), "openSlots"), where("claimedBy", "==", P2))));
+    await assertFails(getDoc(doc(as(P1), "openSlots", "claimed2")));
+    await assertFails(getDocs(query(collection(as(P1), "openSlots"), where("status", "in", ["OPEN", "CLAIMED"]))));
+  });
+});
+
+describe("no self-made staff", () => {
+  test("new account must be PATIENT", async () => {
+    await assertFails(setDoc(doc(as("new1"), "users", "new1"), { name: "x", role: "STAFF" }));
+    await assertSucceeds(setDoc(doc(as("new2"), "users", "new2"), { name: "x", role: "PATIENT" }));
+  });
+  test("patient cannot change their role or someone else's profile", async () => {
+    await assertFails(updateDoc(doc(as(P1), "users", P1), { role: "STAFF" }));
+    await assertSucceeds(updateDoc(doc(as(P1), "users", P1), { name: "New name" }));
+    await assertFails(updateDoc(doc(as(P1), "users", P2), { name: "x" }));
+    await assertFails(updateDoc(doc(as(P1), "users", P1), { admin: true }));
+    await assertFails(updateDoc(doc(as(P1), "users", P1), { staffRole: "DOCTOR" }));
+  });
+});
+
+describe("staff management (Admin only)", () => {
+  test("Admin makes a patient account staff, sets the job title, removes access", async () => {
+    const db = as(ADMIN);
+    await assertSucceeds(updateDoc(doc(db, "users", P1), { role: "STAFF", staffRole: "TECHNOLOGIST", staffUpdatedAt: 1, staffUpdatedBy: "Head" }));
+    await assertSucceeds(updateDoc(doc(db, "users", P1), { staffRole: "NURSING_OFFICER" }));
+    await assertSucceeds(updateDoc(doc(db, "users", P1), { admin: true }));
+    await assertSucceeds(updateDoc(doc(db, "users", P1), { role: "FORMER_STAFF", admin: false }));
+    await assertFails(updateDoc(doc(db, "users", P2), { role: "STAFF", name: "Renamed" })); // only staff fields
+    await assertFails(updateDoc(doc(db, "users", P2), { role: "SUPERUSER" }));
+    await assertFails(updateDoc(doc(db, "users", P2), { role: "FORMER_STAFF", admin: true }));
+  });
+  test("Admin can change own job title but not drop own access or admin rights", async () => {
+    const db = as(ADMIN);
+    await assertSucceeds(updateDoc(doc(db, "users", ADMIN), { staffRole: "OFFICE" }));
+    await assertFails(updateDoc(doc(db, "users", ADMIN), { admin: false }));
+    await assertFails(updateDoc(doc(db, "users", ADMIN), { role: "FORMER_STAFF", admin: false }));
+  });
+  test("staff without admin rights cannot manage staff or give themselves rights", async () => {
+    const db = as(STAFF);
+    await assertFails(updateDoc(doc(db, "users", P1), { role: "STAFF" }));
+    await assertFails(updateDoc(doc(db, "users", STAFF), { admin: true }));
+    await assertFails(updateDoc(doc(db, "users", STAFF), { staffRole: "RECEPTION" }));
+    await assertSucceeds(updateDoc(doc(db, "users", STAFF), { phone: "123" }));
+  });
+  test("removed staff lose staff access", async () => {
+    await env.withSecurityRulesDisabled((ctx) => updateDoc(doc(ctx.firestore(), "users", STAFF), { role: "FORMER_STAFF" }));
+    await assertFails(getDocs(collection(as(STAFF), "appointments")));
+    await assertFails(getDoc(doc(as(STAFF), "users", P1)));
+  });
+  test("staff change goes in the access log", async () => {
+    await assertSucceeds(addDoc(collection(as(ADMIN), "auditLog"), { action: "STAFF_CHANGE", byUid: ADMIN, byName: "Head", at: serverTimestamp(), detail: "x" }));
+  });
+});
+
+describe("patient writes are limited", () => {
+  test("scan request must be unplanned; OPD may carry the chosen day", async () => {
+    const db = as(P1);
+    await assertSucceeds(addDoc(collection(db, "appointments"), { patientId: P1, type: "PET_CT_FDG", dateTime: 0, status: "REQUESTED", queueNumber: 0 }));
+    await assertSucceeds(addDoc(collection(db, "appointments"), { patientId: P1, type: "OPD_CONSULT", dateTime: 5, status: "REQUESTED", queueNumber: 0 }));
+    await assertFails(addDoc(collection(db, "appointments"), { patientId: P1, type: "PET_CT_FDG", dateTime: 5, status: "REQUESTED" }));
+    await assertFails(addDoc(collection(db, "appointments"), { patientId: P1, type: "PET_CT_FDG", dateTime: 0, status: "CONFIRMED" }));
+    await assertFails(addDoc(collection(db, "appointments"), { patientId: P2, type: "PET_CT_FDG", dateTime: 0, status: "REQUESTED" }));
+  });
+  test("can only confirm attendance on own appointment", async () => {
+    await assertSucceeds(updateDoc(doc(as(P1), "appointments", "a1"), { patientConfirmedAt: 1 }));
+    await assertFails(updateDoc(doc(as(P1), "appointments", "a1"), { status: "CONFIRMED" }));
+    await assertFails(updateDoc(doc(as(P1), "appointments", "a2"), { patientConfirmedAt: 1 }));
+  });
+  test("cannot write reports or notifications", async () => {
+    await assertFails(setDoc(doc(as(P1), "reports", "r9"), { patientId: P1 }));
+    await assertFails(updateDoc(doc(as(P1), "reports", "r1"), { title: "x" }));
+    await assertFails(addDoc(collection(as(P1), "notifications"), { userId: "", title: "spam" }));
+  });
+  test("report: patient may only mark it opened or ask again (archived report)", async () => {
+    await assertSucceeds(updateDoc(doc(as(P1), "reports", "r1"), { openedAt: 1 }));
+    await assertSucceeds(updateDoc(doc(as(P1), "reports", "r1"), { reRequestedAt: 2 }));
+    await assertFails(updateDoc(doc(as(P2), "reports", "r1"), { openedAt: 1 }));
+    await assertFails(getDoc(doc(as(P1), "appMeta", "storage")));
+    await assertSucceeds(getDoc(doc(as(STAFF), "appMeta", "storage")));
+  });
+  test("files: own file, only the announced chunks", async () => {
+    const db = as(P1);
+    await assertSucceeds(setDoc(doc(db, "files", "f2"), { patientId: P1, size: 1000, chunkCount: 2 }));
+    await assertSucceeds(setDoc(doc(db, "files", "f2", "chunks", "1"), { data: "x" }));
+    await assertFails(setDoc(doc(db, "files", "f2", "chunks", "2"), { data: "x" }));
+    await assertFails(setDoc(doc(db, "files", "f2", "chunks", "junk"), { data: "x" }));
+    await assertFails(setDoc(doc(db, "files", "f3"), { patientId: P1, size: 50 * 1024 * 1024, chunkCount: 2 }));
+    await assertFails(setDoc(doc(as(P2), "files", "f1", "chunks", "5"), { data: "x" }));
+  });
+  test("claim a freed time only for own waiting request", async () => {
+    const claim = (uid, apptId) => updateDoc(doc(as(uid), "openSlots", "open1"),
+      { status: "CLAIMED", claimedBy: uid, claimedByName: "n", claimedAppointmentId: apptId });
+    await assertFails(claim(P1, "a2"));
+    await assertSucceeds(claim(P1, "a1"));
+  });
+});
+
+describe("staff", () => {
+  test("reads all patient data", async () => {
+    const db = as(STAFF);
+    await assertSucceeds(getDocs(collection(db, "appointments")));
+    await assertSucceeds(getDoc(doc(db, "files", "f1", "chunks", "0")));
+    await assertSucceeds(getDocs(collection(db, "openSlots")));
+  });
+  test("audit log is append-only, in own name, with server time", async () => {
+    const db = as(STAFF);
+    await assertSucceeds(addDoc(collection(db, "auditLog"), { action: "VIEW_FILE", byUid: STAFF, byName: "Dr Staff", at: serverTimestamp(), fileRef: "fs://f1", fileName: "r.pdf", patientId: P1 }));
+    await assertFails(addDoc(collection(db, "auditLog"), { action: "VIEW_FILE", byUid: "someoneElse", at: serverTimestamp() }));
+    await assertFails(addDoc(collection(db, "auditLog"), { action: "VIEW_FILE", byUid: STAFF, at: 12345 }));
+    await assertFails(addDoc(collection(db, "auditLog"), { action: "ANYTHING", byUid: STAFF, at: serverTimestamp() }));
+    await assertFails(updateDoc(doc(db, "auditLog", "l1"), { action: "EXPORT_LIST" }));
+    await assertFails(deleteDoc(doc(db, "auditLog", "l1")));
+    await assertFails(getDocs(collection(db, "auditLog"))); // only an Admin reads the log
+    await assertSucceeds(getDocs(collection(as(ADMIN), "auditLog")));
+    await assertFails(addDoc(collection(as(P1), "auditLog"), { action: "VIEW_FILE", byUid: P1, at: serverTimestamp() }));
+  });
+});

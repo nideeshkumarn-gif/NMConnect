@@ -10,6 +10,10 @@ data class UserProfile(
     val role: Role = Role.PATIENT,
     /** Hospital registration number (MRN / UHID). */
     val hospitalId: String = "",
+    /** Staff job title key (StaffRoles), e.g. "DOCTOR". Staff only. */
+    val staffRole: String = "",
+    /** Admin rights: manage staff. Staff only; set by another Admin or in the Firebase console. */
+    val admin: Boolean = false,
 )
 
 enum class ServiceCategory(val label: String) {
@@ -124,6 +128,14 @@ data class Appointment(
     val previousScanId: String = "",
     /** PET only: "" or a [PetCategory] name. */
     val petCategory: String = "",
+    /** FDG auto-suggest limits (round 9). Ward/ICU: expected discharge day; the scan must be on or before it. 0 = none. */
+    val dischargeBy: Long = 0L,
+    /** Earliest day the scan may be done (e.g. after chemotherapy), local midnight. 0 = none. */
+    val notBefore: Long = 0L,
+    /** Days the patient can't come, local midnight each. */
+    val unavailableDates: List<Long> = emptyList(),
+    /** uid of the staff member who last changed the status (check-in, done…). "" if unknown. */
+    val statusBy: String = "",
 ) {
     /** True for a patient added by staff who has no app account (no notifications). */
     val hasAccount: Boolean get() = patientId.isNotBlank()
@@ -185,7 +197,15 @@ data class Report(
     val collectedAt: Long = 0L,
     val collectedBy: String = "",
     val collectedByMobile: String = "",
+    /** Round 10: first time the patient opened the PDF (0 = never). */
+    val openedAt: Long = 0L,
+    /** When staff archived the PDF out of the app (fileUrl is then ""), and into which archive file. */
+    val archivedAt: Long = 0L,
+    val archivedIn: String = "",
+    /** When the patient asked to have the archived report back (0 = not asked). */
+    val reRequestedAt: Long = 0L,
 ) {
+    val isArchived: Boolean get() = archivedAt > 0 && fileUrl.isBlank()
     val isGamma: Boolean get() = ServiceType.entries.firstOrNull { it.name == type }?.category == ServiceCategory.GAMMA
 }
 

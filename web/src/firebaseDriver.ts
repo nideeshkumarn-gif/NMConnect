@@ -1,13 +1,15 @@
 import { initializeApp } from "firebase/app";
 import {
-  browserSessionPersistence, getAuth, onAuthStateChanged, sendPasswordResetEmail, setPersistence,
+  browserSessionPersistence, getAuth, initializeAuth, onAuthStateChanged, sendPasswordResetEmail,
   signInWithEmailAndPassword, signOut,
 } from "firebase/auth";
 import {
-  Bytes, addDoc, collection, deleteDoc, doc, getDoc, getFirestore, increment, onSnapshot, orderBy, query, setDoc, updateDoc, where,
+  Bytes, Timestamp, addDoc, collection, deleteDoc, doc, getCountFromServer, getDoc, getDocs, getFirestore, increment, limit, onSnapshot,
+  orderBy, query, runTransaction, serverTimestamp, setDoc, updateDoc, where,
 } from "firebase/firestore";
-import type { Collection, Driver, Row } from "./backend";
+import type { AuditAction, AuditEntry, AuditInfo, Collection, Driver, Row } from "./backend";
 import { LocalFile, MAX_FILE_BYTES, UserProfile } from "./model";
+import type { FileMeta } from "./storage";
 
 const CHUNK_BYTES = 700 * 1024; // same as the Android app
 
@@ -26,10 +28,15 @@ const NOT_STAFF = "This account doesn't have staff access. Please ask the depart
 export class FirebaseDriver implements Driver {
   readonly isDemo = false;
   private app = initializeApp(firebaseConfig);
-  private auth = getAuth(this.app);
+  // Sign-in lasts only while the tab is open. No pop-up sign-in helper, so no Google scripts or frames are loaded
+  // (keeps the strict Content-Security-Policy in firebase.json working).
+  private auth = (() => {
+    try { return initializeAuth(this.app, { persistence: browserSessionPersistence }); } catch { return getAuth(this.app); }
+  })();
   // Default memory cache: nothing is kept on shared hospital computers after the tab closes.
   private db = getFirestore(this.app);
-  private ready = setPersistence(this.auth, browserSessionPersistence);
+  private ready = Promise.resolve();
+  private me: UserProfile | null = null;
 
   private async profile(uid: string): Promise<UserProfile | null> {
     const snap = await getDoc(doc(this.db, "users", uid));
@@ -38,19 +45,33 @@ export class FirebaseDriver implements Driver {
     return {
       uid, name: String(d.name ?? ""), email: String(d.email ?? ""), phone: String(d.phone ?? ""),
       role: d.role === "STAFF" ? "STAFF" : "PATIENT", hospitalId: String(d.hospitalId ?? ""),
+      staffRole: String(d.staffRole ?? ""), admin: d.admin === true,
     };
   }
 
   onAuth(cb: (user: UserProfile | null) => void) {
-    return onAuthStateChanged(this.auth, async (u) => {
+    let stopOwn = () => {};
+    const stopAuth = onAuthStateChanged(this.auth, async (u) => {
+      stopOwn();
       if (!u) return cb(null);
       const p = await this.profile(u.uid).catch(() => null);
-      if (p?.role === "STAFF") cb(p);
-      else {
+      if (p?.role === "STAFF") {
+        this.me = p; cb(p);
+        // Follow the own profile, so a new job title or admin rights show at once, and a removed staff
+        // member is signed out straight away (the database already refuses them).
+        stopOwn = onSnapshot(doc(this.db, "users", u.uid), (snap) => {
+          if (!snap.exists() || snap.metadata.hasPendingWrites) return;
+          const d = snap.data();
+          if (d.role !== "STAFF") { this.signOut(); return; }
+          const next = { ...p, ...this.me, name: String(d.name ?? ""), staffRole: String(d.staffRole ?? ""), admin: d.admin === true };
+          if (next.staffRole !== this.me?.staffRole || next.admin !== this.me?.admin || next.name !== this.me?.name) { this.me = next; cb(next); }
+        }, () => undefined);
+      } else {
         await signOut(this.auth);
         cb(null);
       }
     });
+    return () => { stopOwn(); stopAuth(); };
   }
 
   async signIn(email: string, password: string) {
@@ -61,11 +82,35 @@ export class FirebaseDriver implements Driver {
       await signOut(this.auth);
       throw new Error(NOT_STAFF);
     }
+    this.me = p;
     return p;
   }
 
   signOut() {
+    this.me = null;
     return signOut(this.auth);
+  }
+
+  audit(action: AuditAction, info: AuditInfo = {}) {
+    const uid = this.auth.currentUser?.uid;
+    if (!uid) return;
+    const extra = Object.fromEntries(Object.entries(info).filter(([, v]) => v !== undefined && v !== ""));
+    addDoc(collection(this.db, "auditLog"), { ...extra, action, byUid: uid, byName: this.me?.name ?? "", at: serverTimestamp() })
+      .catch(() => undefined); // older rules without auditLog: the action still works
+  }
+
+  listenAudit(max: number, cb: (rows: AuditEntry[]) => void, onError: (e: Error) => void) {
+    return onSnapshot(
+      query(collection(this.db, "auditLog"), orderBy("at", "desc"), limit(max)),
+      (snap) => cb(snap.docs.map((d) => {
+        const x = d.data({ serverTimestamps: "estimate" });
+        return {
+          id: d.id, action: x.action as AuditAction, byUid: String(x.byUid ?? ""), byName: String(x.byName ?? ""),
+          at: x.at instanceof Timestamp ? x.at.toMillis() : 0, fileRef: x.fileRef, fileName: x.fileName, patientId: x.patientId, detail: x.detail,
+        };
+      })),
+      onError,
+    );
   }
 
   sendPasswordReset(email: string) {
@@ -126,12 +171,26 @@ export class FirebaseDriver implements Driver {
     return updateDoc(doc(this.db, col, id), { ...extra, [field]: increment(by) });
   }
 
-  listenStaff(cb: (rows: Row[]) => void, onError: (e: Error) => void) {
+  listenStaff(cb: (rows: Row[]) => void, onError: (e: Error) => void, includeFormer = false) {
     return onSnapshot(
-      query(collection(this.db, "users"), where("role", "==", "STAFF")),
+      query(collection(this.db, "users"), includeFormer ? where("role", "in", ["STAFF", "FORMER_STAFF"]) : where("role", "==", "STAFF")),
       (snap) => cb(snap.docs.map((d) => ({ ...d.data(), id: d.id, uid: d.id }))),
       onError,
     );
+  }
+
+  async findUserByEmail(email: string) {
+    const e = email.trim();
+    // Emails are saved as typed at sign-up, so try it as typed and in small letters.
+    for (const v of [...new Set([e, e.toLowerCase()])]) {
+      const snap = await getDocs(query(collection(this.db, "users"), where("email", "==", v), limit(1)));
+      if (!snap.empty) return { ...snap.docs[0].data(), id: snap.docs[0].id, uid: snap.docs[0].id };
+    }
+    return null;
+  }
+
+  currentUser() {
+    return this.me;
   }
 
   async get(col: Collection, id: string) {
@@ -179,6 +238,7 @@ export class FirebaseDriver implements Driver {
     const info = await getDoc(meta);
     if (!info.exists()) throw new Error("File not found");
     const d = info.data();
+    this.audit("VIEW_FILE", { fileRef: ref, fileName: String(d.name ?? ""), patientId: String(d.patientId ?? "") });
     const parts: Uint8Array[] = [];
     for (let i = 0; i < Number(d.chunkCount ?? 0); i++) {
       const c = await getDoc(doc(meta, "chunks", String(i)));
@@ -188,5 +248,36 @@ export class FirebaseDriver implements Driver {
     let off = 0;
     for (const p of parts) { bytes.set(p, off); off += p.length; }
     return { name: String(d.name ?? "file"), mime: String(d.mime ?? "application/octet-stream"), bytes };
+  }
+
+  async listFiles(since: number): Promise<FileMeta[]> {
+    const ref = collection(this.db, "files");
+    const snap = await getDocs(since > 0 ? query(ref, where("createdAt", ">", since), orderBy("createdAt")) : ref);
+    return snap.docs.map((d) => ({
+      id: d.id, size: Number(d.get("size") ?? 0) || 0, chunkCount: Number(d.get("chunkCount") ?? 0) || 0, createdAt: Number(d.get("createdAt") ?? 0) || 0,
+    }));
+  }
+
+  async countDocs(col: string) {
+    return (await getCountFromServer(collection(this.db, col))).data().count;
+  }
+
+  async deleteFile(ref: string) {
+    if (!ref.startsWith("fs://")) return;
+    const meta = doc(this.db, "files", ref.slice(5));
+    const info = await getDoc(meta);
+    const count = info.exists() ? Number(info.get("chunkCount") ?? 0) : 0;
+    for (let i = 0; i < count; i++) await deleteDoc(doc(meta, "chunks", String(i)));
+    if (info.exists()) await deleteDoc(meta);
+  }
+
+  setIf(col: Collection, id: string, field: string, expected: number, data: Record<string, unknown>) {
+    const ref = doc(this.db, col, id);
+    return runTransaction(this.db, async (tx) => {
+      const cur = await tx.get(ref);
+      if (Number(cur.get(field) ?? 0) !== expected) return false;
+      tx.set(ref, data, { merge: true });
+      return true;
+    });
   }
 }

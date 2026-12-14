@@ -55,12 +55,34 @@ GitHub → repository **Settings → Secrets and variables → Actions → New r
 The next published build will use live data. Phones that already have the app just install the update over it.
 
 ## 7. Create staff accounts
+
+### 7a. Make the first Admin (once)
+An Admin can add staff, set job titles and admin rights from the app (web dashboard **Staff & roles**, or
+Staff app **Manage → Staff & roles**) and is the only one who can read the access log and archive old reports.
+The first Admin is set by hand:
+1. **Firestore Database → Data → `users`** → open the document of the person (usually the head of department;
+   it must already have `role` = `STAFF`).
+2. **Add field**: `admin`, type **boolean**, value **true**. Optionally also `staffRole` (string), e.g. `DOCTOR`.
+3. They sign out and in again. **Staff & roles** now appears for them.
+That Admin can then give admin rights to others from the app. An Admin can't remove their own rights, so the
+department always keeps at least one.
+
+### 7b. Add staff from the app (easiest, once an Admin exists)
+1. The new colleague signs up once in the patient app or on the iPhone page with their own email and password.
+2. The Admin opens **Staff & roles → Add a staff member**, types that email, picks a job title
+   (Doctor, Technologist, Nursing officer, Reception, Office / admin staff, Other) and taps **Give staff access**.
+3. The colleague signs in to the NMConnect Staff app or the web dashboard.
+**Remove access** there signs a person out of the staff side at once (their `role` becomes `FORMER_STAFF`);
+**Restore access** gives it back.
+
+### 7c. Or by hand in the console
 For each doctor / staff member:
 1. **Authentication → Users → Add user**: their email and a temporary password. Copy the **User UID** shown.
 2. **Firestore Database → Data → Start collection** (first time) named `users`, or open `users` → **Add document**.
    - Document ID: paste the **User UID**
    - Fields (all type *string*): `name` = their name, `email` = their email, `role` = `STAFF`,
-     `phone` = (optional), `hospitalId` = (leave empty)
+     `phone` = (optional), `hospitalId` = (leave empty), `staffRole` = job title key (optional: `DOCTOR`,
+     `TECHNOLOGIST`, `NURSING_OFFICER`, `RECEPTION`, `OFFICE`, `OTHER`)
 3. They sign in on the **NMConnect Staff** app.
 
 Patients create their own accounts in the patient app: mobile number → SMS code → their name. Nobody can make themselves staff from the app.

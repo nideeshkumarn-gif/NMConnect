@@ -10,6 +10,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -88,6 +90,9 @@ class FirebaseRepository : Repository {
 
     override suspend fun signOut() {
         auth.signOut()
+        // Next start wipes this phone's offline copy of the data (it can't be cleared while it is in use).
+        com.nmconnect.ui.common.SecuritySettings.clearDataOnNextStart()
+        com.nmconnect.ui.common.SecuritySettings.deleteCachedFiles()
         _currentUser.value = null
         verificationId = null
         instantCredential = null
@@ -219,8 +224,17 @@ class FirebaseRepository : Repository {
         col("appointments").document(appointment.id).update("patientConfirmedAt", now()).await()
     }
 
-    override fun openSlots() = listen(col("openSlots").whereIn("status", listOf(SlotStatus.OPEN.name, SlotStatus.CLAIMED.name))) { it.toSlot() }
-        .map { l -> l.sortedBy { it.dateTime } }
+    override fun openSlots(user: UserProfile): Flow<List<OpenSlot>> =
+        if (user.role == Role.STAFF)
+            listen(col("openSlots").whereIn("status", listOf(SlotStatus.OPEN.name, SlotStatus.CLAIMED.name))) { it.toSlot() }
+                .map { l -> l.sortedBy { it.dateTime } }
+        else
+            // Another patient's claim (with their name) is private, so the rules only let a patient read
+            // open times and their own claims: two queries, merged.
+            listen(col("openSlots").whereEqualTo("status", SlotStatus.OPEN.name)) { it.toSlot() }
+                .combine(listen(col("openSlots").whereEqualTo("claimedBy", user.uid)) { it.toSlot() }) { open, mine ->
+                    (open + mine.filter { it.status == SlotStatus.CLAIMED }).distinctBy { it.id }.sortedBy { it.dateTime }
+                }
 
     override suspend fun claimSlot(user: UserProfile, slot: OpenSlot, waiting: Appointment): Result<Unit> = runCatching {
         try {
@@ -258,6 +272,12 @@ class FirebaseRepository : Repository {
             notify(a.patientId, Messages.scheduledTitle(a.type), Messages.scheduledBody(a.type, dateTime))
             Messages.wardNote(a)?.let { (t, b) -> notify(a.patientId, t, b) }
         }
+    }
+
+    override suspend fun setPlanLimits(appointment: Appointment, source: PatientSource, priorityReason: String, dischargeBy: Long, notBefore: Long, unavailableDates: List<Long>): Result<Unit> = runCatching {
+        col("appointments").document(appointment.id).update(
+            mapOf("source" to source.name, "priorityReason" to priorityReason, "dischargeBy" to dischargeBy, "notBefore" to notBefore, "unavailableDates" to unavailableDates)
+        ).await()
     }
 
     override suspend fun resolveSlot(slot: OpenSlot, confirm: Boolean): Result<Unit> = runCatching {
@@ -314,6 +334,7 @@ class FirebaseRepository : Repository {
         require(ref.startsWith("fs://")) { "Unknown file" }
         val meta = col("files").document(ref.removePrefix("fs://"))
         val info = meta.get().await()
+        audit("VIEW_FILE", fileRef = ref, fileName = info.str("name"), patientId = info.str("patientId"))
         val count = (info.getLong("chunkCount") ?: 0L).toInt()
         val out = ByteArrayOutputStream()
         for (i in 0 until count) {
@@ -323,10 +344,41 @@ class FirebaseRepository : Repository {
         LocalFile(info.str("name"), info.str("mime"), out.toByteArray())
     }
 
+    override fun audit(action: String, fileRef: String, fileName: String, patientId: String, detail: String) {
+        val me = _currentUser.value ?: return
+        if (me.role != Role.STAFF) return
+        val data = mutableMapOf<String, Any>(
+            "action" to action, "byUid" to me.uid, "byName" to me.name, "at" to FieldValue.serverTimestamp(),
+        )
+        listOf("fileRef" to fileRef, "fileName" to fileName, "patientId" to patientId, "detail" to detail)
+            .filter { it.second.isNotBlank() }.forEach { (k, v) -> data[k] = v }
+        // Fire and forget: with older database rules the write is refused and nothing else changes.
+        col("auditLog").add(data)
+    }
+
     override suspend fun uploadDocument(user: UserProfile, kind: DocKind, file: LocalFile, note: String): Result<Unit> = runCatching {
         val url = saveFile(user.uid, file)
         val ref = col("documents").document()
         ref.set(PatientDocument(ref.id, user.uid, user.name, kind, file.name, url, note, now(), false).toMap()).await()
+    }
+
+    override suspend fun markReportOpened(report: Report) {
+        if (report.openedAt > 0) return
+        runCatching { col("reports").document(report.id).update("openedAt", now()).await() }
+    }
+
+    override suspend fun askReportAgain(report: Report): Result<Unit> = runCatching {
+        col("reports").document(report.id).update("reRequestedAt", now()).await()
+    }
+
+    override fun storage() = listen(col("appMeta")) { d ->
+        require(d.id == "storage")
+        fun n(key: String) = (d.get(key) as? Number)?.toLong() ?: 0L
+        StorageTally(
+            n("fileBytes"), n("fileCount"), n("chunkCount"), n("countedUntil"), n("otherDocs"),
+            n("archiveAfterDays").toInt().takeIf { it > 0 } ?: StorageTally.DEFAULT_ARCHIVE_DAYS,
+            n("archiveUnopenedAfterDays").toInt().takeIf { it > 0 } ?: StorageTally.DEFAULT_UNOPENED_DAYS,
+        )
     }
 
     override suspend fun markNotificationRead(id: String) {
@@ -349,7 +401,10 @@ class FirebaseRepository : Repository {
 
     override suspend fun updateAppointmentStatus(appointment: Appointment, status: AppointmentStatus, queueNumber: Int): Result<Unit> = runCatching {
         if (status == AppointmentStatus.CANCELLED) openSlotFor(appointment)
-        col("appointments").document(appointment.id).update(mapOf("status" to status.name, "queueNumber" to queueNumber)).await()
+        col("appointments").document(appointment.id).update(
+            // statusBy: who made the change, so the day list can show "Checked in by Arun · Technologist".
+            mapOf("status" to status.name, "queueNumber" to queueNumber, "statusBy" to (_currentUser.value?.uid ?: ""), "statusAt" to now())
+        ).await()
         Messages.statusMessage(appointment.copy(queueNumber = queueNumber), status)?.let { (t, b) -> notify(appointment.patientId, t, b) }
         if (status == AppointmentStatus.CONFIRMED && appointment.isPlanned) Messages.wardNote(appointment)?.let { (t, b) -> notify(appointment.patientId, t, b) }
     }
@@ -627,6 +682,7 @@ private fun UserProfile.toMap() = mapOf(
 )
 private fun DocumentSnapshot.toUser() = UserProfile(
     id, str("name"), str("email"), str("phone"), enumOr(getString("role"), Role.PATIENT), str("hospitalId"),
+    str("staffRole"), getBoolean("admin") == true,
 )
 
 private fun Appointment.toMap() = mapOf(
@@ -636,6 +692,7 @@ private fun Appointment.toMap() = mapOf(
     "personId" to personId, "source" to source.name, "priorityReason" to priorityReason, "patientConfirmedAt" to patientConfirmedAt,
     "diagnosis" to diagnosis, "indication" to indication, "referrerName" to referrerName, "referrerRank" to referrerRank,
     "referrerSpeciality" to referrerSpeciality, "previousScanId" to previousScanId, "petCategory" to petCategory,
+    "dischargeBy" to dischargeBy, "notBefore" to notBefore, "unavailableDates" to unavailableDates,
 )
 private fun DocumentSnapshot.toAppointment() = Appointment(
     id, str("patientId"), str("patientName"), enumOr(getString("type"), ServiceType.OPD_CONSULT), long("dateTime"),
@@ -643,7 +700,9 @@ private fun DocumentSnapshot.toAppointment() = Appointment(
     str("requisitionUrl"), str("requisitionName"), str("doctorId"),
     str("personId"), enumOr(getString("source"), PatientSource.OPD), str("priorityReason"), long("patientConfirmedAt"),
     str("diagnosis"), str("indication"), str("referrerName"), str("referrerRank"), str("referrerSpeciality"), str("previousScanId"),
-    str("petCategory"),
+    str("petCategory"), long("dischargeBy"), long("notBefore"),
+    (get("unavailableDates") as? List<*>).orEmpty().mapNotNull { (it as? Number)?.toLong() },
+    str("statusBy"),
 )
 
 private fun OpenSlot.toMap() = mapOf(
@@ -675,6 +734,7 @@ private fun Report.toMap() = mapOf(
 private fun DocumentSnapshot.toReport() = Report(
     id, str("patientId"), str("appointmentId"), str("title"), str("summary"), str("fileUrl"), long("readyAt"),
     str("patientName"), str("personId"), str("type"), long("collectedAt"), str("collectedBy"), str("collectedByMobile"),
+    long("openedAt"), long("archivedAt"), str("archivedIn"), long("reRequestedAt"),
 )
 
 private fun Person.toMap() = mapOf(

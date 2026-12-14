@@ -3,6 +3,7 @@ import type { Driver, Row } from "./backend";
 import { useApp } from "./data";
 import type { Appointment, UserProfile } from "./model";
 import { Dates, isUnplanned, serviceLabel } from "./model";
+import { staffRoleLabel } from "./staffRoles";
 
 /*
  * Staff teamwork, same data as the Android staff app (app/.../data/Team.kt):
@@ -10,7 +11,8 @@ import { Dates, isUnplanned, serviceLabel } from "./model";
  * Schema: /mnt/project-files/schema/firestore-schema-round7.md
  */
 
-export interface StaffMember { uid: string; name: string }
+/** staffRole: job title key (staffRoles.ts), "" if not set. */
+export interface StaffMember { uid: string; name: string; staffRole: string }
 export interface StaffNote {
   id: string; appointmentId: string; personId: string; patientName: string; about: string;
   text: string; authorUid: string; authorName: string; mentions: string[]; createdAt: number;
@@ -50,8 +52,11 @@ function useLive<T>(subscribe: (driver: Driver, cb: (rows: Row[]) => void, err: 
 }
 
 export const useStaffList = () =>
-  useLive((d, cb, e) => d.listenStaff(cb, e), (r): StaffMember => ({ uid: s(r.uid) || r.id, name: s(r.name) || s(r.email).split("@")[0] }), [])
+  useLive((d, cb, e) => d.listenStaff(cb, e), (r): StaffMember => ({ uid: s(r.uid) || r.id, name: s(r.name) || s(r.email).split("@")[0], staffRole: s(r.staffRole) }), [])
     .sort((a, b) => a.name.localeCompare(b.name));
+/** A colleague's job title from the live staff list ("" if unknown), so older notes show it too. */
+export const titleOf = (staff: StaffMember[], uid: string) => staffRoleLabel(staff.find((m) => m.uid === uid)?.staffRole);
+
 export const useNotes = () => useLive((d, cb, e) => d.listen("staffNotes", cb, e), toNote, []).sort((a, b) => b.createdAt - a.createdAt);
 export const usePosts = () => useLive((d, cb, e) => d.listen("teamPosts", cb, e), toPost, []).sort((a, b) => activity(b) - activity(a));
 export const useComments = (postId: string) =>
@@ -100,7 +105,7 @@ export const Team = {
     await d.increment("teamPosts", p.id, "commentCount", 1, { lastActivityAt: t });
     await tell(d, me, keep, `${me.name} tagged you in a comment`, preview(text), `post/${p.id}`);
     if (p.authorUid !== me.uid && !keep.some((m) => m.uid === p.authorUid)) {
-      await tell(d, me, [{ uid: p.authorUid, name: p.authorName }], `${me.name} commented on your ${KIND_LABEL[p.kind].toLowerCase()}`, preview(text), `post/${p.id}`);
+      await tell(d, me, [{ uid: p.authorUid, name: p.authorName, staffRole: "" }], `${me.name} commented on your ${KIND_LABEL[p.kind].toLowerCase()}`, preview(text), `post/${p.id}`);
     }
   },
   setAnswered: (d: Driver, p: TeamPost, answered: boolean) => d.update("teamPosts", p.id, { answered }),

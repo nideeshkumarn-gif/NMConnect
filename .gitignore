@@ -11,3 +11,6 @@ build/
 *.jks
 # Firebase config is per-project; add it locally or via the GOOGLE_SERVICES_JSON secret
 app/google-services.json
+
+# Firebase emulator logs
+*-debug.log

@@ -88,6 +88,7 @@ private val titles = mapOf(
     "today" to "Day list", "requests" to "Requests", "patients" to "Patients & documents", "manage" to "Manage & settings",
     "report" to "Publish report", "schedule" to "Schedule for patient", "notifications" to "Notifications", "appearance" to "Appearance",
     "team" to "Team board", "post" to "Team board", "notes" to "Staff notes", "staffnotes" to "Staff notes",
+    "staffadmin" to "Staff & roles",
 )
 
 @Composable
@@ -135,6 +136,7 @@ fun StaffApp(vm: AppViewModel) {
             composable("post/{id}") { e -> TeamPostScreen(team, nav, padding, e.arguments?.getString("id").orEmpty()) }
             composable("notes/{id}") { e -> PatientNotesScreen(vm, team, padding, e.arguments?.getString("id").orEmpty()) }
             composable("staffnotes") { AllNotesScreen(team, nav, padding) }
+            composable("staffadmin") { StaffAdminScreen(team, padding) }
         }
     }
     }
@@ -156,6 +158,7 @@ private fun Screen(padding: PaddingValues, content: LazyListScope.() -> Unit) {
 private fun DayListScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues) {
     val appts by vm.appointments.collectAsStateWithLifecycle()
     val people by vm.people.collectAsStateWithLifecycle()
+    val staffList = LocalTeam.current?.staff?.collectAsStateWithLifecycle()?.value.orEmpty()
     var day by rememberSaveable { mutableStateOf(Dates.today().toEpochDay()) }
     val date = LocalDate.ofEpochDay(day)
     val list = appts.filter { Dates.toLocalDate(it.dateTime) == date && it.status != AppointmentStatus.CANCELLED }
@@ -186,6 +189,9 @@ private fun DayListScreen(vm: AppViewModel, nav: NavHostController, padding: Pad
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     StatusChip(a.status)
                     if (a.queueNumber > 0) Text("  Token ${a.queueNumber}")
+                }
+                staffList.firstOrNull { a.statusBy.isNotBlank() && it.uid == a.statusBy }?.let { m ->
+                    Muted("by " + com.nmconnect.data.StaffRoles.withTitle(m.name, m.staffRole))
                 }
                 StatusActions(vm, nav, a, nextToken)
                 NotesButton(a)
@@ -612,6 +618,13 @@ private fun ManageScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
             }
         }
         item { SectionTitle("Settings") }
+        if (user?.admin == true) item {
+            androidx.compose.material3.ListItem(
+                headlineContent = { Text("Staff & roles") },
+                supportingContent = { Text("Add staff, job titles, admin rights") },
+                modifier = Modifier.clickable { nav.navigate("staffadmin") },
+            )
+        }
         item {
             androidx.compose.material3.ListItem(
                 headlineContent = { Text("Appearance") },

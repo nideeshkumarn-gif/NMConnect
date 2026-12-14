@@ -12,6 +12,10 @@ export interface UserProfile {
   role: Role;
   /** Hospital registration number (MRN / UHID). */
   hospitalId: string;
+  /** Staff job title key (see staffRoles.ts), e.g. "DOCTOR". Staff only. */
+  staffRole?: string;
+  /** Admin rights: manage staff, read the access log, archive reports. Staff only. */
+  admin?: boolean;
 }
 
 export type ServiceCategory = "PET" | "GAMMA" | "THERAPY" | "OPD";
@@ -120,6 +124,8 @@ export interface Appointment {
   priorityReason: string;
   /** When the patient confirmed from the 2-day reminder, 0 = not yet. */
   patientConfirmedAt: number;
+  /** uid of the staff member who last changed the status (check-in, done…). "" if unknown. */
+  statusBy?: string;
   /** Scan details staff fill in for the reporting worklist (round 5). */
   diagnosis: string;
   indication: string;
@@ -129,6 +135,12 @@ export interface Appointment {
   previousScanId: string;
   /** PET only: why the scan is being done (round 6). "" = not set. */
   petCategory: PetCategory;
+  /** FDG auto-suggest limits (round 9). Ward/ICU: expected discharge day, the scan must be on or before it. 0 = none. */
+  dischargeBy?: number;
+  /** Earliest day the scan may be done (e.g. after chemotherapy), local midnight. 0 = none. */
+  notBefore?: number;
+  /** Days the patient can't come, local midnight each. */
+  unavailableDates?: number[];
 }
 
 export type PetCategory = "" | "FRESH" | "INTERIM" | "FOLLOW_UP" | "RECURRENCE";
@@ -411,6 +423,14 @@ export interface Report {
   /** "Self" or the name of whoever collected it. */
   collectedBy: string;
   collectedByMobile: string;
+  /** First time the patient opened the PDF in the app, 0 = never (round 10). */
+  openedAt: number;
+  /** When staff archived the PDF out of the app (fileUrl is then ""), 0 = not archived. */
+  archivedAt: number;
+  /** The archive .zip file it went into, so staff can find it on the department computer. */
+  archivedIn: string;
+  /** When the patient asked to have an archived report back, 0 = not asked. */
+  reRequestedAt: number;
 }
 
 export type DocKind = "THERAPY_DOCUMENT" | "FOLLOW_UP_REPORT" | "PREVIOUS_SCAN" | "PRESCRIPTION" | "CONDITION_UPDATE" | "OTHER";
@@ -557,6 +577,11 @@ export const Rules = {
 // ---------- Text of notifications sent to patients (same warm wording as the app) ----------
 
 export const Messages = {
+  /** An archived report put back in the app because the patient asked. */
+  reportRestored(r: { title: string; patientName: string }): [string, string] {
+    const whose = r.patientName.trim() ? `${r.patientName}'s ` : "Your ";
+    return ["Your report is back", `${whose}${r.title} report is back in the app, as you asked. You can open it any time from Reports.`];
+  },
   /** Ward (and ICU) patients are also asked to tell the ward's nursing officer. Fixed text: the Android app translates it. */
   wardNote(source: Source): [string, string] | null {
     return source === "WARD" || source === "ICU"

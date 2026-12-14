@@ -54,9 +54,11 @@ class AppViewModel : ViewModel() {
     val notifications = perUser { repo.notifications(it) }
     val doctors = perUser { repo.doctors() }
     val holidays = perUser { repo.holidays() }
-    val openSlots = perUser { repo.openSlots() }
+    val openSlots = perUser { repo.openSlots(it) }
     val patients = perUser { if (it.role == com.nmconnect.data.Role.STAFF) repo.patients() else flowOf(emptyList()) }
     val followUps = perUser { if (it.role == com.nmconnect.data.Role.STAFF) repo.followUps() else flowOf(emptyList()) }
+    /** Staff: storage tally (one document) kept by the web dashboard. */
+    val storage = perUser { if (it.role == com.nmconnect.data.Role.STAFF) repo.storage() else flowOf(emptyList()) }
     val scanDaysSaved = perUser { repo.scanDays() }
     val consults = perUser { repo.consults(it) }
     val therapyPlans = perUser { repo.therapyPlans(it) }
@@ -174,6 +176,15 @@ class AppViewModel : ViewModel() {
     fun savePerson(person: Person, onDone: () -> Unit) =
         act(if (person.id.isBlank()) "Added ${person.name.substringBefore(" ")}" else "Saved", onDone) { repo.savePerson(me(), person) }
 
+    /** Patient opens a report: remember the first time (quietly). */
+    fun openReport(context: Context, report: Report) {
+        openFile(context, report.fileUrl)
+        viewModelScope.launch { repo.markReportOpened(report) }
+    }
+
+    fun askReportAgain(report: Report) =
+        act("Thank you. We'll put it back for you soon.") { repo.askReportAgain(report) }
+
     fun confirmAttendance(a: Appointment) =
         act("Thank you for confirming. We'll be ready for you.") { repo.confirmAttendance(a) }
 
@@ -213,6 +224,18 @@ class AppViewModel : ViewModel() {
     fun plan(list: List<Appointment>, dateTime: Long, doctorName: String, onDone: () -> Unit) =
         act("Planned, and ${if (list.size == 1) "the patient has" else "${list.size} patients have"} been notified.", onDone) {
             repo.planAppointments(list, dateTime, doctorName)
+        }
+
+    /** Confirms suggested FDG dates, one patient at a time; each patient is told. */
+    fun confirmSuggestions(list: List<Pair<Appointment, Long>>, onDone: () -> Unit = {}) =
+        act(if (list.size == 1) "Planned, and the patient has been notified." else "Planned ${list.size} patients. Each has been notified.", onDone) {
+            for ((a, at) in list) repo.planAppointments(listOf(a), at, "").onFailure { return@act Result.failure<Unit>(Exception("${a.patientName}: ${it.message}")) }
+            Result.success(Unit)
+        }
+
+    fun setPlanLimits(a: Appointment, source: com.nmconnect.data.PatientSource, priorityReason: String, dischargeBy: Long, notBefore: Long, unavailable: List<Long>, onDone: () -> Unit = {}) =
+        act("Saved. The suggestion has been worked out again.", onDone) {
+            repo.setPlanLimits(a, source, priorityReason, dischargeBy, notBefore, unavailable)
         }
 
     fun resolveSlot(slot: com.nmconnect.data.OpenSlot, confirm: Boolean) =

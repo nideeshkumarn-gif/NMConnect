@@ -36,12 +36,16 @@ export function PrintScheduleDialog({ onClose }: { onClose: () => void }) {
 }
 
 function Sheet({ from, to, kind, onDone }: { from: number; to: number; kind: Kind; onDone: () => void }) {
-  const { user } = useApp();
+  const { user, driver } = useApp();
   const { rows: appts } = useCollection("appointments");
   const { people } = usePeople();
   const done = useRef(onDone);
   useEffect(() => {
-    const t = setTimeout(() => { window.print(); done.current(); }, 300);
+    const t = setTimeout(() => {
+      driver.audit("PRINT_SCHEDULE", { detail: `${kind === "ALL" ? "PET-CT and gamma" : kind} ${Dates.date(from)} to ${Dates.date(to)}` });
+      window.print();
+      done.current();
+    }, 300);
     return () => clearTimeout(t);
   }, []);
 

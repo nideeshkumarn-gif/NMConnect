@@ -138,5 +138,6 @@ object Worklist {
             .putExtra(Intent.EXTRA_SUBJECT, name.removeSuffix(".csv"))
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         context.startActivity(Intent.createChooser(send, "Send worklist").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        com.nmconnect.NMConnectApp.repository.audit("EXPORT_WORKLIST", detail = "$name (${rows.size} patients)")
     }
 }

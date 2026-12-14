@@ -53,6 +53,7 @@ import com.nmconnect.data.PostKind
 import com.nmconnect.data.Role
 import com.nmconnect.data.StaffMember
 import com.nmconnect.data.StaffNote
+import com.nmconnect.data.StaffRoles
 import com.nmconnect.data.TeamPost
 import com.nmconnect.data.TeamStore
 import com.nmconnect.data.keptMentions
@@ -129,6 +130,12 @@ class TeamViewModel(app: Application) : AndroidViewModel(app) {
         me()?.let { u -> act(onDone) { store.addComment(u, p, text, tagged) } }
     fun setAnswered(p: TeamPost, answered: Boolean) = act { store.setAnswered(p, answered) }
     fun deletePost(p: TeamPost, onDone: () -> Unit) = act(onDone) { store.deletePost(p) }
+
+    // Staff & roles (Admin only).
+    val allStaff = staffOnly { store.allStaff() }
+    fun findByEmail(email: String, onFound: (StaffMember?) -> Unit) = act { store.findByEmail(email).onSuccess(onFound) }
+    fun changeStaff(target: StaffMember, role: String? = null, staffRole: String? = null, admin: Boolean? = null, detail: String, onDone: () -> Unit = {}) =
+        me()?.let { u -> act(onDone) { store.changeStaff(u, target, role, staffRole, admin, detail) } }
 }
 
 /** Provided by StaffApp, so any staff card can show a "Staff notes" button. */
@@ -213,7 +220,7 @@ fun MentionComposer(
                         val inserted = "@${m.name} "
                         value = TextFieldValue(t.substring(0, at) + inserted + t.substring(end), TextRange(at + inserted.length))
                         tagged = tagged + m
-                    }, label = { Text(m.name) })
+                    }, label = { Text(StaffRoles.withTitle(m.name, m.staffRole)) })
                 }
             }
         } else if (query != null && others.isEmpty()) Muted("No other staff logins found yet.")
@@ -228,14 +235,14 @@ fun MentionComposer(
 }
 
 @Composable
-private fun ErrorLine(team: TeamViewModel) {
+internal fun ErrorLine(team: TeamViewModel) {
     val error by team.error.collectAsStateWithLifecycle()
     error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
 }
 
 /** A note or comment as a chat-style bubble: yours on the right, tinted. */
 @Composable
-private fun Bubble(mine: Boolean, author: String, at: Long, text: String, staff: List<StaffMember>, onDelete: (() -> Unit)?) {
+private fun Bubble(mine: Boolean, author: String, authorUid: String, at: Long, text: String, staff: List<StaffMember>, onDelete: (() -> Unit)?) {
     val scheme = MaterialTheme.colorScheme
     Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
         Surface(
@@ -245,7 +252,7 @@ private fun Bubble(mine: Boolean, author: String, at: Long, text: String, staff:
             modifier = Modifier.widthIn(max = 340.dp),
         ) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(if (mine) "You" else author, style = MaterialTheme.typography.labelLarge, color = scheme.primary, fontWeight = FontWeight.SemiBold)
+                Text(if (mine) "You" else listOf(author, StaffRoles.titleOf(staff, authorUid)).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.labelLarge, color = scheme.primary, fontWeight = FontWeight.SemiBold)
                 MentionText(text, staff)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Muted(Dates.dateTime(at))
@@ -283,7 +290,7 @@ fun PatientNotesScreen(vm: AppViewModel, team: TeamViewModel, padding: PaddingVa
         }
         emptyState(list.isEmpty(), "No notes yet. Add the first one below.")
         items(list, key = { it.id }) { n ->
-            Bubble(n.authorUid == me?.uid, n.authorName, n.createdAt, n.text, staff, if (n.authorUid == me?.uid) ({ confirmDelete = n }) else null)
+            Bubble(n.authorUid == me?.uid, n.authorName, n.authorUid, n.createdAt, n.text, staff, if (n.authorUid == me?.uid) ({ confirmDelete = n }) else null)
         }
         if (a != null) item {
             InfoCard {
@@ -325,7 +332,7 @@ fun AllNotesScreen(team: TeamViewModel, nav: NavHostController, padding: Padding
                 Text(n.patientName, fontWeight = FontWeight.SemiBold)
                 if (n.about.isNotBlank()) Muted(n.about)
                 MentionText(n.text, staff)
-                Muted("${n.authorName} · ${Dates.dateTime(n.createdAt)}")
+                Muted(listOf(n.authorName, StaffRoles.titleOf(staff, n.authorUid), Dates.dateTime(n.createdAt)).filter { it.isNotBlank() }.joinToString(" · "))
             }
         }
     }
@@ -380,7 +387,10 @@ fun TeamBoardScreen(team: TeamViewModel, nav: NavHostController, padding: Paddin
 private fun PostHeader(p: TeamPost, staff: List<StaffMember>) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         KindTag(p)
-        Text(p.authorName, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        Column(Modifier.weight(1f)) {
+            Text(p.authorName, fontWeight = FontWeight.SemiBold)
+            StaffRoles.titleOf(staff, p.authorUid).takeIf { it.isNotBlank() }?.let { Muted(it) }
+        }
     }
     MentionText(p.text, staff)
     Muted(Dates.dateTime(p.createdAt) + " · " + when (p.commentCount) { 0 -> "no comments yet"; 1 -> "1 comment"; else -> "${p.commentCount} comments" })
@@ -427,7 +437,7 @@ fun TeamPostScreen(team: TeamViewModel, nav: NavHostController, padding: Padding
         }
         item { SectionTitle(if (comments.isEmpty()) "Comments" else "Comments (${comments.size})") }
         emptyState(comments.isEmpty(), if (p.kind == PostKind.QUESTION) "No answers yet." else "No comments yet.")
-        items(comments, key = { it.id }) { c -> Bubble(c.authorUid == me?.uid, c.authorName, c.createdAt, c.text, staff, null) }
+        items(comments, key = { it.id }) { c -> Bubble(c.authorUid == me?.uid, c.authorName, c.authorUid, c.createdAt, c.text, staff, null) }
         item {
             InfoCard {
                 MentionComposer(team, if (p.kind == PostKind.QUESTION) "Your answer or comment" else "Write a comment", "Send", busy) { text, tagged, clear ->

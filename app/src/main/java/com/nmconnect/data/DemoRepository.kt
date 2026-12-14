@@ -23,8 +23,8 @@ class DemoRepository : Repository {
 
     private val demoPatient = UserProfile("p1", "Anita Sharma", "patient@demo", "+919000000001", Role.PATIENT, "NM-2026-0142")
     private val demoPatient2 = UserProfile("p2", "Rahul Menon", "rahul@demo", "+91 90000 00002", Role.PATIENT, "NM-2026-0188")
-    private val demoStaff = UserProfile("s1", "Dr. K. Rao", "staff@demo", "", Role.STAFF, "")
-    private val demoStaff2 = UserProfile("s2", "Dr. S. Iyer", "iyer@demo", "", Role.STAFF, "")
+    private val demoStaff = UserProfile("s1", "Dr. K. Rao", "staff@demo", "", Role.STAFF, "", staffRole = "DOCTOR", admin = true)
+    private val demoStaff2 = UserProfile("s2", "Dr. S. Iyer", "iyer@demo", "", Role.STAFF, "", staffRole = "DOCTOR")
 
     private val users = MutableStateFlow(listOf(demoPatient, demoPatient2, demoStaff, demoStaff2))
     private val _currentUser = MutableStateFlow<UserProfile?>(null)
@@ -99,7 +99,16 @@ class DemoRepository : Repository {
         listOf(
             Report("rep1", "p1", "a2", ServiceType.BONE_SCAN.label, "No scintigraphic evidence of skeletal metastases. (Sample text for demo.)", "", at(-8, 15),
                 demoPatient.name, "pe1", ServiceType.BONE_SCAN.name),
+            // Round 10 samples: an old report ready to archive, and one already archived.
+            Report("rep3", "p1", "", ServiceType.THYROID_SCAN.label, "", "fs://demo-old1", at(-130, 15),
+                demoPatient.name, "pe1", ServiceType.THYROID_SCAN.name, openedAt = at(-129, 19)),
+            Report("rep7", "p1", "", ServiceType.RENAL_DMSA.label, "", "", at(-300, 15),
+                demoPatient.name, "pe1", ServiceType.RENAL_DMSA.name, collectedAt = at(-290, 10), collectedBy = "Self", openedAt = at(-299, 9),
+                archivedAt = at(-150, 10), archivedIn = "NMConnect-reports-archive-2026-07-17-1030.zip"),
         )
+    )
+    private val storageTally = MutableStateFlow(
+        listOf(StorageTally(fileBytes = 742L * 1024 * 1024, fileCount = 412, chunkCount = 1260, countedUntil = now(), otherDocs = 5200))
     )
     private val documents = MutableStateFlow(
         listOf(
@@ -229,7 +238,7 @@ class DemoRepository : Repository {
         return Result.success(Unit)
     }
 
-    override fun openSlots(): Flow<List<OpenSlot>> = slots.map { l -> l.sortedBy { it.dateTime } }
+    override fun openSlots(user: UserProfile): Flow<List<OpenSlot>> = slots.map { l -> l.sortedBy { it.dateTime } }
 
     override suspend fun claimSlot(user: UserProfile, slot: OpenSlot, waiting: Appointment): Result<Unit> {
         if (slots.value.firstOrNull { it.id == slot.id }?.status != SlotStatus.OPEN) {
@@ -265,6 +274,18 @@ class DemoRepository : Repository {
 
     override suspend fun fetchFile(ref: String): Result<LocalFile> =
         files[ref.removePrefix("mem://")]?.let { Result.success(it) } ?: Result.failure(IllegalStateException("File not found"))
+
+    override suspend fun markReportOpened(report: Report) {
+        if (report.openedAt > 0) return
+        reports.update { l -> l.map { if (it.id == report.id) it.copy(openedAt = now()) else it } }
+    }
+
+    override suspend fun askReportAgain(report: Report): Result<Unit> {
+        reports.update { l -> l.map { if (it.id == report.id) it.copy(reRequestedAt = now()) else it } }
+        return Result.success(Unit)
+    }
+
+    override fun storage(): Flow<List<StorageTally>> = storageTally
 
     override suspend fun markNotificationRead(id: String) {
         notifications.update { l -> l.map { if (it.id == id) it.copy(read = true) else it } }
@@ -340,6 +361,13 @@ class DemoRepository : Repository {
         appointments.forEach {
             notify(it.patientId, Messages.scheduledTitle(it.type), Messages.scheduledBody(it.type, dateTime))
             Messages.wardNote(it)?.let { (t, b) -> notify(it.patientId, t, b) }
+        }
+        return Result.success(Unit)
+    }
+
+    override suspend fun setPlanLimits(appointment: Appointment, source: PatientSource, priorityReason: String, dischargeBy: Long, notBefore: Long, unavailableDates: List<Long>): Result<Unit> {
+        appointments.update { l ->
+            l.map { if (it.id == appointment.id) it.copy(source = source, priorityReason = priorityReason, dischargeBy = dischargeBy, notBefore = notBefore, unavailableDates = unavailableDates) else it }
         }
         return Result.success(Unit)
     }

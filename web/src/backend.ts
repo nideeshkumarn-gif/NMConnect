@@ -2,11 +2,17 @@ import {
   Appointment, AppointmentStatus, ChangeRequest, Dates, Doctor, LocalFile, MAX_FILE_BYTES, Messages,
   PatientDocument, Rules, ServiceType, Holiday, UserProfile, serviceLabel, OpenSlot, isScan, Person, Report, ScanDay, FollowUp, Source, Consult, ConsultMessage, Cycle, TherapyPlan, FollowUpRequest, NO_SCAN_DETAILS, ScanDetails,
 } from "./model";
+import type { FileMeta } from "./storage";
 
 export type Collection =
-  | "users" | "appointments" | "changeRequests" | "reports" | "documents" | "doctors" | "holidays" | "notifications" | "openSlots" | "people" | "scanDays" | "followUps" | "consults" | "therapyPlans" | "followUpRequests" | "staffNotes" | "teamPosts";
+  | "users" | "appointments" | "changeRequests" | "reports" | "documents" | "doctors" | "holidays" | "notifications" | "openSlots" | "people" | "scanDays" | "followUps" | "consults" | "therapyPlans" | "followUpRequests" | "staffNotes" | "teamPosts" | "appMeta";
 
 export type Row = Record<string, unknown> & { id: string };
+
+/** What the audit log records: a staff member opening a patient's file, or taking a patient list out of the app. */
+export type AuditAction = "VIEW_FILE" | "EXPORT_WORKLIST" | "PRINT_SCHEDULE" | "EXPORT_LIST" | "STAFF_CHANGE";
+export type AuditInfo = { fileRef?: string; fileName?: string; patientId?: string; detail?: string };
+export type AuditEntry = AuditInfo & { id: string; action: AuditAction; byUid: string; byName: string; at: number };
 
 /**
  * The few storage operations the dashboard needs. Implemented by FirebaseDriver (live, the same
@@ -33,8 +39,13 @@ export interface Driver {
   removeSub(col: Collection, id: string, sub: string, subId: string): Promise<void>;
   /** Adds `by` to a number field (safe when two people do it at once), plus any other fields. */
   increment(col: Collection, id: string, field: string, by: number, extra?: Record<string, unknown>): Promise<void>;
-  /** Everyone with a staff login, for @tagging: rows with uid and name. */
-  listenStaff(cb: (rows: Row[]) => void, onError: (e: Error) => void): () => void;
+  /** Everyone with a staff login, for @tagging: rows with uid, name, staffRole, admin. With `includeFormer`, also
+   *  accounts whose staff access was removed (role FORMER_STAFF), for the Admin's staff page. */
+  listenStaff(cb: (rows: Row[]) => void, onError: (e: Error) => void, includeFormer?: boolean): () => void;
+  /** The users/{uid} record with this email (any role), or null. */
+  findUserByEmail(email: string): Promise<Row | null>;
+  /** The signed-in staff member. */
+  currentUser(): UserProfile | null;
   get(col: Collection, id: string): Promise<Row | null>;
   add(col: Collection, data: Record<string, unknown>): Promise<string>;
   update(col: Collection, id: string, patch: Record<string, unknown>): Promise<void>;
@@ -44,6 +55,20 @@ export interface Driver {
   /** Stores a file and returns its reference ("fs://id"). */
   saveFile(patientId: string, file: LocalFile): Promise<string>;
   fetchFile(ref: string): Promise<LocalFile>;
+
+  /** Adds an entry to the append-only audit log (best effort: never blocks or fails the action). */
+  audit(action: AuditAction, info?: AuditInfo): void;
+  /** The latest audit entries, newest first. */
+  listenAudit(max: number, cb: (rows: AuditEntry[]) => void, onError: (e: Error) => void): () => void;
+  // Storage meter and archiving (round 10).
+  /** Size records of files created after `since` (0 = every file). Reads the files/{id} records only, never chunks. */
+  listFiles(since: number): Promise<FileMeta[]>;
+  /** How many documents a collection holds (an aggregate count: about 1 read per 1000 documents). */
+  countDocs(col: string): Promise<number>;
+  /** Deletes a stored file (its chunks, then its record). */
+  deleteFile(ref: string): Promise<void>;
+  /** Merges `data` into col/id only if its `field` still equals `expected` (missing = 0). True if written. */
+  setIf(col: Collection, id: string, field: string, expected: number, data: Record<string, unknown>): Promise<boolean>;
 }
 
 const strip = <T extends { id: string }>(x: T) => {
@@ -60,8 +85,28 @@ export class Staff {
     await this.d.add("notifications", { userId, title, body, createdAt: Date.now(), read: false });
   }
 
+  /** Puts an archived report's PDF back in the app (from the archive file) and tells the patient. */
+  async restoreReport(r: Report, file: LocalFile) {
+    const url = await this.d.saveFile(r.patientId, file);
+    await this.d.update("reports", r.id, { fileUrl: url, archivedAt: 0, reRequestedAt: 0, restoredAt: Date.now() });
+    await this.notify(r.patientId, Messages.reportRestored(r));
+  }
+
+  /**
+   * Admin only (enforced by the database rules): gives or removes staff access, sets the job title or admin rights
+   * of users/{uid}, and writes a STAFF_CHANGE line in the access log.
+   */
+  async changeStaff(target: { uid: string; name: string }, patch: { role?: "STAFF" | "FORMER_STAFF"; staffRole?: string; admin?: boolean }, detail: string) {
+    const me = this.d.currentUser();
+    const data: Record<string, unknown> = { ...patch, staffUpdatedAt: Date.now(), staffUpdatedBy: me?.name ?? "" };
+    if (patch.role === "FORMER_STAFF") data.admin = false;
+    await this.d.update("users", target.uid, data);
+    this.d.audit("STAFF_CHANGE", { detail: `${target.name}: ${detail}` });
+  }
+
   async setStatus(a: Appointment, status: AppointmentStatus, queueNumber = a.queueNumber) {
-    await this.d.update("appointments", a.id, { status, queueNumber });
+    // statusBy: who made this change, so the day list can show "Checked in by Arun · Technologist".
+    await this.d.update("appointments", a.id, { status, queueNumber, statusBy: this.d.currentUser()?.uid ?? "", statusAt: Date.now() });
     const msg = Messages.statusMessage({ ...a, queueNumber }, status);
     if (msg) await this.notify(a.patientId, msg);
     const ward = status === "CONFIRMED" && a.dateTime > 0 ? Messages.wardNote(a.source) : null;
@@ -84,6 +129,20 @@ export class Staff {
 
   setPriority(a: Appointment, source: Source, priorityReason: string) {
     return this.d.update("appointments", a.id, { source, priorityReason });
+  }
+
+  /** FDG auto-suggest limits (round 9): expected discharge, not before, days the patient can't come. */
+  setPlanLimits(a: Appointment, limits: { dischargeBy: number; notBefore: number; unavailableDates: number[] }) {
+    return this.d.update("appointments", a.id, limits);
+  }
+
+  /** Confirms suggested dates, one by one; each patient is told, like Plan. */
+  async confirmSuggestions(list: { a: Appointment; dateTime: number }[], holidays: Holiday[]) {
+    for (const { a, dateTime } of list) {
+      const err = Rules.validateDate(dateTime, holidays);
+      if (err) throw new Error(`${a.patientName}: ${err}`);
+      await this.confirmAt(a, dateTime, "");
+    }
   }
 
   async resolveRequest(r: ChangeRequest, approve: boolean, staffNote: string) {

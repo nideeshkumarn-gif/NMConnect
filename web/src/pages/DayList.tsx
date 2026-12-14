@@ -4,11 +4,20 @@ import { Appointment, Dates, serviceLabel } from "../model";
 import { Card, Empty, Muted, PriorityTag, Section, StatusChip } from "../ui";
 import { MobilityChip, usePeople } from "./Patients";
 import { PublishReport } from "./PublishReport";
+import { NotesButton } from "./Team";
+import { useStaffList } from "../team";
+import { withTitle } from "../staffRoles";
 
 export function DayList() {
   const { staff, run, busy } = useApp();
   const { rows: appts, loading } = useCollection("appointments");
   const { people } = usePeople();
+  const staffList = useStaffList();
+  /** "by Arun Kumar · Technologist" for the last status change, when we know who made it. */
+  const byWhom = (a: Appointment) => {
+    const m = a.statusBy ? staffList.find((x) => x.uid === a.statusBy) : undefined;
+    return m ? `by ${withTitle(m.name, m.staffRole)}` : "";
+  };
   const [day, setDay] = useState(Dates.today());
   const [reportFor, setReportFor] = useState<Appointment | null>(null);
 
@@ -80,8 +89,8 @@ export function DayList() {
                   </td>
                   <td>{serviceLabel(a.type)}</td>
                   <td>{a.doctorName}</td>
-                  <td><StatusChip status={a.status} /></td>
-                  <td className="actions">{actions(a)}</td>
+                  <td><StatusChip status={a.status} />{byWhom(a) && <Muted>{byWhom(a)}</Muted>}</td>
+                  <td className="actions">{actions(a)} <NotesButton a={a} /></td>
                 </tr>
               ))}
             </tbody>

@@ -314,7 +314,9 @@ private fun PatientEmailSignIn(vm: AppViewModel, busy: Boolean) {
     }
     OutlinedTextField(email, { email = it }, label = { Text("Email") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
-    PasswordField(password, { password = it }, if (registering) "Choose a password (6+ characters)" else "Password")
+    PasswordField(password, { password = it }, if (registering) "Choose a password (8+ characters, letters and a number)" else "Password")
+    val pwHint = if (registering && password.isNotEmpty()) com.nmconnect.ui.common.Passwords.hint(password, email) else null
+    if (pwHint != null) Muted(pwHint)
 
     if (registering) {
         androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
@@ -324,7 +326,7 @@ private fun PatientEmailSignIn(vm: AppViewModel, busy: Boolean) {
         }
         Button(
             onClick = { vm.register(email.trim(), password, com.nmconnect.data.Person(name = name.trim(), mobile = mobile.trim())) },
-            enabled = !busy && consent && name.isNotBlank() && mobile.count { it.isDigit() } >= 10 && email.isNotBlank() && password.length >= 6,
+            enabled = !busy && consent && name.isNotBlank() && mobile.count { it.isDigit() } >= 10 && email.isNotBlank() && com.nmconnect.ui.common.Passwords.hint(password, email) == null,
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Create my account") }
         TextButton(onClick = { vm.setRegistering(false) }) { Text("I already have an account") }
@@ -419,6 +421,38 @@ fun AppearanceScreen(padding: PaddingValues) {
             }
         }
         item { Muted("Your choice is saved on this phone.") }
+        item { com.nmconnect.ui.common.SectionTitle("App lock") }
+        item { AppLockCard() }
+    }
+}
+
+/** Patient app: turn the lock on or off. Staff app: explains that it is always on. */
+@Composable
+private fun AppLockCard() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val on by com.nmconnect.ui.common.SecuritySettings.appLock.collectAsStateWithLifecycle()
+    val hasLock = com.nmconnect.ui.common.SecuritySettings.phoneHasLock(context)
+    val staff = com.nmconnect.ui.common.SecuritySettings.isStaffApp
+    InfoCard(highlight = staff || on) {
+        when {
+            !hasLock -> {
+                Text("Set a screen lock on your phone first", fontWeight = FontWeight.SemiBold)
+                Muted("NMConnect uses your phone's own PIN, pattern or fingerprint. Add one in the phone's Settings → Security, then come back here.")
+            }
+            staff -> {
+                Text("Always on in the staff app ✓", fontWeight = FontWeight.SemiBold)
+                Muted("Your phone's PIN, pattern or fingerprint is asked when the app opens and after a minute away. Screenshots are blocked, and you are signed out after 30 minutes without use.")
+            }
+            else -> {
+                androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Lock NMConnect", fontWeight = FontWeight.SemiBold)
+                        Muted("Ask for your phone's PIN, pattern or fingerprint when the app opens and after a minute away. It also hides the app in the recent-apps view and blocks screenshots.")
+                    }
+                    androidx.compose.material3.Switch(on, { com.nmconnect.ui.common.SecuritySettings.setAppLock(it) })
+                }
+            }
+        }
     }
 }
 

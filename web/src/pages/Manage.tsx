@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useApp, useCollection } from "../data";
 import { DAY_NAMES, Dates, Doctor } from "../model";
 import { Card, Empty, Muted, Section } from "../ui";
+import type { AuditAction, AuditEntry } from "../backend";
 import { ThemePicker } from "../theme";
 
 export function Manage() {
@@ -62,6 +63,7 @@ export function Manage() {
           </Card>
         </Section>
       </div>
+      <AccessLog />
       <Section title="Appearance">
         <Card>
           <ThemePicker />
@@ -148,5 +150,64 @@ function DoctorForm({ title, initial, onSave, onCancel }: {
         </button>
       </div>
     </Card>
+  );
+}
+
+const AUDIT_LABEL: Record<AuditAction, string> = {
+  VIEW_FILE: "Opened a file",
+  EXPORT_WORKLIST: "Exported a worklist",
+  PRINT_SCHEDULE: "Printed a schedule",
+  EXPORT_LIST: "Exported a list",
+  STAFF_CHANGE: "Changed staff access",
+};
+
+/** Who on the staff opened patients' files or took lists out of the app. Nobody can edit or delete entries. */
+function AccessLog() {
+  const { driver, user } = useApp();
+  const { rows: patients } = useCollection("users");
+  const nameOf = (uid?: string) => (uid && patients.find((p) => p.uid === uid)?.name) || "";
+  const [rows, setRows] = useState<AuditEntry[] | null>(null);
+  const [error, setError] = useState("");
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    return driver.listenAudit(200, (r) => { setRows(r); setError(""); }, (e) => setError(e.message));
+  }, [driver, open]);
+
+  return (
+    <Section title="Access log">
+      <Card>
+        <Muted>
+          Every time someone on the staff opens a patient's report or document, exports a worklist, prints a schedule
+          or changes who is on the staff, it is written here with their name and the time. Entries can't be changed or deleted.
+        </Muted>
+        {!user.admin ? (
+          <Muted>Only an Admin can read the access log.</Muted>
+        ) : !open ? (
+          <div className="row"><button className="btn-outline" onClick={() => setOpen(true)}>Show the latest 200</button></div>
+        ) : error ? (
+          <Empty>The access log isn't switched on yet. Publish the new database rules (see the update notes) and it will start filling in.</Empty>
+        ) : rows === null ? (
+          <Muted>Loading…</Muted>
+        ) : rows.length === 0 ? (
+          <Empty>Nothing yet.</Empty>
+        ) : (
+          <table className="table">
+            <thead><tr><th>When</th><th>Who</th><th>What</th><th>Patient</th><th>Details</th></tr></thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.id}>
+                  <td className="nowrap">{r.at ? Dates.dateTime(r.at) : "just now"}</td>
+                  <td>{r.byName || r.byUid}</td>
+                  <td>{AUDIT_LABEL[r.action] ?? r.action}</td>
+                  <td>{nameOf(r.patientId)}</td>
+                  <td>{r.fileName || r.detail || ""}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Card>
+    </Section>
   );
 }

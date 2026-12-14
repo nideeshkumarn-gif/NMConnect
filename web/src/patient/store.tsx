@@ -18,6 +18,7 @@ export interface Data {
   holidays: Holiday[];
   people: Person[];
   openSlots: OpenSlot[];
+  myClaims: OpenSlot[];
   consults: Consult[];
   therapyPlans: TherapyPlan[];
   loaded: boolean;
@@ -48,7 +49,7 @@ export function friendly(e: unknown): string {
   if (/network|offline|unavailable/i.test(m)) return "You seem to be offline. Please check your connection and try again.";
   if (/auth\/(invalid-credential|wrong-password|user-not-found|invalid-email)/.test(m)) return "That email and password don't match. Please try again.";
   if (/auth\/email-already-in-use/.test(m)) return "This email already has an account. Please sign in instead.";
-  if (/auth\/weak-password/.test(m)) return "Please choose a password with at least 6 characters.";
+  if (/auth\/weak-password/.test(m)) return "Please choose a password with at least 8 characters, mixing letters and a number.";
   if (/auth\/too-many-requests/.test(m)) return "Too many tries. Please wait a few minutes and try again.";
   return m.replace(/^Firebase:\s*/, "");
 }
@@ -56,7 +57,7 @@ export function friendly(e: unknown): string {
 export function DataProvider({ driver, user, children, toast }: { driver: PatientDriver; user: UserProfile; children: ReactNode; toast: (t: string) => void }) {
   const [data, setData] = useState<Data>({
     appointments: [], requests: [], reports: [], documents: [], notifications: [], doctors: [], holidays: [], people: [],
-    openSlots: [], consults: [], therapyPlans: [], loaded: false,
+    openSlots: [], myClaims: [], consults: [], therapyPlans: [], loaded: false,
   });
   const [busy, setBusy] = useState(false);
   const pending = useRef(0);
@@ -74,7 +75,9 @@ export function DataProvider({ driver, user, children, toast }: { driver: Patien
       ["notifications", "notifications", ["userId", [user.uid, ""]], notif, ((a: AppNotification, b: AppNotification) => b.createdAt - a.createdAt) as never],
       ["doctors", "doctors", undefined, mappers.doctors, ((a: Doctor, b: Doctor) => a.name.localeCompare(b.name)) as never],
       ["holidays", "holidays", undefined, mappers.holidays, ((a: Holiday, b: Holiday) => a.date - b.date) as never],
-      ["openSlots", "openSlots", ["status", ["OPEN", "CLAIMED"]], mappers.openSlots, ((a: OpenSlot, b: OpenSlot) => a.dateTime - b.dateTime) as never],
+      // Open freed times, plus the patient's own claims. Other patients' claims are private (database rules).
+      ["openSlots", "openSlots", ["status", "OPEN"], mappers.openSlots, ((a: OpenSlot, b: OpenSlot) => a.dateTime - b.dateTime) as never],
+      ["myClaims", "openSlots", ["claimedBy", user.uid], mappers.openSlots, ((a: OpenSlot, b: OpenSlot) => a.dateTime - b.dateTime) as never],
     ];
     pending.current = subs.length;
     const seen = new Set<string>();
@@ -120,7 +123,12 @@ export function DataProvider({ driver, user, children, toast }: { driver: Patien
     }
   };
 
-  return <AppCtx.Provider value={{ ...data, people, driver, user, act, busy, run, toast }}>{children}</AppCtx.Provider>;
+  const openSlots = useMemo(
+    () => [...data.openSlots, ...data.myClaims.filter((c) => c.status === "CLAIMED")].sort((a, b) => a.dateTime - b.dateTime),
+    [data.openSlots, data.myClaims],
+  );
+
+  return <AppCtx.Provider value={{ ...data, openSlots, people, driver, user, act, busy, run, toast }}>{children}</AppCtx.Provider>;
 }
 
 export function useMessages(consultId: string) {
