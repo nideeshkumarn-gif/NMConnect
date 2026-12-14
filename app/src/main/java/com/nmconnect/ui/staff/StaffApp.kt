@@ -88,7 +88,7 @@ private val titles = mapOf(
     "today" to "Day list", "requests" to "Requests", "patients" to "Patients & documents", "manage" to "Manage & settings",
     "report" to "Publish report", "schedule" to "Schedule for patient", "notifications" to "Notifications", "appearance" to "Appearance",
     "team" to "Team board", "post" to "Team board", "notes" to "Staff notes", "staffnotes" to "Staff notes",
-    "staffadmin" to "Staff & roles",
+    "staffadmin" to "Staff & roles", "password" to "Change password",
 )
 
 @Composable
@@ -137,6 +137,7 @@ fun StaffApp(vm: AppViewModel) {
             composable("notes/{id}") { e -> PatientNotesScreen(vm, team, padding, e.arguments?.getString("id").orEmpty()) }
             composable("staffnotes") { AllNotesScreen(team, nav, padding) }
             composable("staffadmin") { StaffAdminScreen(team, padding) }
+            composable("password") { com.nmconnect.ui.common.ChangePasswordScreen(vm, vm.user.value?.email.orEmpty(), padding) }
         }
     }
     }
@@ -242,7 +243,9 @@ private fun RequestsScreen(vm: AppViewModel, padding: PaddingValues) {
     val newBookings = appts.filter { it.isPlanned && it.status == AppointmentStatus.REQUESTED }
     val (pending, resolved) = requests.partition { it.status == RequestStatus.PENDING }
     val now = System.currentTimeMillis()
-    val liveSlots = slots.filter { it.dateTime > now && (it.status == SlotStatus.OPEN || it.status == SlotStatus.CLAIMED) }
+    val liveSlots = slots.filter { it.dateTime > now && (it.status == SlotStatus.NEW || it.status == SlotStatus.OPEN || it.status == SlotStatus.CLAIMED) }
+    var notifying by remember { mutableStateOf<com.nmconnect.data.OpenSlot?>(null) }
+    notifying?.let { slot -> NotifySlotDialog(vm, slot, appts, toPlan.count { it.type == slot.type && it.patientId.isBlank() }) { notifying = null } }
     Screen(padding) {
         item { SectionTitle("Scan requests to plan (${toPlan.size})") }
         item { Muted("Grouped by scan, most urgent first (ICU, ward, then OPD). Tick the patients, then plan a date on a scan day, or use the planning calendar.") }
@@ -251,7 +254,7 @@ private fun RequestsScreen(vm: AppViewModel, padding: PaddingValues) {
 
         if (liveSlots.isNotEmpty()) {
             item { SectionTitle("Freed slots (${liveSlots.size})") }
-            item { Muted("When a planned scan is cancelled, moved or unplanned, its time is offered in the app to patients waiting for the same scan. If a patient asks for it, give it to them or turn it down.") }
+            item { Muted("When a planned scan is cancelled, moved or unplanned, its time appears here. Patients are not told until you tap Notify. If a patient asks for it, give it to them or turn it down.") }
             items(liveSlots, key = { "s" + it.id }) { slot ->
                 InfoCard(highlight = slot.status == SlotStatus.CLAIMED) {
                     Text("${slot.type.label} · ${Dates.dateTime(slot.dateTime)}", fontWeight = FontWeight.SemiBold)
@@ -261,11 +264,19 @@ private fun RequestsScreen(vm: AppViewModel, padding: PaddingValues) {
                             Button(onClick = { vm.resolveSlot(slot, true) }) { Text("Give it to ${slot.claimedByName.substringBefore(' ')}") }
                             OutlinedButton(onClick = { vm.resolveSlot(slot, false) }) { Text("Turn down") }
                         }
+                    } else if (slot.status == SlotStatus.NEW) {
+                        val waitingCount = toPlan.count { it.type == slot.type }
+                        Muted("Free · not notified yet · $waitingCount waiting")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { notifying = slot }) { Text("Notify…") }
+                            TextButton(onClick = { vm.withdrawSlot(slot) }) { Text("Remove slot") }
+                        }
                     } else {
                         val waitingCount = toPlan.count { it.type == slot.type }
-                        Muted(if (waitingCount > 0) "Offered to $waitingCount waiting patient(s)" else "No one is waiting for this scan yet")
+                        Muted(if (waitingCount > 0) "Open · $waitingCount waiting" else "No one is waiting for this scan yet")
                         TextButton(onClick = { vm.withdrawSlot(slot) }) { Text("Remove slot") }
                     }
+                    if (slot.notifiedAt > 0) Muted("Notified by ${slot.notifiedByName.ifBlank { "staff" }} at ${Dates.time(slot.notifiedAt)}, ${Dates.date(slot.notifiedAt)} · ${slot.notifiedCount} told")
                 }
             }
         }
@@ -297,6 +308,35 @@ private fun RequestsScreen(vm: AppViewModel, padding: PaddingValues) {
             }
         }
     }
+}
+
+/** Asks before telling patients about a free slot, and shows exactly who will be told. Can be sent only once. */
+@Composable
+private fun NotifySlotDialog(vm: AppViewModel, slot: com.nmconnect.data.OpenSlot, appts: List<Appointment>, noApp: Int, onClose: () -> Unit) {
+    val to = com.nmconnect.data.Rules.slotRecipients(slot, appts)
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Tell waiting patients about this time?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("${slot.type.label} on ${Dates.dateTime(slot.dateTime)}", fontWeight = FontWeight.SemiBold)
+                if (to.isEmpty()) Text("No one waiting for this scan has the app, so no message will go out. The time will still show as open.")
+                else {
+                    Text("These ${to.size} patient${if (to.size == 1) "" else "s"} will get “A time has opened up for you” in the app, and can ask for it:")
+                    to.take(12).forEach { Text("• ${it.patientName}") }
+                    if (to.size > 12) Muted("and ${to.size - 12} more")
+                }
+                if (noApp > 0) Muted("$noApp waiting patient${if (noApp == 1) " has" else "s have"} no app login and won't be told.")
+                Muted("This can be sent only once for this slot.")
+            }
+        },
+        confirmButton = {
+            Button(onClick = { vm.notifySlot(slot); onClose() }) {
+                Text(if (to.isEmpty()) "Open the time" else "Notify ${to.size} patient${if (to.size == 1) "" else "s"}")
+            }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+    )
 }
 
 /** Waiting requests for one scan type, with tick boxes and a "plan date" form. */
@@ -623,6 +663,13 @@ private fun ManageScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
                 headlineContent = { Text("Staff & roles") },
                 supportingContent = { Text("Add staff, job titles, admin rights") },
                 modifier = Modifier.clickable { nav.navigate("staffadmin") },
+            )
+        }
+        item {
+            androidx.compose.material3.ListItem(
+                headlineContent = { Text("Change password") },
+                supportingContent = { Text("Choose a new password for your login") },
+                modifier = Modifier.clickable { nav.navigate("password") },
             )
         }
         item {

@@ -33,13 +33,16 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nmconnect.data.StaffMember
 import com.nmconnect.data.StaffRoles
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import com.nmconnect.ui.common.InfoCard
+import com.nmconnect.ui.common.Passwords
 import com.nmconnect.ui.common.Muted
 import com.nmconnect.ui.common.SectionTitle
 
 /*
- * Staff & roles (Admin only), same as the web dashboard's page: job titles, admin rights, give staff access to an
- * existing account by email, remove or restore access. The database rules allow these changes only for an Admin.
+ * Staff & roles (Admin only), same as the web dashboard's page: add new staff with a starting password, job titles,
+ * admin rights, remove or restore access. The database rules allow these changes only for an Admin.
  */
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -126,37 +129,63 @@ fun StaffAdminScreen(team: TeamViewModel, padding: PaddingValues) {
     }
 }
 
+/**
+ * Add a new colleague in one step: name, email, job title and a starting password. Makes their login and gives staff
+ * access together; they choose their own password the first time they sign in.
+ */
 @Composable
 private fun AddStaffCard(team: TeamViewModel, busy: Boolean) {
+    var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
-    var searched by remember { mutableStateOf(false) }
-    var found by remember { mutableStateOf<StaffMember?>(null) }
     var title by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf(Passwords.starting()) }
+    var inUse by remember { mutableStateOf("") }
+    var made by remember { mutableStateOf<Triple<StaffMember, String, String>?>(null) }
+    val clipboard = LocalClipboardManager.current
+    val hint = Passwords.hint(password, email)
+    val emailOk = Regex("^[^\\s@]+@[^\\s@]+$").matches(email.trim())
     InfoCard {
-        Text("Add a staff member", style = MaterialTheme.typography.titleMedium)
+        Text("Add new staff", style = MaterialTheme.typography.titleMedium)
+        OutlinedTextField(name, { name = it; made = null }, label = { Text("Full name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(
-            email, { email = it; searched = false; found = null }, label = { Text("Their email, as they signed up") },
+            email, { email = it; inUse = ""; made = null }, label = { Text("Email (they sign in with this)") },
             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth(),
         )
-        OutlinedButton(enabled = !busy && email.isNotBlank(), onClick = {
-            team.findByEmail(email) { found = it; searched = true; title = it?.staffRole.orEmpty() }
-        }) { Text("Find") }
-        val f = found
-        when {
-            !searched -> Muted("They first make an NMConnect account once in the patient app (or the iPhone page) with their own email. Then find them here.")
-            f == null -> Muted("No account with that email yet. Ask them to sign up once in the patient app with this email, then try again.")
-            f.role == "STAFF" -> Muted("${f.name} is already on the staff${if (f.title.isNotBlank()) " (${f.title})" else ""}.")
-            else -> {
-                Text(f.name.ifBlank { f.email }, fontWeight = FontWeight.SemiBold)
-                Muted(if (f.role == "FORMER_STAFF") "Staff access was removed earlier" else "Patient account")
-                Text("Job title", style = MaterialTheme.typography.labelLarge)
-                TitleChips(title) { title = it }
-                Button(enabled = !busy && title.isNotBlank(), onClick = {
-                    team.changeStaff(f, role = "STAFF", staffRole = title, detail = "staff access given as ${StaffRoles.label(title)}") {
-                        email = ""; searched = false; found = null; title = ""
-                    }
-                }) { Text("Give staff access") }
+        Text("Job title", style = MaterialTheme.typography.labelLarge)
+        TitleChips(title) { title = it }
+        OutlinedTextField(
+            password, { password = it }, label = { Text("Starting password") }, singleLine = true,
+            supportingText = { Text(hint ?: "They must change it when they first sign in.") }, isError = hint != null,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(enabled = !busy && name.isNotBlank() && emailOk && title.isNotBlank() && hint == null, onClick = {
+                val n = name.trim(); val e = email.trim().lowercase(); val t = title; val pw = password
+                team.createStaff(n, e, t, pw, onExists = { inUse = it }) { m ->
+                    made = Triple(m, e, pw)
+                    name = ""; email = ""; title = ""; password = Passwords.starting()
+                }
+            }) { Text("Add staff member") }
+            OutlinedButton(onClick = { password = Passwords.starting() }) { Text("New password") }
+        }
+        Muted("This makes their login and gives staff access in one step. Give them the email and starting password in person.")
+        made?.let { (m, e, pw) ->
+            InfoCard {
+                Text("${m.name} is added as ${m.title}.", fontWeight = FontWeight.SemiBold)
+                Text("Email: $e")
+                Text("Starting password: $pw", fontWeight = FontWeight.SemiBold)
+                Muted("Write these down for them now; the password isn't shown again. They sign in to the Staff app or the dashboard.")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        clipboard.setText(AnnotatedString("NMConnect staff sign-in\nEmail: $e\nStarting password: $pw\nYou will be asked to choose your own password when you first sign in."))
+                    }) { Text("Copy") }
+                    TextButton(onClick = { made = null }) { Text("Done") }
+                }
             }
+        }
+        if (inUse.isNotBlank()) {
+            Text("$inUse is already in use by another NMConnect account, so it can't be used for a staff login. Please use a different work email for this colleague.",
+                color = MaterialTheme.colorScheme.error)
         }
     }
 }

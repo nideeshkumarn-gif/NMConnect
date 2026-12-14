@@ -35,6 +35,7 @@ beforeEach(async () => {
     await setDoc(doc(db, "notifications", "n0"), { userId: "", title: "holiday", read: false });
     await setDoc(doc(db, "openSlots", "open1"), { status: "OPEN", type: "PET_CT_FDG", dateTime: 1, claimedBy: "", claimedByName: "" });
     await setDoc(doc(db, "openSlots", "claimed2"), { status: "CLAIMED", type: "PET_CT_FDG", dateTime: 1, claimedBy: P2, claimedByName: "Patient Two", claimedAppointmentId: "a2" });
+    await setDoc(doc(db, "openSlots", "new3"), { status: "NEW", type: "PET_CT_FDG", dateTime: 1, claimedBy: "", claimedByName: "", claimedAppointmentId: "", notifiedAt: 0, notifiedBy: "" });
     await setDoc(doc(db, "staffNotes", "s1"), { authorUid: STAFF, text: "note" });
     await setDoc(doc(db, "auditLog", "l1"), { action: "VIEW_FILE", byUid: STAFF });
   });
@@ -104,15 +105,37 @@ describe("no self-made staff", () => {
 });
 
 describe("staff management (Admin only)", () => {
-  test("Admin makes a patient account staff, sets the job title, removes access", async () => {
+  test("Admin sets job title and admin rights, removes and restores access of staff", async () => {
     const db = as(ADMIN);
-    await assertSucceeds(updateDoc(doc(db, "users", P1), { role: "STAFF", staffRole: "TECHNOLOGIST", staffUpdatedAt: 1, staffUpdatedBy: "Head" }));
-    await assertSucceeds(updateDoc(doc(db, "users", P1), { staffRole: "NURSING_OFFICER" }));
-    await assertSucceeds(updateDoc(doc(db, "users", P1), { admin: true }));
-    await assertSucceeds(updateDoc(doc(db, "users", P1), { role: "FORMER_STAFF", admin: false }));
-    await assertFails(updateDoc(doc(db, "users", P2), { role: "STAFF", name: "Renamed" })); // only staff fields
-    await assertFails(updateDoc(doc(db, "users", P2), { role: "SUPERUSER" }));
-    await assertFails(updateDoc(doc(db, "users", P2), { role: "FORMER_STAFF", admin: true }));
+    await assertSucceeds(updateDoc(doc(db, "users", STAFF), { staffRole: "TECHNOLOGIST", staffUpdatedAt: 1, staffUpdatedBy: "Head" }));
+    await assertSucceeds(updateDoc(doc(db, "users", STAFF), { admin: true }));
+    await assertSucceeds(updateDoc(doc(db, "users", STAFF), { role: "FORMER_STAFF", admin: false }));
+    await assertSucceeds(updateDoc(doc(db, "users", STAFF), { role: "STAFF" }));
+    await assertFails(updateDoc(doc(db, "users", STAFF), { role: "STAFF", name: "Renamed" })); // only staff fields
+    await assertFails(updateDoc(doc(db, "users", STAFF), { role: "SUPERUSER" }));
+    await assertFails(updateDoc(doc(db, "users", STAFF), { role: "FORMER_STAFF", admin: true }));
+  });
+  test("a patient account never becomes staff, not even by an Admin", async () => {
+    const db = as(ADMIN);
+    await assertFails(updateDoc(doc(db, "users", P1), { role: "STAFF", staffRole: "TECHNOLOGIST", staffUpdatedAt: 1, staffUpdatedBy: "Head" }));
+    await assertFails(updateDoc(doc(db, "users", P1), { role: "FORMER_STAFF" }));
+    await assertFails(updateDoc(doc(db, "users", P1), { staffRole: "DOCTOR" }));
+  });
+  test("Admin adds a new staff account (made on the Staff & roles page) that must change its password", async () => {
+    const db = as(ADMIN);
+    const fresh = { uid: "new9", name: "Arun", email: "arun@x.in", phone: "", role: "STAFF", hospitalId: "", staffRole: "TECHNOLOGIST",
+      admin: false, mustChangePassword: true, createdAt: 1, createdBy: "Head", staffUpdatedAt: 1, staffUpdatedBy: "Head" };
+    await assertSucceeds(setDoc(doc(db, "users", "new9"), fresh));
+    await assertFails(setDoc(doc(db, "users", "new10"), { ...fresh, uid: "new10", admin: true })); // no admin rights at creation
+    await assertFails(setDoc(doc(db, "users", "new11"), { ...fresh, uid: "new11", mustChangePassword: false }));
+    await assertFails(setDoc(doc(db, "users", "new12"), { ...fresh, uid: "new12", role: "SUPERUSER" }));
+    await assertFails(setDoc(doc(db, "users", "new13"), { ...fresh, uid: "new13", extra: "x" }));
+    await assertFails(setDoc(doc(db, "users", P1), fresh)); // can't overwrite an existing account this way
+    await assertFails(setDoc(doc(as(STAFF), "users", "new14"), { ...fresh, uid: "new14" })); // staff without admin rights
+    await assertFails(setDoc(doc(as("new15"), "users", "new15"), { ...fresh, uid: "new15" })); // nobody makes themselves staff
+    // The new colleague clears the flag after changing the password, but can't touch staff fields.
+    await assertSucceeds(updateDoc(doc(as("new9"), "users", "new9"), { mustChangePassword: false, passwordChangedAt: 2 }));
+    await assertFails(updateDoc(doc(as("new9"), "users", "new9"), { admin: true }));
   });
   test("Admin can change own job title but not drop own access or admin rights", async () => {
     const db = as(ADMIN);
@@ -186,6 +209,18 @@ describe("staff", () => {
     await assertSucceeds(getDocs(collection(db, "appointments")));
     await assertSucceeds(getDoc(doc(db, "files", "f1", "chunks", "0")));
     await assertSucceeds(getDocs(collection(db, "openSlots")));
+  });
+  test("free slot stays hidden from patients until staff notify, and notify works only once", async () => {
+    await assertFails(getDoc(doc(as(P1), "openSlots", "new3")));
+    await assertFails(updateDoc(doc(as(P1), "openSlots", "new3"), { status: "CLAIMED", claimedBy: P1, claimedByName: "n", claimedAppointmentId: "a1" }));
+    const notify = (uid, by = uid) => updateDoc(doc(as(uid), "openSlots", "new3"), { status: "OPEN", notifiedBy: by, notifiedByName: "x", notifiedAt: Date.now() });
+    await assertFails(notify(P1));
+    await assertFails(notify(STAFF, ADMIN)); // must be in own name
+    await assertSucceeds(notify(STAFF));
+    await assertFails(notify(ADMIN)); // second press refused
+    await assertSucceeds(getDoc(doc(as(P1), "openSlots", "new3")));
+    await assertSucceeds(updateDoc(doc(as(STAFF), "openSlots", "new3"), { notifiedCount: 2 }));
+    await assertSucceeds(addDoc(collection(as(STAFF), "auditLog"), { action: "NOTIFY_SLOT", byUid: STAFF, byName: "Dr Staff", at: serverTimestamp(), detail: "x" }));
   });
   test("audit log is append-only, in own name, with server time", async () => {
     const db = as(STAFF);

@@ -14,6 +14,8 @@ data class UserProfile(
     val staffRole: String = "",
     /** Admin rights: manage staff. Staff only; set by another Admin or in the Firebase console. */
     val admin: Boolean = false,
+    /** Set when an Admin made the account with a starting password: choose your own at first sign-in. */
+    val mustChangePassword: Boolean = false,
 )
 
 enum class ServiceCategory(val label: String) {
@@ -398,7 +400,11 @@ data class AppNotification(
     val link: String = "",
 )
 
-enum class SlotStatus { OPEN, CLAIMED, FILLED, WITHDRAWN }
+/**
+ * NEW: freed, shown to staff only; no patient told yet. OPEN: a staff member pressed Notify, so waiting patients
+ * were told and can ask for it. Patients never see NEW slots (rules and queries ask for OPEN).
+ */
+enum class SlotStatus { NEW, OPEN, CLAIMED, FILLED, WITHDRAWN }
 
 /** A planned scan time freed by a cancellation, offered to patients waiting for the same scan. */
 data class OpenSlot(
@@ -412,6 +418,11 @@ data class OpenSlot(
     val claimedByName: String = "",
     val claimedAppointmentId: String = "",
     val createdAt: Long = 0L,
+    /** Who pressed Notify (uid and name), when, and how many patients were told; empty while NEW. */
+    val notifiedBy: String = "",
+    val notifiedByName: String = "",
+    val notifiedAt: Long = 0L,
+    val notifiedCount: Int = 0,
 )
 
 /** A file's contents in memory, e.g. a report PDF or a photo of a document. */

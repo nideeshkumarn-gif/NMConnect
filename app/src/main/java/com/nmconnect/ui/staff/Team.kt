@@ -133,9 +133,17 @@ class TeamViewModel(app: Application) : AndroidViewModel(app) {
 
     // Staff & roles (Admin only).
     val allStaff = staffOnly { store.allStaff() }
-    fun findByEmail(email: String, onFound: (StaffMember?) -> Unit) = act { store.findByEmail(email).onSuccess(onFound) }
     fun changeStaff(target: StaffMember, role: String? = null, staffRole: String? = null, admin: Boolean? = null, detail: String, onDone: () -> Unit = {}) =
         me()?.let { u -> act(onDone) { store.changeStaff(u, target, role, staffRole, admin, detail) } }
+    /** [onDone] gets the new colleague; when the email is already used by any account, [onExists] runs instead. */
+    fun createStaff(name: String, email: String, staffRole: String, password: String, onExists: (String) -> Unit, onDone: (StaffMember) -> Unit) =
+        me()?.let { u ->
+            act {
+                store.createStaff(u, name, email, staffRole, password)
+                    .onSuccess(onDone)
+                    .recoverCatching { if (it is TeamStore.EmailInUse) { onExists(it.email); null } else throw it }
+            }
+        }
 }
 
 /** Provided by StaffApp, so any staff card can show a "Staff notes" button. */

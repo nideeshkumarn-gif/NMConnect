@@ -37,8 +37,8 @@ import kotlinx.coroutines.tasks.await
  * Access control is enforced server-side by firestore.rules in the repo root;
  * the filters here only keep queries within what those rules allow.
  *
- * Staff accounts are not self-registered: create the user in Firebase Auth, then set
- * users/{uid}.role = "STAFF" from the Firebase console.
+ * Staff accounts are not self-registered: an Admin adds them on Staff & roles (TeamStore.createStaff), or the
+ * first Admin is set up by hand in the Firebase console (docs/FIREBASE_SETUP.md step 7).
  */
 class FirebaseRepository : Repository {
     companion object {
@@ -100,6 +100,21 @@ class FirebaseRepository : Repository {
 
     override suspend fun sendPasswordReset(email: String): Result<Unit> = runCatching {
         auth.sendPasswordResetEmail(email).await()
+        Unit
+    }
+
+    override suspend fun changePassword(current: String, new: String): Result<Unit> = runCatching {
+        val u = auth.currentUser ?: error("Please sign in again.")
+        val email = u.email ?: error("Please sign in again.")
+        try {
+            u.reauthenticate(com.google.firebase.auth.EmailAuthProvider.getCredential(email, current)).await()
+        } catch (e: Exception) {
+            if (e is com.google.firebase.auth.FirebaseAuthInvalidCredentialsException) error("Your current password isn't right. Please try again.")
+            throw e
+        }
+        u.updatePassword(new).await()
+        col("users").document(u.uid).update(mapOf("mustChangePassword" to false, "passwordChangedAt" to now())).await()
+        _currentUser.value = _currentUser.value?.copy(mustChangePassword = false)
         Unit
     }
 
@@ -226,7 +241,7 @@ class FirebaseRepository : Repository {
 
     override fun openSlots(user: UserProfile): Flow<List<OpenSlot>> =
         if (user.role == Role.STAFF)
-            listen(col("openSlots").whereIn("status", listOf(SlotStatus.OPEN.name, SlotStatus.CLAIMED.name))) { it.toSlot() }
+            listen(col("openSlots").whereIn("status", listOf(SlotStatus.NEW.name, SlotStatus.OPEN.name, SlotStatus.CLAIMED.name))) { it.toSlot() }
                 .map { l -> l.sortedBy { it.dateTime } }
         else
             // Another patient's claim (with their name) is private, so the rules only let a patient read
@@ -252,15 +267,30 @@ class FirebaseRepository : Repository {
     private suspend fun openSlotFor(a: Appointment) {
         if (!Rules.freesSlot(a)) return
         val ref = col("openSlots").document()
-        ref.set(OpenSlot(ref.id, a.type, a.dateTime, a.doctorName, a.id, SlotStatus.OPEN, "", "", "", now()).toMap()).await()
-        // Tell each patient (with the app) waiting for the same scan.
-        runCatching {
-            val waiting = col("appointments").whereEqualTo("type", a.type.name).whereEqualTo("status", AppointmentStatus.REQUESTED.name).get().await()
-                .documents.mapNotNull { runCatching { it.toAppointment() }.getOrNull() }
-                .filter { !it.isPlanned && it.patientId.isNotBlank() && it.patientId != a.patientId }
-                .distinctBy { it.patientId }
-            for (w in waiting) notify(w.patientId, Messages.slotOpenedTitle(), Messages.slotOpenedBody(a))
+        // Shown to staff only. Nobody is told until a staff member presses Notify (notifySlot).
+        ref.set(OpenSlot(ref.id, a.type, a.dateTime, a.doctorName, a.id, SlotStatus.NEW, "", "", "", now()).toMap()).await()
+    }
+
+    override suspend fun notifySlot(slot: OpenSlot): Result<Int> = runCatching {
+        val ref = col("openSlots").document(slot.id)
+        val fresh = ref.get().await().takeIf { it.exists() }?.toSlot() ?: error("This slot is no longer there.")
+        if (fresh.status != SlotStatus.NEW) error(alreadyNotified(fresh))
+        if (fresh.dateTime <= now()) error("This time has already passed.")
+        val me = _currentUser.value ?: error("Please sign in again.")
+        // The rules allow this only while the slot is still NEW, so two staff can't both send it.
+        try {
+            ref.update(mapOf("status" to SlotStatus.OPEN.name, "notifiedBy" to me.uid, "notifiedByName" to me.name, "notifiedAt" to now())).await()
+        } catch (e: Exception) {
+            error("Someone else has just notified patients about this slot.")
         }
+        val source = runCatching { col("appointments").document(fresh.sourceAppointmentId).get().await().toAppointment() }.getOrNull()
+        val waiting = col("appointments").whereEqualTo("type", fresh.type.name).whereEqualTo("status", AppointmentStatus.REQUESTED.name).get().await()
+            .documents.mapNotNull { runCatching { it.toAppointment() }.getOrNull() }
+        val to = Rules.slotRecipients(fresh, listOfNotNull(source) + waiting)
+        for (w in to) notify(w.patientId, Messages.slotOpenedTitle(), Messages.slotOpenedBody(fresh))
+        ref.update("notifiedCount", to.size).await()
+        audit("NOTIFY_SLOT", detail = "${fresh.type.label} ${Dates.dateTime(fresh.dateTime)}: told ${to.size} waiting patient" + if (to.size == 1) "" else "s")
+        to.size
     }
 
     override suspend fun planAppointments(appointments: List<Appointment>, dateTime: Long, doctorName: String): Result<Unit> = runCatching {
@@ -689,7 +719,7 @@ private fun UserProfile.toMap() = mapOf(
 )
 private fun DocumentSnapshot.toUser() = UserProfile(
     id, str("name"), str("email"), str("phone"), enumOr(getString("role"), Role.PATIENT), str("hospitalId"),
-    str("staffRole"), getBoolean("admin") == true,
+    str("staffRole"), getBoolean("admin") == true, getBoolean("mustChangePassword") == true,
 )
 
 private fun Appointment.toMap() = mapOf(
@@ -716,10 +746,12 @@ private fun OpenSlot.toMap() = mapOf(
     "type" to type.name, "dateTime" to dateTime, "doctorName" to doctorName, "sourceAppointmentId" to sourceAppointmentId,
     "status" to status.name, "claimedBy" to claimedBy, "claimedByName" to claimedByName,
     "claimedAppointmentId" to claimedAppointmentId, "createdAt" to createdAt,
+    "notifiedBy" to notifiedBy, "notifiedByName" to notifiedByName, "notifiedAt" to notifiedAt, "notifiedCount" to notifiedCount,
 )
 private fun DocumentSnapshot.toSlot() = OpenSlot(
     id, enumOr(getString("type"), ServiceType.BONE_SCAN), long("dateTime"), str("doctorName"), str("sourceAppointmentId"),
     enumOr(getString("status"), SlotStatus.OPEN), str("claimedBy"), str("claimedByName"), str("claimedAppointmentId"), long("createdAt"),
+    str("notifiedBy"), str("notifiedByName"), long("notifiedAt"), long("notifiedCount").toInt(),
 )
 
 private fun ChangeRequest.toMap() = mapOf(

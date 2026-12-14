@@ -22,6 +22,8 @@ interface Repository {
     suspend fun registerPatient(email: String, password: String, person: Person): Result<UserProfile>
     suspend fun signOut()
     suspend fun sendPasswordReset(email: String): Result<Unit>
+    /** The signed-in person changes their own password (checked against [current]) and clears mustChangePassword. */
+    suspend fun changePassword(current: String, new: String): Result<Unit>
 
     // Mobile number sign-in (patients). sendOtp returns true if the phone was verified
     // instantly without needing the code; verifyOtp returns null for a new patient who
@@ -96,6 +98,8 @@ interface Repository {
     /** Confirm a claimed slot for the patient who asked for it, or release it back to OPEN. */
     suspend fun resolveSlot(slot: OpenSlot, confirm: Boolean): Result<Unit>
     suspend fun withdrawSlot(slot: OpenSlot): Result<Unit>
+    /** Staff pressed Notify on a NEW freed slot: it opens and waiting patients are told. Once only. Returns how many were told. */
+    suspend fun notifySlot(slot: OpenSlot): Result<Int>
     suspend fun saveScanDays(days: ScanDays): Result<Unit>
     suspend fun markReportCollected(report: Report, collectedBy: String, mobile: String): Result<Unit>
     fun followUps(): Flow<List<FollowUp>>

@@ -225,7 +225,7 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
     val gammaWaiting = waiting.count { it.type.category == ServiceCategory.GAMMA }
     val opdRequests = appts.count { it.isPlanned && it.status == AppointmentStatus.REQUESTED }
     val changes = requests.count { it.status == RequestStatus.PENDING }
-    val claimed = slots.count { it.status == SlotStatus.CLAIMED }
+    val claimed = slots.count { it.status == SlotStatus.CLAIMED || (it.status == SlotStatus.NEW && it.dateTime > now) }
     val toReport = appts.count { it.status == AppointmentStatus.COMPLETED }
     val toCollect = reports.count { it.collectedAt == 0L }
     val newDocs = docs.count { !it.reviewed }
@@ -304,7 +304,7 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StatTile("Not yet confirmed", "${unconfirmed.size}", Modifier.weight(1f), "Visits in the next 2 days") { nav.navigate("unconfirmed") }
                     StatTile("Change requests", "${changes + opdRequests + claimed}", Modifier.weight(1f),
-                        "$changes change · $opdRequests OPD · $claimed slot", changes + claimed > 0) { com.nmconnect.ui.goToTab(nav, "requests", "home") }
+                        "$changes change · $opdRequests OPD · $claimed free slot", changes + claimed > 0) { com.nmconnect.ui.goToTab(nav, "requests", "home") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StatTile("Reports to publish", "$toReport", Modifier.weight(1f), "Scans done, report pending") { com.nmconnect.ui.goToTab(nav, "today", "home") }

@@ -41,6 +41,7 @@ export function Home() {
   const scanReqs = appts.filter((a) => isUnplanned(a) && isScan(a.type));
   const urgent = scanReqs.filter(isUrgent).sort(byPriority);
   const claimed = slots.filter((s) => s.status === "CLAIMED").length;
+  const toNotify = slots.filter((s) => s.status === "NEW" && s.dateTime > Date.now()).length;
   const opd = appts.filter((a) => a.status === "REQUESTED" && a.dateTime > 0).length;
   const changes = reqs.filter((r) => r.status === "PENDING").length;
   const newDocs = docs.filter((d) => !d.reviewed).length;
@@ -99,7 +100,7 @@ export function Home() {
         <Tile n={scanReqs.length} label="Scan requests to plan" sub={urgent.length ? `${urgent.length} ward / ICU / priority` : undefined} href="#planning" tone={urgent.length ? "bad" : undefined} />
         <Tile n={waitingConsults} label="Teleconsults waiting for you" href="#teleconsult" tone={waitingConsults ? "warn" : undefined} />
         <Tile n={therapySoon} label="Therapy cycles in 7 days" sub={therapyUnset ? `${therapyUnset} next cycle without a date` : undefined} href="#therapy" />
-        <Tile n={claimed} label="Freed slots asked for" href="#planning" tone={claimed ? "warn" : undefined} />
+        <Tile n={claimed} label="Freed slots asked for" sub={toNotify ? `${toNotify} free slot${toNotify === 1 ? "" : "s"} not notified yet` : undefined} href="#planning" tone={claimed || toNotify ? "warn" : undefined} />
         <Tile n={opd + changes} label="Requests" sub={`${opd} OPD · ${changes} changes`} href="#requests" tone={opd + changes ? "warn" : undefined} />
         <Tile n={toPublish} label="Reports to publish" href="#today" tone={toPublish ? "warn" : undefined} />
         <Tile n={toCollect} label="Hard copies to collect" href="#reports" />

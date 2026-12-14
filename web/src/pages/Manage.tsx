@@ -4,9 +4,10 @@ import { DAY_NAMES, Dates, Doctor } from "../model";
 import { Card, Empty, Muted, Section } from "../ui";
 import type { AuditAction, AuditEntry } from "../backend";
 import { ThemePicker } from "../theme";
+import { ChangePasswordForm } from "./ChangePassword";
 
 export function Manage() {
-  const { staff, run, busy } = useApp();
+  const { staff, run, busy, driver, user } = useApp();
   const { rows: doctors } = useCollection("doctors");
   const { rows: holidays } = useCollection("holidays");
   const [hDate, setHDate] = useState("");
@@ -64,6 +65,11 @@ export function Manage() {
         </Section>
       </div>
       <AccessLog />
+      <Section title="Your password">
+        <Card>
+          <ChangePasswordForm driver={driver} email={user.email} />
+        </Card>
+      </Section>
       <Section title="Appearance">
         <Card>
           <ThemePicker />
@@ -159,6 +165,7 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   PRINT_SCHEDULE: "Printed a schedule",
   EXPORT_LIST: "Exported a list",
   STAFF_CHANGE: "Changed staff access",
+  NOTIFY_SLOT: "Told patients of a free slot",
 };
 
 /** Who on the staff opened patients' files or took lists out of the app. Nobody can edit or delete entries. */

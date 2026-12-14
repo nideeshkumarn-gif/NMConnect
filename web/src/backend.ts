@@ -1,8 +1,9 @@
 import {
   Appointment, AppointmentStatus, ChangeRequest, Dates, Doctor, LocalFile, MAX_FILE_BYTES, Messages,
-  PatientDocument, Rules, ServiceType, Holiday, UserProfile, serviceLabel, OpenSlot, isScan, Person, Report, ScanDay, FollowUp, Source, Consult, ConsultMessage, Cycle, TherapyPlan, FollowUpRequest, NO_SCAN_DETAILS, ScanDetails,
+  PatientDocument, Rules, ServiceType, Holiday, UserProfile, serviceLabel, OpenSlot, isScan, Person, Report, ScanDay, FollowUp, Source, Consult, ConsultMessage, Cycle, TherapyPlan, FollowUpRequest, NO_SCAN_DETAILS, ScanDetails, slotRecipients,
 } from "./model";
 import type { FileMeta } from "./storage";
+import { staffRoleLabel } from "./staffRoles";
 
 export type Collection =
   | "users" | "appointments" | "changeRequests" | "reports" | "documents" | "doctors" | "holidays" | "notifications" | "openSlots" | "people" | "scanDays" | "followUps" | "consults" | "therapyPlans" | "followUpRequests" | "staffNotes" | "teamPosts" | "appMeta";
@@ -10,7 +11,7 @@ export type Collection =
 export type Row = Record<string, unknown> & { id: string };
 
 /** What the audit log records: a staff member opening a patient's file, or taking a patient list out of the app. */
-export type AuditAction = "VIEW_FILE" | "EXPORT_WORKLIST" | "PRINT_SCHEDULE" | "EXPORT_LIST" | "STAFF_CHANGE";
+export type AuditAction = "VIEW_FILE" | "EXPORT_WORKLIST" | "PRINT_SCHEDULE" | "EXPORT_LIST" | "STAFF_CHANGE" | "NOTIFY_SLOT";
 export type AuditInfo = { fileRef?: string; fileName?: string; patientId?: string; detail?: string };
 export type AuditEntry = AuditInfo & { id: string; action: AuditAction; byUid: string; byName: string; at: number };
 
@@ -42,8 +43,13 @@ export interface Driver {
   /** Everyone with a staff login, for @tagging: rows with uid, name, staffRole, admin. With `includeFormer`, also
    *  accounts whose staff access was removed (role FORMER_STAFF), for the Admin's staff page. */
   listenStaff(cb: (rows: Row[]) => void, onError: (e: Error) => void, includeFormer?: boolean): () => void;
-  /** The users/{uid} record with this email (any role), or null. */
-  findUserByEmail(email: string): Promise<Row | null>;
+  /**
+   * Admin only: makes a new login (email + starting password) without signing the Admin out, then writes its
+   * users/{uid} record (`record`). Returns the new uid. Fails with auth/email-already-in-use if the email has a login.
+   */
+  createLogin(email: string, password: string, record: Record<string, unknown>): Promise<string>;
+  /** The signed-in person changes their own password (checked against the current one) and clears mustChangePassword. */
+  changePassword(current: string, next: string): Promise<void>;
   /** The signed-in staff member. */
   currentUser(): UserProfile | null;
   get(col: Collection, id: string): Promise<Row | null>;
@@ -102,6 +108,22 @@ export class Staff {
     if (patch.role === "FORMER_STAFF") data.admin = false;
     await this.d.update("users", target.uid, data);
     this.d.audit("STAFF_CHANGE", { detail: `${target.name}: ${detail}` });
+  }
+
+  /**
+   * Admin only: adds a new colleague in one step. Makes their login with the starting password the Admin chose and
+   * gives staff access with the job title. They must change the password when they first sign in.
+   */
+  async createStaff(f: { name: string; email: string; staffRole: string; password: string }) {
+    const me = this.d.currentUser();
+    const email = f.email.trim().toLowerCase();
+    const now = Date.now();
+    const uid = await this.d.createLogin(email, f.password, {
+      name: f.name.trim(), email, phone: "", role: "STAFF", hospitalId: "", staffRole: f.staffRole, admin: false,
+      mustChangePassword: true, createdAt: now, createdBy: me?.name ?? "", staffUpdatedAt: now, staffUpdatedBy: me?.name ?? "",
+    });
+    this.d.audit("STAFF_CHANGE", { detail: `${f.name.trim()}: new staff account made (${email}) as ${staffRoleLabel(f.staffRole)}` });
+    return uid;
   }
 
   async setStatus(a: Appointment, status: AppointmentStatus, queueNumber = a.queueNumber) {
@@ -169,27 +191,55 @@ export class Staff {
     await this.notify(r.patientId, Messages.requestResolved(r, approve, staffNote));
   }
 
+  /**
+   * Puts a freed scan time on the staff's "Freed slots" list. Nobody is told yet: patients hear about it only
+   * when a staff member presses Notify (notifySlot).
+   */
   private async openSlot(a: Appointment) {
     const slot: Omit<OpenSlot, "id"> = {
-      type: a.type, dateTime: a.dateTime, doctorName: a.doctorName, sourceAppointmentId: a.id, status: "OPEN",
+      type: a.type, dateTime: a.dateTime, doctorName: a.doctorName, sourceAppointmentId: a.id, status: "NEW",
       claimedBy: "", claimedByName: "", claimedAppointmentId: "", createdAt: Date.now(),
+      notifiedBy: "", notifiedByName: "", notifiedAt: 0, notifiedCount: 0,
     };
     await this.d.add("openSlots", slot);
-    await this.tellWaiting(a);
   }
 
-  /** Tells each patient (with the app) waiting for the same scan that a time has opened up. */
-  private async tellWaiting(freed: Appointment) {
+  /**
+   * Staff pressed Notify: the slot opens in the app and each patient (with the app) waiting for the same scan gets
+   * "A time has opened up for you". Only once per slot: the rules refuse a second notify after the first one,
+   * even if two staff press it at the same moment. Returns how many patients were told.
+   */
+  async notifySlot(slot: OpenSlot): Promise<number> {
+    const fresh = (await this.d.get("openSlots", slot.id)) as unknown as OpenSlot | null;
+    if (!fresh) throw new Error("This slot is no longer there.");
+    if (fresh.status !== "NEW") {
+      const by = fresh.notifiedByName ? ` by ${fresh.notifiedByName}` : "";
+      throw new Error(fresh.notifiedAt ? `Patients were already told${by} at ${Dates.time(fresh.notifiedAt)}.` : "This slot is no longer waiting to be notified.");
+    }
+    if (slot.dateTime <= Date.now()) throw new Error("This time has already passed.");
+    const me = this.d.currentUser();
+    try {
+      await this.d.update("openSlots", slot.id, { status: "OPEN", notifiedBy: me?.uid ?? "", notifiedByName: me?.name ?? "", notifiedAt: Date.now() });
+    } catch {
+      throw new Error("Someone else has just notified patients about this slot.");
+    }
+    const source = await this.d.get("appointments", slot.sourceAppointmentId);
+    const told = await this.tellWaiting(slot, (source?.patientId as string) || "");
+    await this.d.update("openSlots", slot.id, { notifiedCount: told });
+    this.d.audit("NOTIFY_SLOT", { detail: `${serviceLabel(slot.type)} ${Dates.dateTime(slot.dateTime)}: told ${told} waiting patient${told === 1 ? "" : "s"}` });
+    return told;
+  }
+
+  /** Tells each patient (with the app) waiting for the same scan that a time has opened up. Returns how many. */
+  private async tellWaiting(slot: OpenSlot, sourcePatientId: string): Promise<number> {
     const rows = await new Promise<Row[]>((resolve) => {
       let stop: (() => void) | null = null, done = false;
-      stop = this.d.listen("appointments", (r) => { if (done) return; done = true; resolve(r); setTimeout(() => stop?.(), 0); }, () => { done = true; resolve([]); }, ["type", freed.type]);
+      stop = this.d.listen("appointments", (r) => { if (done) return; done = true; resolve(r); setTimeout(() => stop?.(), 0); }, () => { done = true; resolve([]); }, ["type", slot.type]);
     });
-    const told = new Set<string>([freed.patientId]);
-    for (const r of rows as unknown as Appointment[]) {
-      if (r.status !== "REQUESTED" || r.dateTime || !r.patientId || told.has(r.patientId)) continue;
-      told.add(r.patientId);
-      await this.notify(r.patientId, Messages.slotOpened(freed));
-    }
+    const source = { id: slot.sourceAppointmentId, patientId: sourcePatientId } as Appointment;
+    const list = slotRecipients(slot, [source, ...(rows as unknown as Appointment[])]);
+    for (const r of list) await this.notify(r.patientId, Messages.slotOpened(slot));
+    return list.length;
   }
 
   /** Gives each waiting scan request a date and time, and tells each patient. */

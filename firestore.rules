@@ -18,11 +18,12 @@ service cloud.firestore {
     function ownsNew() { return signedIn() && request.resource.data.patientId == request.auth.uid; }
 
     match /users/{uid} {
-      // An Admin gives or removes staff access, sets job titles and admin rights. Only those fields, and an
-      // Admin can't take away their own staff access or admin rights (so the department is never locked out).
+      // An Admin removes or restores staff access, sets job titles and admin rights of STAFF / FORMER_STAFF accounts
+      // only (a patient account never becomes staff: staff logins are made on Staff & roles). Only those fields, and
+      // an Admin can't take away their own staff access or admin rights (so the department is never locked out).
       function adminChangesStaff(target) {
         let after = request.resource.data;
-        return isAdmin() &&
+        return isAdmin() && resource.data.role in ['STAFF', 'FORMER_STAFF'] &&
           after.diff(resource.data).affectedKeys().hasOnly(['role', 'staffRole', 'admin', 'staffUpdatedAt', 'staffUpdatedBy']) &&
           after.role in ['STAFF', 'FORMER_STAFF'] &&
           after.get('staffRole', '') is string && after.get('admin', false) is bool &&
@@ -30,9 +31,20 @@ service cloud.firestore {
           (target != request.auth.uid || (after.role == 'STAFF' && after.get('admin', false) == true));
       }
 
+      // An Admin adds a new colleague: the Staff & roles page makes the login account, then writes this record.
+      // Always plain staff (no admin rights) who must change the starting password on first sign-in.
+      function adminCreatesStaff() {
+        let d = request.resource.data;
+        return isAdmin() &&
+          d.keys().hasOnly(['uid', 'name', 'email', 'phone', 'role', 'hospitalId', 'staffRole', 'admin', 'mustChangePassword',
+            'createdAt', 'createdBy', 'staffUpdatedAt', 'staffUpdatedBy']) &&
+          d.role == 'STAFF' && d.name is string && d.name.size() > 0 && d.email is string && d.email.size() > 3 &&
+          d.get('staffRole', '') is string && d.get('admin', false) == false && d.mustChangePassword == true;
+      }
+
       allow read: if signedIn() && (request.auth.uid == uid || isStaff());
-      // Patients register themselves; nobody can make themselves staff from the app.
-      allow create: if signedIn() && request.auth.uid == uid && request.resource.data.role == 'PATIENT';
+      // Patients register themselves; nobody can make themselves staff from the app. Only an Admin adds staff.
+      allow create: if (signedIn() && request.auth.uid == uid && request.resource.data.role == 'PATIENT') || adminCreatesStaff();
       // Own profile: never the staff fields (role, job title, admin rights).
       allow update: if (signedIn() && request.auth.uid == uid &&
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'staffRole', 'admin'])) ||
@@ -126,14 +138,22 @@ service cloud.firestore {
       allow write: if isStaff();
     }
 
-    // Planned scan times freed by a cancellation. Patients waiting for the same scan may claim one
-    // (OPEN -> CLAIMED with their own uid); staff then confirm it or release it.
-    // Patients see open times and their own claim, never another patient's claim (it holds their name).
+    // Planned scan times freed by a cancellation. A freed time starts as NEW (staff only); patients are told
+    // only when a staff member presses Notify (NEW -> OPEN, with notifiedBy/notifiedAt). Patients waiting for
+    // the same scan may then claim it (OPEN -> CLAIMED with their own uid); staff confirm it or release it.
+    // Patients see open times and their own claim, never a NEW slot or another patient's claim (it holds their name).
+    function notifyOnce() {
+      // Notify happens once: setting notifiedAt is allowed only while the slot is still NEW, so a second
+      // press (or two staff at the same moment) is refused.
+      return !('notifiedAt' in request.resource.data.diff(resource.data).affectedKeys()) ||
+        (resource.data.status == 'NEW' && request.resource.data.status == 'OPEN' &&
+         request.resource.data.notifiedBy == request.auth.uid);
+    }
     match /openSlots/{id} {
       allow read: if isStaff() || (signedIn() &&
         (resource.data.status == 'OPEN' || resource.data.get('claimedBy', '') == request.auth.uid));
       allow create, delete: if isStaff();
-      allow update: if isStaff() ||
+      allow update: if (isStaff() && notifyOnce()) ||
         (signedIn() && resource.data.status == 'OPEN' && request.resource.data.status == 'CLAIMED' &&
          request.resource.data.claimedBy == request.auth.uid &&
          get(/databases/$(database)/documents/appointments/$(request.resource.data.claimedAppointmentId)).data.patientId == request.auth.uid &&
@@ -226,7 +246,7 @@ service cloud.firestore {
       allow read: if isAdmin();
       allow create: if isStaff() && request.resource.data.byUid == request.auth.uid &&
         request.resource.data.at == request.time &&
-        request.resource.data.action in ['VIEW_FILE', 'EXPORT_WORKLIST', 'PRINT_SCHEDULE', 'EXPORT_LIST', 'STAFF_CHANGE'] &&
+        request.resource.data.action in ['VIEW_FILE', 'EXPORT_WORKLIST', 'PRINT_SCHEDULE', 'EXPORT_LIST', 'STAFF_CHANGE', 'NOTIFY_SLOT'] &&
         request.resource.data.keys().hasOnly(['action', 'byUid', 'byName', 'at', 'fileRef', 'fileName', 'patientId', 'detail']);
       allow update, delete: if false;
     }

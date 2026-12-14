@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useApp, useCollection } from "../data";
 import {
   Appointment, CATEGORY_LABEL, Dates, OpenSlot, Rules, SERVICE_TYPES, ServiceType, Source, byPriority, dayKind, isScan, isUnplanned,
-  isUrgent, scanDayFor, serviceLabel,
+  isUrgent, scanDayFor, serviceLabel, slotRecipients,
 } from "../model";
 import { Card, Empty, Modal, Muted, OpenFileButton, PriorityFields, PriorityTag, Section } from "../ui";
 import { PlanningCalendar } from "./Calendar";
@@ -31,7 +31,7 @@ export function Planning() {
   // Groups with ICU / ward / priority patients first, then the biggest groups.
   const ordered = [...groups.entries()].sort((a, b) => Number(!a[1].some(isUrgent)) - Number(!b[1].some(isUrgent)) || b[1].length - a[1].length);
   const liveSlots = slots
-    .filter((s) => (s.status === "OPEN" || s.status === "CLAIMED") && s.dateTime >= Dates.today())
+    .filter((s) => (s.status === "NEW" || s.status === "OPEN" || s.status === "CLAIMED") && s.dateTime >= Dates.today())
     .sort((a, b) => a.dateTime - b.dateTime);
 
   return (
@@ -78,11 +78,11 @@ export function Planning() {
       {liveSlots.length > 0 && (
         <Section title="Freed slots from cancellations" count={liveSlots.length}>
           <Card>
-            <Muted>When a planned scan is cancelled, moved or unplanned, its time is offered in the app to patients waiting for the same scan. If a patient asks for it, give it to them or turn it down. You can also give an open time to a waiting patient yourself.</Muted>
+            <Muted>When a planned scan is cancelled, moved or unplanned, its time appears here. Patients are not told until you press Notify: then everyone with the app waiting for the same scan gets “A time has opened up for you”. If a patient asks for it, give it to them or turn it down. You can also give a free time to a waiting patient yourself.</Muted>
             <table className="table">
               <thead><tr><th>When</th><th>Scan</th><th>Status</th><th /></tr></thead>
               <tbody>
-                {liveSlots.map((s) => <SlotRow key={s.id} slot={s} waiting={groups.get(s.type) ?? []} />)}
+                {liveSlots.map((s) => <SlotRow key={s.id} slot={s} waiting={groups.get(s.type) ?? []} appts={appts} />)}
               </tbody>
             </table>
           </Card>
@@ -100,9 +100,11 @@ export function Planning() {
   );
 }
 
-function SlotRow({ slot, waiting }: { slot: OpenSlot; waiting: Appointment[] }) {
+function SlotRow({ slot, waiting, appts }: { slot: OpenSlot; waiting: Appointment[]; appts: Appointment[] }) {
   const { staff, run, busy } = useApp();
   const [pick, setPick] = useState("");
+  const [asking, setAsking] = useState(false);
+  const isNew = slot.status === "NEW";
   return (
     <tr className={slot.status === "CLAIMED" ? "row-hl" : ""}>
       <td className="nowrap">{Dates.dateTime(slot.dateTime)}</td>
@@ -110,9 +112,13 @@ function SlotRow({ slot, waiting }: { slot: OpenSlot; waiting: Appointment[] }) 
       <td>
         {slot.status === "CLAIMED"
           ? <><b>{slot.claimedByName}</b> would like this time</>
-          : <span className="chip chip-confirmed">Open · {waiting.length} waiting</span>}
+          : isNew
+            ? <span className="chip chip-requested">Free · not notified yet · {waiting.length} waiting</span>
+            : <span className="chip chip-confirmed">Open · {waiting.length} waiting</span>}
+        {slot.notifiedAt > 0 && <div><Muted>Notified by {slot.notifiedByName || "staff"} at {Dates.time(slot.notifiedAt)}, {Dates.date(slot.notifiedAt)} · {slot.notifiedCount} told</Muted></div>}
       </td>
       <td className="actions">
+        {asking && <NotifyDialog slot={slot} appts={appts} waiting={waiting} onClose={() => setAsking(false)} />}
         {slot.status === "CLAIMED" ? (
           <>
             <button disabled={busy} onClick={() => run(() => staff.fillSlot(slot), `Confirmed for ${slot.claimedByName}. They have been told.`)}>Give it to {slot.claimedByName.split(" ")[0]}</button>
@@ -120,6 +126,7 @@ function SlotRow({ slot, waiting }: { slot: OpenSlot; waiting: Appointment[] }) 
           </>
         ) : (
           <>
+            {isNew && <button disabled={busy} onClick={() => setAsking(true)} title="Tell the waiting patients that this time is free">Notify…</button>}
             {waiting.length > 0 && (
               <>
                 <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label="Give to a waiting patient">
@@ -128,6 +135,7 @@ function SlotRow({ slot, waiting }: { slot: OpenSlot; waiting: Appointment[] }) 
                 </select>
                 <button
                   disabled={busy || !pick}
+                  className={isNew ? "btn-outline" : undefined}
                   onClick={() => {
                     const a = waiting.find((x) => x.id === pick);
                     if (a) run(() => staff.giveSlot(slot, a), `Booked for ${a.patientName}. They have been told.`).then(() => setPick(""));
@@ -137,11 +145,42 @@ function SlotRow({ slot, waiting }: { slot: OpenSlot; waiting: Appointment[] }) 
                 </button>
               </>
             )}
-            <button disabled={busy} className="btn-text" onClick={() => confirm("Stop offering this slot?") && run(() => staff.withdrawSlot(slot), "Slot withdrawn.")}>Withdraw</button>
+            <button disabled={busy} className="btn-text" onClick={() => confirm(isNew ? "Remove this free slot without telling anyone?" : "Stop offering this slot?") && run(() => staff.withdrawSlot(slot), "Slot withdrawn.")}>Withdraw</button>
           </>
         )}
       </td>
     </tr>
+  );
+}
+
+/** Asks before telling patients about a free slot, and shows exactly who will be told. */
+function NotifyDialog({ slot, appts, waiting, onClose }: { slot: OpenSlot; appts: Appointment[]; waiting: Appointment[]; onClose: () => void }) {
+  const { staff, run, busy } = useApp();
+  const to = slotRecipients(slot, appts);
+  const noApp = waiting.filter((a) => !a.patientId).length;
+  return (
+    <Modal title="Tell waiting patients about this time?" onClose={onClose}>
+      <p><b>{serviceLabel(slot.type)}</b> on <b>{Dates.dateTime(slot.dateTime)}</b></p>
+      {to.length ? (
+        <>
+          <p>These {to.length} patient{to.length === 1 ? "" : "s"} will get “A time has opened up for you” in the app, and can ask for it:</p>
+          <ul className="notify-list">{to.map((a) => <li key={a.id}>{a.patientName}{a.source && a.source !== "OPD" ? <span className="muted"> · {a.source === "WARD" ? "Ward" : a.source}</span> : null}</li>)}</ul>
+        </>
+      ) : (
+        <p>No one waiting for this scan has the app, so no message will go out. The time will still show as open.</p>
+      )}
+      {noApp > 0 && <Muted>{noApp} waiting patient{noApp === 1 ? " has" : "s have"} no app login and won't be told; use “Give to…” to book them yourself.</Muted>}
+      <p><Muted>This can be sent only once for this slot.</Muted></p>
+      <div className="row">
+        <button
+          disabled={busy}
+          onClick={() => run(async () => { const n = await staff.notifySlot(slot); onClose(); return n; }, to.length ? `Patients told. They can now ask for this time.` : "The time is now open.")}
+        >
+          {to.length ? `Notify ${to.length} patient${to.length === 1 ? "" : "s"}` : "Open the time"}
+        </button>
+        <button className="btn-outline" onClick={onClose}>Cancel</button>
+      </div>
+    </Modal>
   );
 }
 

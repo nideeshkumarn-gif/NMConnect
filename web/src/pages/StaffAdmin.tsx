@@ -3,10 +3,12 @@ import type { Row } from "../backend";
 import { useApp } from "../data";
 import { STAFF_ROLES, staffRoleLabel } from "../staffRoles";
 import { Card, Empty, Muted, Section } from "../ui";
+import { passwordHint, startingPassword } from "../password";
 
 /*
- * Staff & roles (Admin only). Lists everyone with a staff login, sets their job title and admin rights, gives an
- * existing NMConnect account staff access by email, and removes or restores access. The database rules allow these
+ * Staff & roles (Admin only). Adds a new colleague (login + staff access in one step, with a starting password they
+ * change at first sign-in), lists everyone with a staff login, sets their job title and admin rights, and removes or
+ * restores access. Staff logins are always made here; a patient account never becomes a staff one. The database rules allow these
  * changes only for an Admin (users/{uid}.admin == true), so this page is a convenience, not the lock.
  */
 
@@ -134,58 +136,91 @@ function FormerRow({ m }: { m: Member }) {
   );
 }
 
-/** Gives staff access to an account that already exists (the person signed up once in the patient app). */
+/**
+ * Add a new colleague in one step: name, email, job title and a starting password. This makes their login and gives
+ * staff access together; they choose their own password the first time they sign in.
+ */
 function AddStaff() {
-  const { driver, staff, run, busy } = useApp();
+  const { staff, run, busy } = useApp();
+  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [found, setFound] = useState<Member | null | "none">(null);
   const [title, setTitle] = useState("");
-  const [looking, setLooking] = useState(false);
+  const [password, setPassword] = useState(() => startingPassword());
+  const [show, setShow] = useState(true);
+  const [inUse, setInUse] = useState("");
+  const [made, setMade] = useState<{ name: string; email: string; password: string; title: string } | null>(null);
 
-  const find = async (e: React.FormEvent) => {
+  const emailOk = /^[^\s@]+@[^\s@]+$/.test(email.trim());
+  const hint = password ? passwordHint(password, email) : "Please type a starting password or press Make one.";
+  const ready = name.trim() && emailOk && title && !hint;
+
+  const add = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim()) return;
-    setLooking(true);
-    try {
-      const r = await driver.findUserByEmail(email);
-      setFound(r ? toMember(r) : "none");
-      setTitle(r ? String(r.staffRole ?? "") : "");
-    } catch { setFound("none"); } finally { setLooking(false); }
+    if (!ready) return;
+    setInUse("");
+    const f = { name: name.trim(), email: email.trim().toLowerCase(), staffRole: title, password };
+    let already = false;
+    const ok = await run(async () => {
+      try { await staff.createStaff(f); } catch (err) {
+        if (String((err as { code?: string }).code ?? "").includes("email-already-in-use")) { already = true; return; }
+        throw err;
+      }
+    }, undefined);
+    if (already) { setInUse(f.email); return; }
+    if (ok) {
+      setMade({ ...f, title: staffRoleLabel(title) });
+      setName(""); setEmail(""); setTitle(""); setPassword(startingPassword()); setShow(true);
+    }
   };
 
   return (
-    <Section title="Add a staff member">
+    <Section title="Add new staff">
       <Card>
-        <form className="row" onSubmit={find}>
-          <input type="email" placeholder="Their email, as they signed up" value={email} onChange={(e) => { setEmail(e.target.value); setFound(null); }} style={{ flex: 1 }} aria-label="Email" />
-          <button type="submit" className="btn-outline" disabled={looking || !email.trim()}>{looking ? "Looking…" : "Find"}</button>
-        </form>
-        {found === null && (
-          <Muted>
-            They first make an NMConnect account once: on the patient app or the iPhone page, with their own email and password.
-            Then find them here, pick a job title and give staff access. They then sign in to the staff app or this dashboard.
-          </Muted>
-        )}
-        {found === "none" && <Empty>No account with that email yet. Ask them to sign up once in the patient app (or the iPhone page) with this email, then try again.</Empty>}
-        {found && found !== "none" && (
-          found.role === "STAFF" ? (
-            <Muted>{found.name || found.email} is already on the staff{found.staffRole ? ` (${staffRoleLabel(found.staffRole)})` : ""}. Change the job title in the list below.</Muted>
-          ) : (
-            <div className="row">
-              <span><b>{found.name || found.email}</b> <Muted>{found.email}{found.role === "FORMER_STAFF" ? " · staff access removed earlier" : " · patient account"}</Muted></span>
+        <form onSubmit={add}>
+          <div className="form-grid">
+            <label className="field"><span>Full name</span>
+              <input value={name} onChange={(e) => { setName(e.target.value); setMade(null); }} placeholder="e.g. Arun Kumar" autoComplete="off" />
+            </label>
+            <label className="field"><span>Email (they sign in with this)</span>
+              <input type="email" value={email} onChange={(e) => { setEmail(e.target.value); setInUse(""); setMade(null); }} placeholder="name@example.com" autoComplete="off" spellCheck={false} />
+            </label>
+            <label className="field"><span>Job title</span>
               <RoleSelect value={title} onChange={setTitle} label="Job title" />
-              <button
-                disabled={busy || !title}
-                onClick={async () => {
-                  const ok = await run(() => staff.changeStaff(found, { role: "STAFF", staffRole: title }, `staff access given as ${staffRoleLabel(title)}`),
-                    `${found.name || found.email} is now on the staff as ${staffRoleLabel(title)}.`);
-                  if (ok) { setEmail(""); setFound(null); setTitle(""); }
-                }}
-              >
-                Give staff access
-              </button>
+            </label>
+            <label className="field"><span>Starting password</span>
+              <span className="pw">
+                <input type={show ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" spellCheck={false} aria-label="Starting password" />
+                <button type="button" className="btn-text" onClick={() => setShow(!show)} aria-pressed={show}>{show ? "Hide" : "Show"}</button>
+              </span>
+            </label>
+          </div>
+          {password && hint && <div className="notice">{hint}</div>}
+          <div className="row">
+            <button type="submit" disabled={busy || !ready}>{busy ? "Adding…" : "Add staff member"}</button>
+            <button type="button" className="btn-outline" onClick={() => { setPassword(startingPassword()); setShow(true); }}>Make a new password</button>
+          </div>
+          <Muted>
+            This makes their login and gives staff access in one step. Give them the email and starting password in person.
+            The first time they sign in (this dashboard or the Staff app) they must choose their own password.
+          </Muted>
+        </form>
+        {made && (
+          <div className="handover" role="status">
+            <b>{made.name} is added as {made.title}.</b>
+            <div>Email: <code>{made.email}</code></div>
+            <div>Starting password: <code>{made.password}</code></div>
+            <Muted>Write these down for them now; the password isn't shown again. They sign in at this dashboard or in the NMConnect Staff app.</Muted>
+            <div className="row">
+              <button type="button" className="btn-outline" onClick={() => navigator.clipboard?.writeText(`NMConnect staff sign-in\nEmail: ${made.email}\nStarting password: ${made.password}\nYou will be asked to choose your own password when you first sign in.`)}>Copy</button>
+              <button type="button" className="btn-text" onClick={() => setMade(null)}>Done</button>
             </div>
-          )
+          </div>
+        )}
+        {inUse && (
+          <div className="notice">
+            <b>{inUse}</b> is already in use by another NMConnect account, so it can't be used for a staff login.
+            Please use a different work email for this colleague.
+          </div>
         )}
       </Card>
     </Section>
