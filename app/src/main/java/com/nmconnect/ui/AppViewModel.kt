@@ -218,7 +218,7 @@ class AppViewModel : ViewModel() {
     /** Confirms suggested FDG dates, one patient at a time; each patient is told. */
     fun confirmSuggestions(list: List<Pair<Appointment, Long>>, onDone: () -> Unit = {}) =
         act(if (list.size == 1) "Planned, and the patient has been notified." else "Planned ${list.size} patients. Each has been notified.", onDone) {
-            for ((a, at) in list) repo.planAppointments(listOf(a), at, "").onFailure { return@act Result.failure(Exception("${a.patientName}: ${it.message}")) }
+            for ((a, at) in list) repo.planAppointments(listOf(a), at, "").onFailure { return@act Result.failure<Unit>(Exception("${a.patientName}: ${it.message}")) }
             Result.success(Unit)
         }
 
