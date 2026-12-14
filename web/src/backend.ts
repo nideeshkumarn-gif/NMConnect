@@ -5,6 +5,7 @@ import {
 import type { FileMeta } from "./storage";
 import { staffRoleLabel } from "./staffRoles";
 import { fillBlanks } from "./linking";
+import { describeChanges, personChanges } from "./personEdit";
 
 /** Records that belong to one patient profile (personId) and move with it when staff link it to an app account. */
 const PERSON_RECORDS = ["appointments", "reports", "followUpRequests", "followUps", "therapyPlans"] as const;
@@ -18,7 +19,7 @@ export type Collection =
 export type Row = Record<string, unknown> & { id: string };
 
 /** What the audit log records: a staff member opening a patient's file, or taking a patient list out of the app. */
-export type AuditAction = "VIEW_FILE" | "EXPORT_WORKLIST" | "PRINT_SCHEDULE" | "EXPORT_LIST" | "STAFF_CHANGE" | "NOTIFY_SLOT" | "LINK_PATIENT" | "UNLINK_PATIENT";
+export type AuditAction = "VIEW_FILE" | "EXPORT_WORKLIST" | "PRINT_SCHEDULE" | "EXPORT_LIST" | "STAFF_CHANGE" | "NOTIFY_SLOT" | "LINK_PATIENT" | "UNLINK_PATIENT" | "EDIT_PATIENT";
 export type AuditInfo = { fileRef?: string; fileName?: string; patientId?: string; detail?: string };
 export type AuditEntry = AuditInfo & { id: string; action: AuditAction; byUid: string; byName: string; at: number };
 
@@ -393,9 +394,42 @@ export class Staff {
     return this.d.set("people", null, { ...rest, createdAt: Date.now() });
   }
 
+  /**
+   * Staff correct a patient's details (typos in name, mobile, age, sex and so on). Only the patient fields change:
+   * the app account and link details are never touched, so linking keeps working. A corrected name is copied to
+   * the patient's scans, reports, follow-ups and therapy plans that still show the old name. Each change goes into
+   * the audit log. Returns the profile id (an older account without a profile gets one).
+   */
+  async editPerson(before: Person, after: Person): Promise<string> {
+    if (!after.name.trim()) throw new Error("Please enter the patient's name.");
+    const changes = personChanges(before, after);
+    if (!changes.length) return before.id;
+    const patch: Record<string, unknown> = {};
+    for (const c of changes) patch[c.field] = after[c.field] ?? "";
+    let id = before.id;
+    if (id) {
+      const fresh = await this.d.get("people", id);
+      if (!fresh) throw new Error("This patient record is no longer there.");
+      if (fresh.mergedInto) throw new Error("This record was joined to the patient's app profile. Please edit that profile instead.");
+      await this.d.update("people", id, patch);
+    } else {
+      id = await this.savePerson({ ...after, id: "", accountId: before.accountId });
+    }
+    const oldName = before.name.trim();
+    const newName = after.name.trim();
+    if (oldName !== newName) {
+      for (const col of PERSON_RECORDS) {
+        const rows = before.id ? await this.d.query(col, "personId", before.id) : [];
+        for (const r of rows) if (r.patientName === before.name || r.patientName === oldName) await this.d.update(col, r.id, { patientName: newName });
+      }
+    }
+    this.d.audit("EDIT_PATIENT", { patientId: before.accountId, detail: `${newName}: ${describeChanges(changes)}` });
+    return id;
+  }
+
   /** Staff fill in missing patient and scan details for the worklist. */
-  async saveDetails(a: Appointment, person: Person, details: ScanDetails, source: Source) {
-    const personId = await this.savePerson(person);
+  async saveDetails(a: Appointment, person: Person, details: ScanDetails, source: Source, before?: Person) {
+    const personId = before?.id && before.id === person.id ? await this.editPerson(before, person) : await this.savePerson(person);
     await this.d.update("appointments", a.id, { ...details, source, personId, patientName: person.name || a.patientName });
   }
 

@@ -322,4 +322,13 @@ describe("linking a reception patient to their app account", () => {
     await assertFails(getDoc(doc(as(P1), "reports", "rr1")));
     await assertFails(getDoc(doc(as(P1), "files", "rp1", "chunks", "0")));
   });
+  test("staff correct a patient's details and log it; patients can't write the log", async () => {
+    await seedReception();
+    const s = as(STAFF);
+    await assertSucceeds(updateDoc(doc(s, "people", "rec1"), { name: "Ravi K Menon", mobile: "9000000008" }));
+    await assertSucceeds(updateDoc(doc(s, "appointments", "ra1"), { patientName: "Ravi K Menon" }));
+    await assertSucceeds(addDoc(collection(s, "auditLog"), { action: "EDIT_PATIENT", byUid: STAFF, byName: "Dr Staff", at: serverTimestamp(), detail: "name: Ravi Menon → Ravi K Menon" }));
+    await assertFails(addDoc(collection(as(P1), "auditLog"), { action: "EDIT_PATIENT", byUid: P1, byName: "P", at: serverTimestamp(), detail: "x" }));
+    await assertFails(updateDoc(doc(as(P1), "people", "rec1"), { name: "Someone else" }));
+  });
 });

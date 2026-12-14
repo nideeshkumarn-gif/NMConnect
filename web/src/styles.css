@@ -636,3 +636,12 @@ label.check input { margin-top: 3px; }
 .link-check { display: flex; gap: 10px; align-items: flex-start; margin: 14px 0 6px; }
 .link-check input { margin-top: 4px; width: auto; }
 .link-note { margin-top: 2px; }
+
+/* Edit patient: what will change, shown before saving */
+.edit-changes { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); font-size: 13px; }
+.edit-changes ul { margin: 4px 0 0; padding-left: 18px; }
+.edit-changes s { color: var(--muted); }
+.pt-name-line { display: flex; align-items: center; gap: 6px; }
+.pt-name-line .icon-btn { padding: 2px 5px; min-height: 0; }
+/* A question asked from inside a dialog (e.g. Edit patient) sits on top of that dialog. */
+.modal-back:has(> .modal.ask) { z-index: 20; }

@@ -506,8 +506,37 @@ class FirebaseRepository : Repository {
         notify(appointment.patientId, Messages.followUpTitle(), Messages.followUpBody(r.message))
     }
 
+    override suspend fun editPersonByStaff(before: Person, after: Person): Result<Unit> = runCatching {
+        if (after.name.isBlank()) error("Please enter the patient's name.")
+        if (before.id.isBlank()) error("This patient has no profile yet. Please use Details on one of their scans.")
+        val changes = personChanges(before, after)
+        if (changes.isEmpty()) return@runCatching
+        val ref = col("people").document(before.id)
+        val fresh = ref.get().await()
+        if (!fresh.exists()) error("This patient record is no longer there.")
+        if (!fresh.getString("mergedInto").isNullOrBlank()) error("This record was joined to the patient's app profile. Please edit that profile instead.")
+        // Only the fields that changed: the app account and the link details stay as they are.
+        val full = after.toMap()
+        ref.update(changes.associate { it.field to full.getValue(it.field) }).await()
+        copyNewName(before, after)
+        audit("EDIT_PATIENT", patientId = before.accountId, detail = "${after.name.trim()}: ${describeChanges(changes)}")
+    }
+
+    /** A corrected name also shows on the patient's records that still carry the old spelling. */
+    private suspend fun copyNewName(before: Person, after: Person) {
+        val newName = after.name.trim()
+        if (before.id.isBlank() || before.name.trim() == newName) return
+        for (c in listOf("appointments", "reports", "followUpRequests", "followUps", "therapyPlans")) {
+            for (d in col(c).whereEqualTo("personId", before.id).get().await().documents) {
+                val n = d.getString("patientName") ?: continue
+                if (n.trim() == before.name.trim()) d.reference.update("patientName", newName).await()
+            }
+        }
+    }
+
     override suspend fun saveScanDetails(appointment: Appointment, person: Person): Result<Unit> = runCatching {
         val ref = if (person.id.isBlank()) col("people").document() else col("people").document(person.id)
+        val before = if (person.id.isBlank()) null else ref.get().await().takeIf { it.exists() }?.toPerson()
         val p = person.copy(
             id = ref.id,
             accountId = if (person.id.isBlank()) appointment.patientId else person.accountId,
@@ -524,6 +553,13 @@ class FirebaseRepository : Repository {
                 "petCategory" to appointment.petCategory,
             )
         ).await()
+        if (before != null) {
+            val changes = personChanges(before, p)
+            if (changes.isNotEmpty()) {
+                copyNewName(before, p)
+                audit("EDIT_PATIENT", patientId = p.accountId, detail = "${p.name.trim()}: ${describeChanges(changes)}")
+            }
+        }
     }
 
     override suspend fun addScanPatient(person: Person, appointment: Appointment): Result<Unit> = runCatching {

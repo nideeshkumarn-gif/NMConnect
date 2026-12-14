@@ -82,7 +82,7 @@ private val tabs = listOf(
 
 private val titles = mapOf(
     "home" to "Dashboard", "calendar" to "Planning calendar", "collect" to "Report collection",
-    "followups" to "Follow-ups", "followup" to "Follow-up", "fu" to "Follow-up request", "details" to "Patient & scan details", "addscan" to "Add a patient", "unconfirmed" to "Next 2 days",
+    "followups" to "Follow-ups", "followup" to "Follow-up", "fu" to "Follow-up request", "details" to "Patient & scan details", "editperson" to "Edit patient", "addscan" to "Add a patient", "unconfirmed" to "Next 2 days",
     "consults" to "Teleconsultations", "consult" to "Teleconsultation", "advice" to "Advice & prescription",
     "therapy" to "Therapy planning", "therapyplan" to "Therapy plan",
     "today" to "Day list", "requests" to "Requests", "patients" to "Patients & documents", "manage" to "Manage & settings",
@@ -111,6 +111,7 @@ fun StaffApp(vm: AppViewModel) {
             composable("home") { DashboardScreen(vm, nav, padding) }
             composable("calendar") { PlanningCalendarScreen(vm, nav, padding) }
             composable("details/{id}") { e -> ScanDetailsScreen(vm, nav, padding, e.arguments?.getString("id").orEmpty()) }
+            composable("editperson/{id}") { e -> EditPersonScreen(vm, nav, padding, e.arguments?.getString("id").orEmpty()) }
             composable("addscan/{type}/{day}") { e ->
                 AddScanPatientScreen(vm, nav, padding, e.arguments?.getString("type").orEmpty(), e.arguments?.getString("day")?.toLongOrNull() ?: 0L)
             }
@@ -488,7 +489,10 @@ private fun PatientsScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
                         Muted(listOf(r.hospitalId, r.phone).filter { it.isNotBlank() }.joinToString(" · ") +
                             if (r.person?.addedByStaff == true) " · Added at reception" else "")
                         scans.forEach { PlanBadge(it) }
-                        if (r.accountId.isNotBlank()) TextButton(onClick = { nav.navigate("schedule/${r.accountId}") }) { Text("Schedule scan / therapy") }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            r.person?.let { p -> TextButton(onClick = { nav.navigate("editperson/${p.id}") }) { Text("Edit details") } }
+                            if (r.accountId.isNotBlank()) TextButton(onClick = { nav.navigate("schedule/${r.accountId}") }) { Text("Schedule scan / therapy") }
+                        }
                     }
                 }
             }

@@ -4,8 +4,8 @@ import {
   Appointment, CATEGORY_LABEL, isScan, isUnplanned, Dates, MOBILITY_LABEL, PERSON_CATEGORY_LABEL, Person, RELATION_LABEL, Rules, SERVICE_TYPES,
   SEX_LABEL, ServiceCategory, ServiceType, Source, serviceLabel,
 } from "../model";
-import { Badge, Card, Chips, Empty, Modal, Muted, PriorityFields, ScanChips, StatusChip } from "../ui";
-import { ReceptionAddDialog } from "./ScanDetails";
+import { Badge, Card, IconButton, Chips, Empty, Modal, Muted, PriorityFields, ScanChips, StatusChip } from "../ui";
+import { EditPersonDialog, ReceptionAddDialog } from "./ScanDetails";
 import { LinkBanner, LinkDialog, LinkedNote } from "./Linking";
 
 /**
@@ -70,6 +70,7 @@ export function Patients() {
   const [adding, setAdding] = useState(false);
   const [filter, setFilter] = useState<"ALL" | PlanState>("ALL");
   const [linkFor, setLinkFor] = useState<Person | null>(null);
+  const [editFor, setEditFor] = useState<Person | null>(null);
   const { rows: allPeople } = useCollection("people");
   const mergedOf = (p: Person) => (p.id ? allPeople.filter((x) => x.mergedInto === p.id) : []);
 
@@ -108,7 +109,7 @@ export function Patients() {
                 const tone = scans.some((a) => planState(a) === "unplanned") ? "pl-row-unplanned" : scans.length ? "pl-row-planned" : "";
                 return [
                   <tr key={k} className={tone}>
-                    <td className="pt-name"><b>{p.name}</b>{p.relation !== "SELF" && <Muted>{RELATION_LABEL[p.relation]} of {p.servingName || "account holder"}</Muted>}{p.addedByStaff && !p.accountId && (
+                    <td className="pt-name"><div className="pt-name-line"><b>{p.name}</b><IconButton sym="edit" label={`Edit ${p.name}'s details`} onClick={() => setEditFor(p)} /></div>{p.relation !== "SELF" && <Muted>{RELATION_LABEL[p.relation]} of {p.servingName || "account holder"}</Muted>}{p.addedByStaff && !p.accountId && (
                       <div className="muted">Added at reception · no app yet <button className="btn-text" onClick={() => setLinkFor(p)} title="The patient has the app now: add these records to it">Link to app</button></div>
                     )}
                     {p.linkedAccountId && <LinkedNote rec={p} />}
@@ -151,6 +152,7 @@ export function Patients() {
       {scheduleFor && <Schedule patient={scheduleFor} onClose={() => setScheduleFor(null)} />}
       {adding && <ReceptionAddDialog onClose={() => setAdding(false)} />}
       {linkFor && <LinkDialog rec={linkFor} onClose={() => setLinkFor(null)} />}
+      {editFor && <EditPersonDialog person={editFor} onClose={() => setEditFor(null)} />}
     </>
   );
 }

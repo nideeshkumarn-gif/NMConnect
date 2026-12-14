@@ -105,6 +105,64 @@ fun ScanDetailsScreen(vm: AppViewModel, nav: NavHostController, padding: Padding
     }
 }
 
+/**
+ * Staff correct a patient's details after they were added (typos in name, mobile, age, sex...). Shows what will change;
+ * a patient who uses the app gets an extra check first. Every change goes to the audit log.
+ */
+@Composable
+fun EditPersonScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues, id: String) {
+    val people by vm.people.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    val before = people.firstOrNull { it.id == id && id.isNotEmpty() }
+    if (before == null) { Muted("Loading…"); return }
+    val pf = rememberPersonForm(before, key = "edit$id")
+    val after = pf.build()
+    val changes = com.nmconnect.data.personChanges(before, after)
+    var confirm by remember { mutableStateOf("") }
+    val save = { vm.editPersonByStaff(before, after) { nav.popBackStack() } }
+    LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            InfoCard {
+                Text(before.name, fontWeight = FontWeight.SemiBold)
+                Muted(
+                    when {
+                        before.accountId.isNotBlank() -> "This patient uses the app and sees these details there. "
+                        before.addedByStaff -> "Added at reception, not on the app yet. "
+                        else -> ""
+                    } + "A corrected name also shows on their scans and reports. Every change is written to the access log.",
+                )
+            }
+        }
+        item { PersonFields(pf, askRelation = true) }
+        item {
+            InfoCard {
+                if (changes.isEmpty()) Muted("No changes yet.")
+                else {
+                    Text("${changes.size} change" + (if (changes.size == 1) "" else "s") + ":", fontWeight = FontWeight.SemiBold)
+                    changes.forEach { Text("${it.label}: ${it.from.ifBlank { "blank" }} → ${it.to.ifBlank { "blank" }}") }
+                }
+            }
+        }
+        item {
+            Button(
+                enabled = !busy && pf.name.isNotBlank() && changes.isNotEmpty(),
+                onClick = {
+                    val w = com.nmconnect.data.editWarning(before, after)
+                    if (w.isNotEmpty()) confirm = w else save()
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Save changes") }
+        }
+    }
+    if (confirm.isNotEmpty()) AlertDialog(
+        onDismissRequest = { confirm = "" },
+        title = { Text("Save changes to ${before.name}?") },
+        text = { Text(confirm) },
+        confirmButton = { Button(enabled = !busy, onClick = { confirm = ""; save() }) { Text("Checked, save") } },
+        dismissButton = { TextButton(onClick = { confirm = "" }) { Text("Cancel") } },
+    )
+}
+
 /** Add a patient for a scan by hand: an existing patient's profile, or someone without the app. */
 @Composable
 fun AddScanPatientScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues, typeName: String, epochDay: Long) {
