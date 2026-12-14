@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useApp, useCollection } from "../data";
 import { Appointment, Dates, PET_CATEGORY_LABEL, Source, scanDayFor } from "../model";
-import { POOL_LABEL, Suggestion, poolCapacity, suggestFdgDates, FDG_PER_DAY } from "../fdgSuggest";
+import { DEFAULT_TIME, POOL_LABEL, Suggestion, poolCapacity, suggestFdgDates, FDG_PER_DAY } from "../fdgSuggest";
 import { Card, Empty, Modal, Muted, PriorityFields, PriorityTag } from "../ui";
 
 /** Live suggestions for every waiting FDG patient. Recomputed whenever anything changes (e.g. a cancellation). */
@@ -11,7 +11,7 @@ export function useFdgSuggestions() {
   const { rows: holidays } = useCollection("holidays");
   return useMemo(() => {
     const sd = scanDayFor("PET_CT_FDG", scanDays);
-    const list = suggestFdgDates({ waiting: appts, appointments: appts, scanDay: sd, holidays, today: Dates.today(), times: Dates.slots });
+    const list = suggestFdgDates({ waiting: appts, appointments: appts, scanDay: sd, holidays, today: Dates.today() });
     return { list, byId: new Map(list.map((s) => [s.appointmentId, s])), perDay: sd.capacity > 0 ? sd.capacity : FDG_PER_DAY };
   }, [appts, scanDays, holidays]);
 }
@@ -33,6 +33,12 @@ export function FdgSuggestions() {
   const { rows: holidays } = useCollection("holidays");
   const { list, perDay } = useFdgSuggestions();
   const [editing, setEditing] = useState<Appointment | null>(null);
+  /** Reporting time staff picked for a patient, "h:m". Default 8:30 AM: every FDG patient comes in the morning. */
+  const [timeFor, setTimeFor] = useState<Record<string, string>>({});
+  const timeOf = (a: Appointment, s: Suggestion) => {
+    const [h, m] = (timeFor[a.id] ?? DEFAULT_TIME.join(":")).split(":").map(Number);
+    return Dates.at(s.day, h, m);
+  };
   const byId = new Map(appts.map((a) => [a.id, a]));
   const rows = list.map((s) => ({ s, a: byId.get(s.appointmentId)! })).filter((r) => r.a);
   const ok = rows.filter((r) => r.s.day > 0).sort((x, y) => x.s.dateTime - y.s.dateTime);
@@ -40,8 +46,8 @@ export function FdgSuggestions() {
   const days = [...new Set(ok.map((r) => r.s.day))];
   const cap = poolCapacity(perDay);
   const confirm = (items: typeof ok) =>
-    run(() => staff.confirmSuggestions(items.map(({ a, s }) => ({ a, dateTime: s.dateTime })), holidays),
-      items.length === 1 ? `Planned ${items[0].a.patientName} for ${Dates.dateTime(items[0].s.dateTime)}. They have been told.` : `Planned ${items.length} patients. Each has been told.`);
+    run(() => staff.confirmSuggestions(items.map(({ a, s }) => ({ a, dateTime: timeOf(a, s) })), holidays),
+      items.length === 1 ? `Planned ${items[0].a.patientName} for ${Dates.dateTime(timeOf(items[0].a, items[0].s))}. They have been told.` : `Planned ${items.length} patients. Each has been told.`);
 
   return (
     <Card>
@@ -49,14 +55,14 @@ export function FdgSuggestions() {
         <Muted>
           Each FDG day has {perDay} places: {cap.OPD} for OPD and {cap.WARD} for ward / ICU. ICU goes first in its pool, then by category
           (fresh case, recurrence, interim, follow-up), waiting days and the urgent flag. From the day before, places one pool hasn't used go to the other.
-          Nothing is booked until you confirm.
+          Only the date is suggested: everyone is asked for 8:30 AM unless you pick another time. Nothing is booked until you confirm.
         </Muted>
         {ok.length > 1 && <button disabled={busy} onClick={() => window.confirm(`Confirm all ${ok.length} suggested dates? Each patient will be told.`) && confirm(ok)}>Confirm all {ok.length}</button>}
       </div>
       {rows.length === 0 ? <Empty>No FDG patients waiting for a date.</Empty> : (
         <div className="plan-list">
           <table className="table">
-            <thead><tr><th>Suggested</th><th>Patient</th><th>Pool</th><th>Category</th><th>Why</th><th /></tr></thead>
+            <thead><tr><th>Suggested</th><th>Patient</th><th>Pool</th><th>Category</th><th>Why this order</th><th /></tr></thead>
             <tbody>
               {days.map((d) => ok.filter((r) => r.s.day === d).map(({ s, a }, i, arr) => (
                 <tr key={a.id} className="pl-row-suggested">
@@ -65,7 +71,9 @@ export function FdgSuggestions() {
                   </td>
                   <SuggestCells s={s} a={a} />
                   <td className="actions nowrap">
-                    <span className="muted">{Dates.time(s.dateTime)}</span>
+                    <select value={timeFor[a.id] ?? DEFAULT_TIME.join(":")} onChange={(e) => setTimeFor({ ...timeFor, [a.id]: e.target.value })} aria-label={`Reporting time for ${a.patientName}`}>
+                      {Dates.slots.map((t) => <option key={t.join(":")} value={t.join(":")}>{Dates.slotLabel(t)}</option>)}
+                    </select>
                     <button disabled={busy} onClick={() => confirm([{ s, a }])}>Confirm</button>
                     <button className="btn-text" onClick={() => setEditing(a)}>Limits</button>
                   </td>
@@ -94,7 +102,7 @@ function SuggestCells({ s, a }: { s: Suggestion; a: Appointment }) {
       <td><b>{a.patientName}</b><PriorityTag a={a} />{limitsLine(a) && <Muted>{limitsLine(a)}</Muted>}</td>
       <td className="nowrap">{POOL_LABEL[s.pool]}{s.spill && <Muted>Released place</Muted>}</td>
       <td>{a.petCategory ? <span className="cat-tag">{PET_CATEGORY_LABEL[a.petCategory]}</span> : <span className="muted">Not set</span>}</td>
-      <td><Muted>{s.reasons.join(" · ")} = {s.score}</Muted></td>
+      <td>{s.reasons.map((r) => <div key={r} className="muted">{r}</div>)}</td>
     </>
   );
 }

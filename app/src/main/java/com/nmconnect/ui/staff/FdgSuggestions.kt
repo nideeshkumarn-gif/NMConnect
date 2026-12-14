@@ -43,6 +43,7 @@ import com.nmconnect.ui.common.Muted
 import com.nmconnect.ui.common.SectionTitle
 import com.nmconnect.ui.common.WrapChips
 import java.time.LocalDate
+import java.time.LocalTime
 
 /** Violet for suggested dates, distinct from amber (unplanned) and green (planned). Same as the web. */
 object SuggestColors {
@@ -71,6 +72,10 @@ fun FdgSuggestionsCard(vm: AppViewModel, appts: List<Appointment>, scanDays: Lis
     var showAll by rememberSaveable { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Appointment?>(null) }
     var confirmAll by remember { mutableStateOf(false) }
+    // Reporting time staff picked; default 8:30 AM, because every FDG patient comes in the morning.
+    var timeFor by remember { mutableStateOf(mapOf<String, LocalTime>()) }
+    var timing by remember { mutableStateOf<Appointment?>(null) }
+    fun at(s: FdgSuggest.Suggestion, a: Appointment) = Dates.millis(s.day!!, timeFor[a.id] ?: FdgSuggest.DEFAULT_TIME)
     val perDay = (scanDays.firstOrNull { it.type == ServiceType.PET_CT_FDG }?.capacity ?: 0).let { if (it > 0) it else FdgSuggest.PER_DAY }
     val cap = FdgSuggest.poolCapacity(perDay)
     InfoCard {
@@ -78,6 +83,7 @@ fun FdgSuggestionsCard(vm: AppViewModel, appts: List<Appointment>, scanDays: Lis
             PlanDot(SuggestColors.suggested)
             SectionTitle("Suggested FDG dates (${rows.size})")
         }
+        Muted("Only the date is suggested: everyone is asked for 8:30 AM unless you change the time.")
         Muted("Each FDG day has $perDay places: ${cap[FdgSuggest.Pool.OPD]} OPD and ${cap[FdgSuggest.Pool.WARD]} ward / ICU. ICU goes first, then fresh case, recurrence, interim, follow-up, waiting days and urgent. From the day before, unused places go to the other pool. Nothing is booked until you confirm.")
         if (rows.isEmpty()) Muted("No FDG patients waiting for a date.")
         if (ok.size > 1) Button(onClick = { confirmAll = true }, enabled = !busy) { Text("Confirm all ${ok.size}") }
@@ -95,8 +101,8 @@ fun FdgSuggestionsCard(vm: AppViewModel, appts: List<Appointment>, scanDays: Lis
                 Column(Modifier.fillMaxWidth()) {
                     SuggestionText(s, a)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Muted(Dates.time(s.dateTime) + "  ")
-                        Button(onClick = { vm.confirmSuggestions(listOf(a to s.dateTime)) }, enabled = !busy) { Text("Confirm") }
+                        TextButton(onClick = { timing = a }) { Text(Dates.slotLabel(timeFor[a.id] ?: FdgSuggest.DEFAULT_TIME)) }
+                        Button(onClick = { vm.confirmSuggestions(listOf(a to at(s, a))) }, enabled = !busy) { Text("Confirm") }
                         TextButton(onClick = { editing = a }) { Text("Limits") }
                     }
                 }
@@ -118,10 +124,18 @@ fun FdgSuggestionsCard(vm: AppViewModel, appts: List<Appointment>, scanDays: Lis
         onDismissRequest = { confirmAll = false },
         title = { Text("Confirm all ${ok.size} suggested dates?") },
         text = { Text("Each patient will be told their date and time.") },
-        confirmButton = { Button(enabled = !busy, onClick = { vm.confirmSuggestions(ok.map { (s, a) -> a to s.dateTime }) { confirmAll = false } }) { Text("Confirm all") } },
+        confirmButton = { Button(enabled = !busy, onClick = { vm.confirmSuggestions(ok.map { (s, a) -> a to at(s, a) }) { confirmAll = false } }) { Text("Confirm all") } },
         dismissButton = { TextButton(onClick = { confirmAll = false }) { Text("Cancel") } },
     )
     editing?.let { a -> LimitsDialog(vm, a, busy) { editing = null } }
+    timing?.let { a ->
+        AlertDialog(
+            onDismissRequest = { timing = null },
+            title = { Text("Reporting time for ${a.patientName}") },
+            text = { WrapChips(Dates.slots, timeFor[a.id] ?: FdgSuggest.DEFAULT_TIME, { Dates.slotLabel(it) }) { timeFor = timeFor + (a.id to it); timing = null } },
+            confirmButton = { TextButton(onClick = { timing = null }) { Text("Close") } },
+        )
+    }
 }
 
 @Composable
@@ -129,7 +143,7 @@ private fun SuggestionText(s: FdgSuggest.Suggestion, a: Appointment) {
     val cat = PetCategory.labelOf(a.petCategory).ifEmpty { "Category not set" }
     Text("${a.patientName} · ${s.pool.label}${if (s.spill) " (released place)" else ""}", fontWeight = FontWeight.SemiBold)
     Muted(cat + limitsLine(a).let { if (it.isEmpty()) "" else " · $it" })
-    Muted(s.reasons.joinToString(" · ") + " = ${s.score}")
+    s.reasons.forEach { Muted(it) }
 }
 
 private fun limitsLine(a: Appointment) = listOfNotNull(

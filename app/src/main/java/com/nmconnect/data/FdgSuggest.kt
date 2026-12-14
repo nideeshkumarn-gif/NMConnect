@@ -20,6 +20,8 @@ object FdgSuggest {
     const val DISCHARGE_SOON_POINTS = 25
     const val DISCHARGE_SOON_DAYS = 7
     const val MAX_WAIT_POINTS = 30
+    /** Every FDG patient is asked to come in the morning; the suggestion never spreads them over the day. */
+    val DEFAULT_TIME: LocalTime = LocalTime.of(8, 30)
 
     fun tierPoints(category: String): Int = when (category) {
         "FRESH" -> 40
@@ -32,11 +34,11 @@ object FdgSuggest {
         val appointmentId: String,
         val pool: Pool,
         val score: Int,
-        /** Why this score, in words: "ICU first", "Fresh case +40", "Waiting 6 days +6". */
+        /** Why, in plain words: "ICU, goes first", "Priority: urgent (surgery next week)", "Fresh case, waiting 1 day". */
         val reasons: List<String>,
         /** Suggested day, or null when no day fits (see [problem]). */
         val day: LocalDate?,
-        /** Suggested reporting time, epoch ms, or 0. */
+        /** The day at the default reporting time (8:30 AM), epoch ms, or 0. Staff may pick another time. */
         val dateTime: Long,
         /** True when the day uses a place released from the other pool (day before the scan). */
         val spill: Boolean,
@@ -61,14 +63,16 @@ object FdgSuggest {
     fun score(a: Appointment, today: LocalDate): Pair<Int, List<String>> {
         val reasons = mutableListOf<String>()
         val tier = tierPoints(a.petCategory)
-        reasons += "${PetCategory.labelOf(a.petCategory).ifEmpty { "Category not set" }} +$tier"
+        var line = PetCategory.labelOf(a.petCategory).ifEmpty { "Category not set" }
         var s = tier
         val waited = if (a.createdAt > 0) maxOf(0L, ChronoUnit.DAYS.between(day(a.createdAt), today)).toInt() else 0
         val w = minOf(MAX_WAIT_POINTS, waited)
-        if (w > 0) { s += w; reasons += "Waiting $waited day${if (waited == 1) "" else "s"} +$w" }
-        if (a.priorityReason.isNotBlank()) { s += URGENT_POINTS; reasons += "Urgent: ${a.priorityReason.trim()} +$URGENT_POINTS" }
+        s += w
+        if (waited > 0) line += ", waiting $waited day${if (waited == 1) "" else "s"}"
+        if (a.priorityReason.isNotBlank()) { s += URGENT_POINTS; reasons += "Priority: urgent (${a.priorityReason.trim()})" }
+        reasons += line
         if (a.source != PatientSource.OPD && a.dischargeBy > 0 && ChronoUnit.DAYS.between(today, day(a.dischargeBy)) <= DISCHARGE_SOON_DAYS) {
-            s += DISCHARGE_SOON_POINTS; reasons += "Discharge ${Dates.date(a.dischargeBy)} +$DISCHARGE_SOON_POINTS"
+            s += DISCHARGE_SOON_POINTS; reasons += "Going home ${Dates.date(a.dischargeBy)}"
         }
         return s to reasons
     }
@@ -86,21 +90,18 @@ object FdgSuggest {
      */
     fun suggest(
         waiting: List<Appointment>, appointments: List<Appointment>, scanDays: ScanDays, holidays: List<Holiday>,
-        today: LocalDate, times: List<LocalTime> = Dates.slots, horizonDays: Int = HORIZON_DAYS,
+        today: LocalDate, horizonDays: Int = HORIZON_DAYS,
     ): List<Suggestion> {
         val total = if (scanDays.capacity > 0) scanDays.capacity else PER_DAY
         val cap = poolCapacity(total)
         val holidayDays = holidays.map { day(it.date) }.toSet()
         val tomorrow = today.plusDays(1)
         val used = HashMap<LocalDate, MutableMap<Pool, Int>>()
-        val taken = HashMap<LocalDate, MutableSet<Long>>()
         fun usedOn(d: LocalDate) = used.getOrPut(d) { mutableMapOf(Pool.OPD to 0, Pool.WARD to 0) }
-        fun takenOn(d: LocalDate) = taken.getOrPut(d) { mutableSetOf() }
         for (a in appointments) {
             if (a.type != ServiceType.PET_CT_FDG || !counts(a) || day(a.dateTime).isBefore(today)) continue
             val d = day(a.dateTime)
             usedOn(d).merge(poolOf(a), 1, Int::plus)
-            takenOn(d) += a.dateTime
         }
 
         data class Item(val a: Appointment, val score: Int, val reasons: List<String>)
@@ -117,7 +118,7 @@ object FdgSuggest {
         return queue.map { (a, s, reasons) ->
             val pool = poolOf(a)
             val other = if (pool == Pool.OPD) Pool.WARD else Pool.OPD
-            val why = listOf(when (a.source) { PatientSource.ICU -> "ICU first"; PatientSource.WARD -> "Ward"; else -> "OPD" }) + reasons
+            val why = (if (a.source == PatientSource.ICU) listOf("ICU, goes first") else emptyList()) + reasons
             val start = if (a.notBefore > 0 && day(a.notBefore).isAfter(tomorrow)) day(a.notBefore) else tomorrow
             val limit = if (pool == Pool.WARD && a.dischargeBy > 0) day(a.dischargeBy) else null
             val away = a.unavailableDates.map { day(it) }.toSet()
@@ -132,10 +133,7 @@ object FdgSuggest {
                 val released = ChronoUnit.DAYS.between(today, d) <= 1 && u.getValue(other) < cap.getValue(other) && u.values.sum() < total
                 if (!inPool && !released) continue
                 u.merge(pool, 1, Int::plus)
-                val t = takenOn(d)
-                val at = times.map { Dates.millis(d, it) }.firstOrNull { it !in t } ?: Dates.millis(d, times.last())
-                t += at
-                found = Suggestion(a.id, pool, s, why, d, at, !inPool, "")
+                found = Suggestion(a.id, pool, s, why, d, Dates.millis(d, DEFAULT_TIME), !inPool, "")
                 break
             }
             found ?: Suggestion(

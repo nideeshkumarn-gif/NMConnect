@@ -7,7 +7,6 @@ import { Dates, NO_SCAN_DETAILS, type Appointment, type ScanDay } from "./model"
 const day = (d: number) => new Date(2026, 11, d).getTime();
 const MON = day(14), TUE = day(15), WED = day(16), THU = day(17), FRI = day(18), MON2 = day(21);
 const fdg: ScanDay = { type: "PET_CT_FDG", weekdays: [1, 3, 5], extraDates: [], closedDates: [], capacity: 0 };
-const times = Dates.slots;
 
 let n = 0;
 function appt(p: Partial<Appointment> = {}): Appointment {
@@ -21,7 +20,7 @@ function appt(p: Partial<Appointment> = {}): Appointment {
 const booked = (when: number, p: Partial<Appointment> = {}) => appt({ dateTime: Dates.at(when, 8, 30), status: "CONFIRMED", ...p });
 
 function run(waiting: Appointment[], others: Appointment[] = [], extra: Partial<SuggestInput> = {}) {
-  const res = suggestFdgDates({ waiting, appointments: [...waiting, ...others], scanDay: fdg, holidays: [], today: MON, times, ...extra });
+  const res = suggestFdgDates({ waiting, appointments: [...waiting, ...others], scanDay: fdg, holidays: [], today: MON, ...extra });
   return new Map(res.map((s) => [s.appointmentId, s]));
 }
 
@@ -110,12 +109,17 @@ describe("suggestFdgDates", () => {
     expect([s.get(a.id)!.day, s.get(b.id)!.day]).toEqual([WED, FRI]);
   });
 
-  it("gives each patient a free reporting time", () => {
+  it("suggests a date only: everyone at 8:30 AM", () => {
     const others = [booked(WED, { dateTime: Dates.at(WED, 8, 30) })];
     const a = appt(), b = appt();
     const s = run([a, b], others);
-    expect(s.get(a.id)!.dateTime).toBe(Dates.at(WED, 9, 30));
-    expect(s.get(b.id)!.dateTime).toBe(Dates.at(WED, 10, 30));
+    expect(s.get(a.id)!.dateTime).toBe(Dates.at(WED, 8, 30));
+    expect(s.get(b.id)!.dateTime).toBe(Dates.at(WED, 8, 30));
+  });
+
+  it("explains the order in plain words", () => {
+    const a = appt({ source: "ICU", petCategory: "FRESH", priorityReason: "surgery next week", dischargeBy: FRI, createdAt: day(13) });
+    expect(run([a]).get(a.id)!.reasons).toEqual(["ICU, goes first", "Priority: urgent (surgery next week)", "Fresh case, waiting 1 day", `Going home ${Dates.date(FRI)}`]);
   });
 
   it("splits a custom day limit in half", () => {

@@ -117,11 +117,19 @@ class FdgSuggestTest {
         assertEquals(listOf(WED, FRI), listOf(a, b).map { s.getValue(it.id).day })
     }
 
-    @Test fun freeReportingTimes() {
+    @Test fun dateOnlyEveryoneAt830() {
         val a = appt(); val b = appt()
         val s = run(listOf(a, b), listOf(booked(WED)))
-        assertEquals(Dates.millis(WED, LocalTime.of(9, 30)), s.getValue(a.id).dateTime)
-        assertEquals(Dates.millis(WED, LocalTime.of(10, 30)), s.getValue(b.id).dateTime)
+        assertEquals(Dates.millis(WED, LocalTime.of(8, 30)), s.getValue(a.id).dateTime)
+        assertEquals(Dates.millis(WED, LocalTime.of(8, 30)), s.getValue(b.id).dateTime)
+    }
+
+    @Test fun plainWordReasons() {
+        val a = appt(source = PatientSource.ICU, cat = "FRESH", reason = "surgery next week", dischargeBy = FRI, created = day(13))
+        assertEquals(
+            listOf("ICU, goes first", "Priority: urgent (surgery next week)", "Fresh case, waiting 1 day", "Going home ${Dates.date(Dates.millis(FRI))}"),
+            run(listOf(a)).getValue(a.id).reasons,
+        )
     }
 
     @Test fun customLimitSplitsInHalf() {

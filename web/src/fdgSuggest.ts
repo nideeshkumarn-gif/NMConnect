@@ -21,16 +21,18 @@ export const URGENT_POINTS = 50;
 export const DISCHARGE_SOON_POINTS = 25;
 export const DISCHARGE_SOON_DAYS = 7;
 export const MAX_WAIT_POINTS = 30;
+/** Every FDG patient is asked to come in the morning; the suggestion never spreads them over the day. */
+export const DEFAULT_TIME: [number, number] = [8, 30];
 
 export interface Suggestion {
   appointmentId: string;
   pool: Pool;
   score: number;
-  /** Why this score, in words: ["ICU", "Fresh case +40", "Waiting 6 days +6"]. */
+  /** Why, in plain words: ["ICU, goes first", "Priority: urgent (surgery next week)", "Fresh case, waiting 1 day"]. */
   reasons: string[];
   /** Local midnight of the suggested day, or 0 when no day fits (see problem). */
   day: number;
-  /** Suggested reporting time on that day, epoch ms, or 0. */
+  /** The day at the default reporting time (8:30 AM), epoch ms, or 0. Staff may pick another time. */
   dateTime: number;
   /** True when the day uses a slot released from the other pool (day before the scan). */
   spill: boolean;
@@ -47,8 +49,6 @@ export interface SuggestInput {
   holidays: Holiday[];
   /** Local midnight of today. */
   today: number;
-  /** Reporting times, [hour, minute]. */
-  times: [number, number][];
   horizonDays?: number;
 }
 
@@ -67,14 +67,16 @@ export function poolCapacity(total: number): Record<Pool, number> {
 export function score(a: Appointment, today: number): { score: number; reasons: string[] } {
   const reasons: string[] = [];
   const tier = TIER_POINTS[a.petCategory] ?? 20;
-  reasons.push(`${a.petCategory ? CATEGORY_WORD[a.petCategory] : "Category not set"} +${tier}`);
+  let line = a.petCategory ? CATEGORY_WORD[a.petCategory] : "Category not set";
   let s = tier;
   const waited = a.createdAt ? Math.max(0, daysBetween(a.createdAt, today)) : 0;
   const w = Math.min(MAX_WAIT_POINTS, waited);
-  if (w > 0) { s += w; reasons.push(`Waiting ${waited} day${waited === 1 ? "" : "s"} +${w}`); }
-  if (a.priorityReason.trim()) { s += URGENT_POINTS; reasons.push(`Urgent: ${a.priorityReason.trim()} +${URGENT_POINTS}`); }
+  s += w;
+  if (waited > 0) line += `, waiting ${waited} day${waited === 1 ? "" : "s"}`;
+  if (a.priorityReason.trim()) { s += URGENT_POINTS; reasons.push(`Priority: urgent (${a.priorityReason.trim()})`); }
+  reasons.push(line);
   if (a.source !== "OPD" && (a.dischargeBy ?? 0) > 0 && daysBetween(today, a.dischargeBy!) <= DISCHARGE_SOON_DAYS) {
-    s += DISCHARGE_SOON_POINTS; reasons.push(`Discharge ${Dates.date(a.dischargeBy!)} +${DISCHARGE_SOON_POINTS}`);
+    s += DISCHARGE_SOON_POINTS; reasons.push(`Going home ${Dates.date(a.dischargeBy!)}`);
   }
   return { score: s, reasons };
 }
@@ -108,27 +110,22 @@ function isFdgDay(sd: ScanDay, day: number, holidays: Holiday[]) {
  * - Spill-over: from the day before a scan day, free places in one pool may be used by the other.
  */
 export function suggestFdgDates(input: SuggestInput): Suggestion[] {
-  const { scanDay: sd, holidays, today, times } = input;
+  const { scanDay: sd, holidays, today } = input;
   const horizon = input.horizonDays ?? HORIZON_DAYS;
   const total = sd.capacity > 0 ? sd.capacity : FDG_PER_DAY;
   const cap = poolCapacity(total);
   const tomorrow = Dates.addDays(today, 1);
 
-  // Places already used on each day, per pool, and the reporting times taken.
+  // Places already used on each day, per pool.
   const used = new Map<number, Record<Pool, number>>();
-  const timesTaken = new Map<number, Set<number>>();
   const load = (day: number) => {
     let u = used.get(day);
     if (!u) { u = { OPD: 0, WARD: 0 }; used.set(day, u); }
-    let t = timesTaken.get(day);
-    if (!t) { t = new Set(); timesTaken.set(day, t); }
-    return { u, t };
+    return u;
   };
   for (const a of input.appointments) {
     if (a.type !== "PET_CT_FDG" || !counts(a) || a.dateTime < today) continue;
-    const { u, t } = load(Dates.startOfDay(a.dateTime));
-    u[poolOf(a)]++;
-    t.add(a.dateTime);
+    load(Dates.startOfDay(a.dateTime))[poolOf(a)]++;
   }
 
   const queue = input.waiting
@@ -140,7 +137,7 @@ export function suggestFdgDates(input: SuggestInput): Suggestion[] {
   for (const { appt: a, score: s, reasons } of queue) {
     const pool = poolOf(a);
     const other: Pool = pool === "OPD" ? "WARD" : "OPD";
-    const why = [a.source === "ICU" ? "ICU first" : a.source === "WARD" ? "Ward" : "OPD", ...reasons];
+    const why = [...(a.source === "ICU" ? ["ICU, goes first"] : []), ...reasons];
     const notBefore = a.notBefore ?? 0;
     const start = notBefore > tomorrow ? Dates.startOfDay(notBefore) : tomorrow;
     const limit = pool === "WARD" && (a.dischargeBy ?? 0) > 0 ? Dates.startOfDay(a.dischargeBy!) : 0;
@@ -151,15 +148,13 @@ export function suggestFdgDates(input: SuggestInput): Suggestion[] {
       if (!isFdgDay(sd, day, holidays)) continue;
       if ((a.unavailableDates ?? []).some((d) => Dates.sameDay(d, day))) continue;
       if (busyDays.includes(day)) continue;
-      const { u, t } = load(day);
+      const u = load(day);
       const inPool = u[pool] < cap[pool];
       // The day before the scan day (or later), places the other pool hasn't used are released.
       const released = daysBetween(today, day) <= 1 && u[other] < cap[other] && u.OPD + u.WARD < total;
       if (!inPool && !released) continue;
       u[pool]++;
-      const at = times.map(([h, m]) => Dates.at(day, h, m)).find((ms) => !t.has(ms)) ?? Dates.at(day, ...times[times.length - 1]);
-      t.add(at);
-      found = { appointmentId: a.id, pool, score: s, reasons: why, day, dateTime: at, spill: !inPool, problem: "" };
+      found = { appointmentId: a.id, pool, score: s, reasons: why, day, dateTime: Dates.at(day, ...DEFAULT_TIME), spill: !inPool, problem: "" };
       break;
     }
     out.push(found ?? {
