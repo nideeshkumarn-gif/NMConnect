@@ -2,6 +2,7 @@ package com.nmconnect.ui.staff
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -89,7 +90,7 @@ fun FdgSuggestionsCard(vm: AppViewModel, appts: List<Appointment>, scanDays: Lis
         if (ok.size > 1) Button(onClick = { confirmAll = true }, enabled = !busy) { Text("Confirm all ${ok.size}") }
         val shown = if (showAll) ok else ok.take(6)
         var lastDay: LocalDate? = null
-        shown.forEach { (s, a) ->
+        shown.forEachIndexed { i, (s, a) ->
             if (s.day != lastDay) {
                 lastDay = s.day
                 Text(
@@ -97,6 +98,7 @@ fun FdgSuggestionsCard(vm: AppViewModel, appts: List<Appointment>, scanDays: Lis
                     modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(50)).background(SuggestColors.suggestedSoft).padding(horizontal = 9.dp, vertical = 2.dp),
                 )
             }
+            Box(Modifier.fillMaxWidth().background(if (i % 2 == 1) ZebraShade() else Color.Transparent).padding(vertical = 2.dp)) {
             PlanStripe(SuggestColors.suggested) {
                 Column(Modifier.fillMaxWidth()) {
                     SuggestionText(s, a)
@@ -106,6 +108,7 @@ fun FdgSuggestionsCard(vm: AppViewModel, appts: List<Appointment>, scanDays: Lis
                         TextButton(onClick = { editing = a }) { Text("Limits") }
                     }
                 }
+            }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }

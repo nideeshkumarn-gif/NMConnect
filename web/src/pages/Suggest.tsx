@@ -3,6 +3,7 @@ import { useApp, useCollection } from "../data";
 import { Appointment, Dates, PET_CATEGORY_LABEL, Source, scanDayFor } from "../model";
 import { DEFAULT_TIME, POOL_LABEL, Suggestion, poolCapacity, suggestFdgDates, FDG_PER_DAY } from "../fdgSuggest";
 import { Card, Empty, Modal, Muted, PriorityFields, PriorityTag } from "../ui";
+import { dragAppt } from "./Calendar";
 
 /** Live suggestions for every waiting FDG patient. Recomputed whenever anything changes (e.g. a cancellation). */
 export function useFdgSuggestions() {
@@ -27,7 +28,7 @@ export function SuggestedBadge({ s }: { s: Suggestion | undefined }) {
  * "Suggested FDG dates": each waiting FDG patient gets a suggested day and time. Nothing changes until staff
  * press Confirm (one patient) or Confirm all; then each patient is told, as with any planned date.
  */
-export function FdgSuggestions() {
+export function FdgSuggestions({ onDragType }: { onDragType?: (a: Appointment) => void }) {
   const { staff, run, busy } = useApp();
   const { rows: appts } = useCollection("appointments");
   const { rows: holidays } = useCollection("holidays");
@@ -55,17 +56,17 @@ export function FdgSuggestions() {
         <Muted>
           Each FDG day has {perDay} places: {cap.OPD} for OPD and {cap.WARD} for ward / ICU. ICU goes first in its pool, then by category
           (fresh case, recurrence, interim, follow-up), waiting days and the urgent flag. From the day before, places one pool hasn't used go to the other.
-          Only the date is suggested: everyone is asked for 8:30 AM unless you pick another time. Nothing is booked until you confirm.
+          Drag a patient onto a calendar day to plan another day. Only the date is suggested: everyone is asked for 8:30 AM unless you pick another time. Nothing is booked until you confirm.
         </Muted>
         {ok.length > 1 && <button disabled={busy} onClick={() => window.confirm(`Confirm all ${ok.length} suggested dates? Each patient will be told.`) && confirm(ok)}>Confirm all {ok.length}</button>}
       </div>
       {rows.length === 0 ? <Empty>No FDG patients waiting for a date.</Empty> : (
         <div className="plan-list">
-          <table className="table">
+          <table className="table zebra">
             <thead><tr><th>Suggested</th><th>Patient</th><th>Pool</th><th>Category</th><th>Why this order</th><th /></tr></thead>
             <tbody>
               {days.map((d) => ok.filter((r) => r.s.day === d).map(({ s, a }, i, arr) => (
-                <tr key={a.id} className="pl-row-suggested">
+                <tr key={a.id} className="pl-row-suggested draggable" draggable onDragStart={(e) => { dragAppt(e, a); onDragType?.(a); }} title="Drag onto a day in the calendar to plan on another day">
                   <td className="nowrap">
                     {i === 0 && <><span className="pl-badge pl-suggested">{Dates.date(d)}</span><Muted>{arr.length} suggested</Muted></>}
                   </td>
@@ -80,7 +81,7 @@ export function FdgSuggestions() {
                 </tr>
               )))}
               {stuck.map(({ s, a }) => (
-                <tr key={a.id} className="pl-row-suggested">
+                <tr key={a.id} className="pl-row-suggested draggable" draggable onDragStart={(e) => { dragAppt(e, a); onDragType?.(a); }}>
                   <td><span className="pl-badge pl-suggest-problem">No date fits</span></td>
                   <SuggestCells s={s} a={a} />
                   <td className="actions"><button className="btn-text" onClick={() => setEditing(a)}>Limits</button></td>
