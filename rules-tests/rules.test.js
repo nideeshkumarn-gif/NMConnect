@@ -35,6 +35,7 @@ beforeEach(async () => {
     await setDoc(doc(db, "notifications", "n0"), { userId: "", title: "holiday", read: false });
     await setDoc(doc(db, "openSlots", "open1"), { status: "OPEN", type: "PET_CT_FDG", dateTime: 1, claimedBy: "", claimedByName: "" });
     await setDoc(doc(db, "openSlots", "claimed2"), { status: "CLAIMED", type: "PET_CT_FDG", dateTime: 1, claimedBy: P2, claimedByName: "Patient Two", claimedAppointmentId: "a2" });
+    await setDoc(doc(db, "openSlots", "new3"), { status: "NEW", type: "PET_CT_FDG", dateTime: 1, claimedBy: "", claimedByName: "", claimedAppointmentId: "", notifiedAt: 0, notifiedBy: "" });
     await setDoc(doc(db, "staffNotes", "s1"), { authorUid: STAFF, text: "note" });
     await setDoc(doc(db, "auditLog", "l1"), { action: "VIEW_FILE", byUid: STAFF });
   });
@@ -208,6 +209,18 @@ describe("staff", () => {
     await assertSucceeds(getDocs(collection(db, "appointments")));
     await assertSucceeds(getDoc(doc(db, "files", "f1", "chunks", "0")));
     await assertSucceeds(getDocs(collection(db, "openSlots")));
+  });
+  test("free slot stays hidden from patients until staff notify, and notify works only once", async () => {
+    await assertFails(getDoc(doc(as(P1), "openSlots", "new3")));
+    await assertFails(updateDoc(doc(as(P1), "openSlots", "new3"), { status: "CLAIMED", claimedBy: P1, claimedByName: "n", claimedAppointmentId: "a1" }));
+    const notify = (uid, by = uid) => updateDoc(doc(as(uid), "openSlots", "new3"), { status: "OPEN", notifiedBy: by, notifiedByName: "x", notifiedAt: Date.now() });
+    await assertFails(notify(P1));
+    await assertFails(notify(STAFF, ADMIN)); // must be in own name
+    await assertSucceeds(notify(STAFF));
+    await assertFails(notify(ADMIN)); // second press refused
+    await assertSucceeds(getDoc(doc(as(P1), "openSlots", "new3")));
+    await assertSucceeds(updateDoc(doc(as(STAFF), "openSlots", "new3"), { notifiedCount: 2 }));
+    await assertSucceeds(addDoc(collection(as(STAFF), "auditLog"), { action: "NOTIFY_SLOT", byUid: STAFF, byName: "Dr Staff", at: serverTimestamp(), detail: "x" }));
   });
   test("audit log is append-only, in own name, with server time", async () => {
     const db = as(STAFF);

@@ -165,6 +165,7 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   PRINT_SCHEDULE: "Printed a schedule",
   EXPORT_LIST: "Exported a list",
   STAFF_CHANGE: "Changed staff access",
+  NOTIFY_SLOT: "Told patients of a free slot",
 };
 
 /** Who on the staff opened patients' files or took lists out of the app. Nobody can edit or delete entries. */

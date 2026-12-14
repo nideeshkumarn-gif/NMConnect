@@ -92,6 +92,7 @@ export const mappers = {
     id: r.id, type: (s(r.type) || "BONE_SCAN") as OpenSlot["type"], dateTime: n(r.dateTime), doctorName: s(r.doctorName),
     sourceAppointmentId: s(r.sourceAppointmentId), status: (s(r.status) || "OPEN") as OpenSlot["status"],
     claimedBy: s(r.claimedBy), claimedByName: s(r.claimedByName), claimedAppointmentId: s(r.claimedAppointmentId), createdAt: n(r.createdAt),
+    notifiedBy: s(r.notifiedBy), notifiedByName: s(r.notifiedByName), notifiedAt: n(r.notifiedAt), notifiedCount: n(r.notifiedCount),
   }),
 };
 type Mapped = typeof mappers;

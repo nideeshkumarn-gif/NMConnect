@@ -214,6 +214,8 @@ export class PatientDemoDriver extends DemoDriver implements PatientDriver {
   constructor() {
     super();
     const now = Date.now();
+    // In the patient demo, staff have already pressed Notify on the freed bone scan time.
+    for (const x of this.data.openSlots) if (x.type === "BONE_SCAN" && x.status === "NEW") Object.assign(x, { status: "OPEN", notifiedBy: "s3", notifiedByName: "Sr. Mary Thomas", notifiedAt: now - 600_000, notifiedCount: 1 });
     const bone = this.data.openSlots.find((x) => x.type === "BONE_SCAN" && x.status === "OPEN") as unknown as Appointment | undefined;
     this.data.notifications = [
       ...(bone ? [{ id: "n3", userId: "p3", ...(([title, body]) => ({ title, body }))(Messages.slotOpened(bone)), createdAt: now - 600_000, read: false }] : []),

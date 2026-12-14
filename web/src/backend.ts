@@ -1,6 +1,6 @@
 import {
   Appointment, AppointmentStatus, ChangeRequest, Dates, Doctor, LocalFile, MAX_FILE_BYTES, Messages,
-  PatientDocument, Rules, ServiceType, Holiday, UserProfile, serviceLabel, OpenSlot, isScan, Person, Report, ScanDay, FollowUp, Source, Consult, ConsultMessage, Cycle, TherapyPlan, FollowUpRequest, NO_SCAN_DETAILS, ScanDetails,
+  PatientDocument, Rules, ServiceType, Holiday, UserProfile, serviceLabel, OpenSlot, isScan, Person, Report, ScanDay, FollowUp, Source, Consult, ConsultMessage, Cycle, TherapyPlan, FollowUpRequest, NO_SCAN_DETAILS, ScanDetails, slotRecipients,
 } from "./model";
 import type { FileMeta } from "./storage";
 import { staffRoleLabel } from "./staffRoles";
@@ -11,7 +11,7 @@ export type Collection =
 export type Row = Record<string, unknown> & { id: string };
 
 /** What the audit log records: a staff member opening a patient's file, or taking a patient list out of the app. */
-export type AuditAction = "VIEW_FILE" | "EXPORT_WORKLIST" | "PRINT_SCHEDULE" | "EXPORT_LIST" | "STAFF_CHANGE";
+export type AuditAction = "VIEW_FILE" | "EXPORT_WORKLIST" | "PRINT_SCHEDULE" | "EXPORT_LIST" | "STAFF_CHANGE" | "NOTIFY_SLOT";
 export type AuditInfo = { fileRef?: string; fileName?: string; patientId?: string; detail?: string };
 export type AuditEntry = AuditInfo & { id: string; action: AuditAction; byUid: string; byName: string; at: number };
 
@@ -191,27 +191,55 @@ export class Staff {
     await this.notify(r.patientId, Messages.requestResolved(r, approve, staffNote));
   }
 
+  /**
+   * Puts a freed scan time on the staff's "Freed slots" list. Nobody is told yet: patients hear about it only
+   * when a staff member presses Notify (notifySlot).
+   */
   private async openSlot(a: Appointment) {
     const slot: Omit<OpenSlot, "id"> = {
-      type: a.type, dateTime: a.dateTime, doctorName: a.doctorName, sourceAppointmentId: a.id, status: "OPEN",
+      type: a.type, dateTime: a.dateTime, doctorName: a.doctorName, sourceAppointmentId: a.id, status: "NEW",
       claimedBy: "", claimedByName: "", claimedAppointmentId: "", createdAt: Date.now(),
+      notifiedBy: "", notifiedByName: "", notifiedAt: 0, notifiedCount: 0,
     };
     await this.d.add("openSlots", slot);
-    await this.tellWaiting(a);
   }
 
-  /** Tells each patient (with the app) waiting for the same scan that a time has opened up. */
-  private async tellWaiting(freed: Appointment) {
+  /**
+   * Staff pressed Notify: the slot opens in the app and each patient (with the app) waiting for the same scan gets
+   * "A time has opened up for you". Only once per slot: the rules refuse a second notify after the first one,
+   * even if two staff press it at the same moment. Returns how many patients were told.
+   */
+  async notifySlot(slot: OpenSlot): Promise<number> {
+    const fresh = (await this.d.get("openSlots", slot.id)) as unknown as OpenSlot | null;
+    if (!fresh) throw new Error("This slot is no longer there.");
+    if (fresh.status !== "NEW") {
+      const by = fresh.notifiedByName ? ` by ${fresh.notifiedByName}` : "";
+      throw new Error(fresh.notifiedAt ? `Patients were already told${by} at ${Dates.time(fresh.notifiedAt)}.` : "This slot is no longer waiting to be notified.");
+    }
+    if (slot.dateTime <= Date.now()) throw new Error("This time has already passed.");
+    const me = this.d.currentUser();
+    try {
+      await this.d.update("openSlots", slot.id, { status: "OPEN", notifiedBy: me?.uid ?? "", notifiedByName: me?.name ?? "", notifiedAt: Date.now() });
+    } catch {
+      throw new Error("Someone else has just notified patients about this slot.");
+    }
+    const source = await this.d.get("appointments", slot.sourceAppointmentId);
+    const told = await this.tellWaiting(slot, (source?.patientId as string) || "");
+    await this.d.update("openSlots", slot.id, { notifiedCount: told });
+    this.d.audit("NOTIFY_SLOT", { detail: `${serviceLabel(slot.type)} ${Dates.dateTime(slot.dateTime)}: told ${told} waiting patient${told === 1 ? "" : "s"}` });
+    return told;
+  }
+
+  /** Tells each patient (with the app) waiting for the same scan that a time has opened up. Returns how many. */
+  private async tellWaiting(slot: OpenSlot, sourcePatientId: string): Promise<number> {
     const rows = await new Promise<Row[]>((resolve) => {
       let stop: (() => void) | null = null, done = false;
-      stop = this.d.listen("appointments", (r) => { if (done) return; done = true; resolve(r); setTimeout(() => stop?.(), 0); }, () => { done = true; resolve([]); }, ["type", freed.type]);
+      stop = this.d.listen("appointments", (r) => { if (done) return; done = true; resolve(r); setTimeout(() => stop?.(), 0); }, () => { done = true; resolve([]); }, ["type", slot.type]);
     });
-    const told = new Set<string>([freed.patientId]);
-    for (const r of rows as unknown as Appointment[]) {
-      if (r.status !== "REQUESTED" || r.dateTime || !r.patientId || told.has(r.patientId)) continue;
-      told.add(r.patientId);
-      await this.notify(r.patientId, Messages.slotOpened(freed));
-    }
+    const source = { id: slot.sourceAppointmentId, patientId: sourcePatientId } as Appointment;
+    const list = slotRecipients(slot, [source, ...(rows as unknown as Appointment[])]);
+    for (const r of list) await this.notify(r.patientId, Messages.slotOpened(slot));
+    return list.length;
   }
 
   /** Gives each waiting scan request a date and time, and tells each patient. */

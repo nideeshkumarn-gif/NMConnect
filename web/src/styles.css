@@ -542,3 +542,4 @@ label.check input { margin-top: 3px; }
 .btn-danger { background: var(--bad); color: #fff; }
 .btn-danger:hover:not(:disabled) { background: var(--bad); filter: brightness(1.1); }
 .job { color: var(--muted); font-weight: 400; font-size: .92em; }
+.notify-list { margin: 6px 0 10px; padding-left: 20px; max-height: 220px; overflow: auto; }

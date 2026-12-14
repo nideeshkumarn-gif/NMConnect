@@ -261,6 +261,8 @@ class AppViewModel : ViewModel() {
 
     fun withdrawSlot(slot: com.nmconnect.data.OpenSlot) = act("Slot removed.") { repo.withdrawSlot(slot) }
 
+    fun notifySlot(slot: com.nmconnect.data.OpenSlot) = act("Patients told. They can now ask for this time.") { repo.notifySlot(slot) }
+
     fun deleteDoctor(id: String) = act("Doctor removed") { repo.deleteDoctor(id) }
     fun submitChange(a: Appointment, kind: RequestKind, preferredDate: Long, reason: String, newDoctor: Doctor? = null, onDone: () -> Unit) =
         act("${kind.label} request sent to the department.", onDone) { repo.submitChangeRequest(me(), a, kind, preferredDate, reason, newDoctor) }

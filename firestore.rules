@@ -138,14 +138,22 @@ service cloud.firestore {
       allow write: if isStaff();
     }
 
-    // Planned scan times freed by a cancellation. Patients waiting for the same scan may claim one
-    // (OPEN -> CLAIMED with their own uid); staff then confirm it or release it.
-    // Patients see open times and their own claim, never another patient's claim (it holds their name).
+    // Planned scan times freed by a cancellation. A freed time starts as NEW (staff only); patients are told
+    // only when a staff member presses Notify (NEW -> OPEN, with notifiedBy/notifiedAt). Patients waiting for
+    // the same scan may then claim it (OPEN -> CLAIMED with their own uid); staff confirm it or release it.
+    // Patients see open times and their own claim, never a NEW slot or another patient's claim (it holds their name).
+    function notifyOnce() {
+      // Notify happens once: setting notifiedAt is allowed only while the slot is still NEW, so a second
+      // press (or two staff at the same moment) is refused.
+      return !('notifiedAt' in request.resource.data.diff(resource.data).affectedKeys()) ||
+        (resource.data.status == 'NEW' && request.resource.data.status == 'OPEN' &&
+         request.resource.data.notifiedBy == request.auth.uid);
+    }
     match /openSlots/{id} {
       allow read: if isStaff() || (signedIn() &&
         (resource.data.status == 'OPEN' || resource.data.get('claimedBy', '') == request.auth.uid));
       allow create, delete: if isStaff();
-      allow update: if isStaff() ||
+      allow update: if (isStaff() && notifyOnce()) ||
         (signedIn() && resource.data.status == 'OPEN' && request.resource.data.status == 'CLAIMED' &&
          request.resource.data.claimedBy == request.auth.uid &&
          get(/databases/$(database)/documents/appointments/$(request.resource.data.claimedAppointmentId)).data.patientId == request.auth.uid &&
@@ -238,7 +246,7 @@ service cloud.firestore {
       allow read: if isAdmin();
       allow create: if isStaff() && request.resource.data.byUid == request.auth.uid &&
         request.resource.data.at == request.time &&
-        request.resource.data.action in ['VIEW_FILE', 'EXPORT_WORKLIST', 'PRINT_SCHEDULE', 'EXPORT_LIST', 'STAFF_CHANGE'] &&
+        request.resource.data.action in ['VIEW_FILE', 'EXPORT_WORKLIST', 'PRINT_SCHEDULE', 'EXPORT_LIST', 'STAFF_CHANGE', 'NOTIFY_SLOT'] &&
         request.resource.data.keys().hasOnly(['action', 'byUid', 'byName', 'at', 'fileRef', 'fileName', 'patientId', 'detail']);
       allow update, delete: if false;
     }

@@ -242,7 +242,7 @@ function Nav({ page }: { page: PageKey }) {
   const { user } = useApp();
   const team = useTeamBadge();
   const badges: Partial<Record<PageKey, number>> = {
-    planning: appts.filter((a) => isUnplanned(a) && isScan(a.type)).length + slots.filter((x) => x.status === "CLAIMED").length,
+    planning: appts.filter((a) => isUnplanned(a) && isScan(a.type)).length + slots.filter((x) => x.status === "CLAIMED" || (x.status === "NEW" && x.dateTime > Date.now())).length,
     requests: appts.filter((a) => a.status === "REQUESTED" && a.dateTime > 0).length + reqs.filter((r) => r.status === "PENDING").length,
     documents: docs.filter((d) => !d.reviewed).length,
     followups: due.length,

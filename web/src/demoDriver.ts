@@ -191,8 +191,8 @@ export class DemoDriver implements Driver {
         { id: "fr2", patientId: "p1", personId: "pp1", patientName: p1, appointmentId: "a1", reportId: "", type: "BONE_SCAN", message: "Please send your latest PSA value.", createdBy: "Dept. Front Desk", createdAt: at(-1, 10), status: "OPEN", lastReplyAt: 0, lastReplyBy: "" },
       ],
       openSlots: [
-        { id: "s1", type: "PET_CT_PSMA", dateTime: at(2, 9, 30), doctorName: "Dr. K. Rao", sourceAppointmentId: "x", status: "CLAIMED", claimedBy: "p3", claimedByName: "Lakshmi Nair", claimedAppointmentId: "a13", createdAt: now },
-        { id: "s2", type: "BONE_SCAN", dateTime: at(4, 10, 30), doctorName: "Dr. S. Iyer", sourceAppointmentId: "y", status: "OPEN", claimedBy: "", claimedByName: "", claimedAppointmentId: "", createdAt: now },
+        { id: "s1", type: "PET_CT_PSMA", dateTime: at(2, 9, 30), doctorName: "Dr. K. Rao", sourceAppointmentId: "x", status: "CLAIMED", claimedBy: "p3", claimedByName: "Lakshmi Nair", claimedAppointmentId: "a13", createdAt: now - 7_200_000, notifiedBy: "s3", notifiedByName: "Sr. Mary Thomas", notifiedAt: now - 5_400_000, notifiedCount: 2 },
+        { id: "s2", type: "BONE_SCAN", dateTime: at(4, 10, 30), doctorName: "Dr. S. Iyer", sourceAppointmentId: "y", status: "NEW", claimedBy: "", claimedByName: "", claimedAppointmentId: "", createdAt: now - 1_800_000, notifiedBy: "", notifiedByName: "", notifiedAt: 0, notifiedCount: 0 },
       ],
     };
   }
