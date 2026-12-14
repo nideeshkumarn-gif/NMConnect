@@ -5,7 +5,7 @@ import {
   PET_CATEGORY_LABEL, PetCategory, SERVICE_TYPES, SEX_LABEL, ScanDetails, ServiceType, Sex, Source, serviceLabel,
 } from "../model";
 import { GAMMA_INDICATIONS, PET_INDICATIONS, RANKS, REFERRER_RANKS, SPECIALITIES } from "../reporterLists";
-import { Modal, Muted, PriorityFields } from "../ui";
+import { Badge, Modal, Muted, PriorityFields } from "../ui";
 import { isFor, usePeople } from "./Patients";
 import { SCAN_GROUPS } from "./Calendar";
 import { StaffNotes } from "./Team";
@@ -23,9 +23,10 @@ export function missingDetails(a: Appointment, p: Person | undefined): string[] 
   return miss;
 }
 
-export function MissingTag({ a, p }: { a: Appointment; p: Person | undefined }) {
+export function MissingTag({ a, p, icon }: { a: Appointment; p: Person | undefined; icon?: boolean }) {
   const miss = missingDetails(a, p);
   if (!miss.length) return null;
+  if (icon) return <Badge sym="warn" tone="warn" count={miss.length} label={`${miss.length} detail${miss.length === 1 ? "" : "s"} missing: ${miss.join(", ")}`} />;
   return <span className="chip chip-requested" title={`Missing: ${miss.join(", ")}`}>{miss.length} missing</span>;
 }
 

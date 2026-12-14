@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useApp, useCollection } from "../data";
 import { Appointment, Dates, PET_CATEGORY_LABEL, Source, scanDayFor } from "../model";
 import { DEFAULT_TIME, POOL_LABEL, Suggestion, poolCapacity, suggestFdgDates, FDG_PER_DAY } from "../fdgSuggest";
-import { Card, Empty, Modal, Muted, PriorityFields, PriorityTag } from "../ui";
+import { Card, Empty, Modal, Muted, PriorityFields, PriorityTag, shortDate } from "../ui";
 import { dragAppt } from "./Calendar";
 
 /** Live suggestions for every waiting FDG patient. Recomputed whenever anything changes (e.g. a cancellation). */
@@ -18,9 +18,10 @@ export function useFdgSuggestions() {
 }
 
 /** Violet badge: "Suggested Wed, 16 Dec 2026". */
-export function SuggestedBadge({ s }: { s: Suggestion | undefined }) {
+export function SuggestedBadge({ s, short }: { s: Suggestion | undefined; short?: boolean }) {
   if (!s) return null;
-  if (!s.day) return <span className="pl-badge pl-suggest-problem" title={s.problem}>No date fits</span>;
+  if (!s.day) return <span className="pl-badge pl-suggest-problem" title={s.problem}>{short ? "No fit" : "No date fits"}</span>;
+  if (short) return <span className="pl-badge pl-suggested" title={`Suggested ${Dates.date(s.day)}. Not booked: confirm it in Suggested FDG dates.`}>✦ {shortDate(s.day)}</span>;
   return <span className="pl-badge pl-suggested" title="Suggested date. Confirm it in Suggested FDG dates.">Suggested {Dates.date(s.day)}</span>;
 }
 

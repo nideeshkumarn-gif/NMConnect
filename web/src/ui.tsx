@@ -99,18 +99,21 @@ export function openLocalFile(file: LocalFile, win: Window | null) {
 }
 
 /** Downloads a file stored in Firestore and opens it in a new tab. */
-export function OpenFileButton({ fileRef, label = "Open" }: { fileRef: string; label?: string }) {
+export function OpenFileButton({ fileRef, label = "Open", icon }: { fileRef: string; label?: string; icon?: boolean }) {
   const { driver, run } = useApp();
   return (
     <button
-      className="btn-outline"
-      onClick={() => {
+      className={icon ? "btn-outline icon-btn" : "btn-outline"}
+      title={icon ? label : undefined}
+      aria-label={icon ? label : undefined}
+      onClick={(e) => {
+        e.stopPropagation();
         // Open the tab now so the browser doesn't block it as a pop-up.
         const win = window.open("", "_blank");
         run(async () => openLocalFile(await driver.fetchFile(fileRef), win)).then((ok) => !ok && win?.close());
       }}
     >
-      {label}
+      {icon ? <Sym name="form" /> : label}
     </button>
   );
 }
@@ -130,9 +133,16 @@ export function PriorityFields({ source, reason, onSource, onReason }: {
   );
 }
 
-/** Ward / ICU and priority reason, shown next to a patient's name. */
-export function PriorityTag({ a }: { a: { source: Source; priorityReason: string } }) {
+/** Ward / ICU and priority reason, shown next to a patient's name. `icons`: small symbols, words in the tooltip. */
+export function PriorityTag({ a, icons }: { a: { source: Source; priorityReason: string }; icons?: boolean }) {
   if (a.source === "OPD" && !a.priorityReason) return null;
+  if (icons) return (
+    <span className="prio">
+      {a.source === "ICU" && <Badge sym="icu" tone="bad" label="ICU patient" />}
+      {a.source === "WARD" && <Badge sym="ward" tone="warn" label="Ward patient" />}
+      {a.priorityReason && <Badge sym="flag" tone="bad" label={`Priority: ${a.priorityReason}`} />}
+    </span>
+  );
   return (
     <span className="prio">
       {a.source !== "OPD" && <span className={`chip ${a.source === "ICU" ? "chip-cancelled" : "chip-requested"}`}>{SOURCE_LABEL[a.source]}</span>}
@@ -168,4 +178,50 @@ export function ScanChips({ options, value, onChange }: { options: readonly Serv
       ))}
     </div>
   );
+}
+
+/** Small line symbols used to keep busy lists short. Each one always comes with a tooltip and a screen-reader label. */
+const SYMS: Record<string, string> = {
+  note: "M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.8-.9L3 21l1.9-5.7A8.5 8.5 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5z",
+  form: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5",
+  unplan: "M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3",
+  icu: "M3 12h4l2-5 4 10 2-5h6",
+  ward: "M3 7v12M3 15h18v4M21 15v-3a3 3 0 0 0-3-3h-7v6M7 12.5a1.5 1.5 0 1 0 0-.01",
+  flag: "M5 21V4M5 4h11l-2 4 2 4H5",
+  warn: "M12 3 2 20h20zM12 10v4M12 17v.01",
+  check: "M20 6 9 17l-5-5",
+  reception: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v6M22 11h-6",
+  wheelchair: "M12 4.5a1.5 1.5 0 1 0 0-.01M11 8v6h5l2 5M11 11h5M8 11.5a5 5 0 1 0 6.5 6.5",
+  bed: "M3 7v12M3 15h18v4M21 15v-3a3 3 0 0 0-3-3h-7v6M7 12.5a1.5 1.5 0 1 0 0-.01",
+  suggest: "M12 3l2.4 5.6L20 9.3l-4.3 3.9 1.2 5.8L12 16l-4.9 3 1.2-5.8L4 9.3l5.6-.7z",
+  expand: "M8 6l6 6-6 6",
+};
+
+export function Sym({ name }: { name: keyof typeof SYMS | string }) {
+  return <svg className="sym" viewBox="0 0 24 24" aria-hidden><path d={SYMS[name]} /></svg>;
+}
+
+/** A coloured round symbol with its meaning in the tooltip, e.g. ICU, Ward, priority flag, missing details. */
+export function Badge({ sym, tone, label, count }: { sym: string; tone: "bad" | "warn" | "ok" | "info"; label: string; count?: number }) {
+  return (
+    <span className={`badge badge-${tone}`} title={label} role="img" aria-label={label}>
+      <Sym name={sym} />{count !== undefined && <b>{count}</b>}
+    </span>
+  );
+}
+
+/** Square button that shows only a symbol (plus an optional count); the words are in the tooltip and aria-label. */
+export function IconButton({ sym, label, count, onClick, disabled }: { sym: string; label: string; count?: number; onClick: () => void; disabled?: boolean }) {
+  return (
+    <button type="button" className="btn-outline icon-btn" title={label} aria-label={label} onClick={(e) => { e.stopPropagation(); onClick(); }} disabled={disabled}>
+      <Sym name={sym} />{count ? <span className="icon-count">{count}</span> : null}
+    </button>
+  );
+}
+
+/** "Wed 16 Dec" (year only when it isn't this year): short enough to stay on one line. */
+export function shortDate(ms: number): string {
+  const d = new Date(ms);
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) }).replace(",", "");
 }

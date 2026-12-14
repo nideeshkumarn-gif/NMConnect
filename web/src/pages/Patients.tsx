@@ -4,7 +4,7 @@ import {
   Appointment, CATEGORY_LABEL, isScan, isUnplanned, Dates, MOBILITY_LABEL, PERSON_CATEGORY_LABEL, Person, RELATION_LABEL, Rules, SERVICE_TYPES,
   SEX_LABEL, ServiceCategory, ServiceType, Source, serviceLabel,
 } from "../model";
-import { Card, Chips, Empty, Modal, Muted, PriorityFields, ScanChips, StatusChip } from "../ui";
+import { Badge, Card, Chips, Empty, Modal, Muted, PriorityFields, ScanChips, StatusChip } from "../ui";
 import { ReceptionAddDialog } from "./ScanDetails";
 
 /** Patient profiles, plus older accounts that have no profile yet. */
@@ -31,7 +31,8 @@ export function servingLine(p: Person | undefined): string {
     .filter(Boolean).join(" · ");
 }
 
-export function MobilityChip({ m }: { m: Person["mobility"] }) {
+export function MobilityChip({ m, icon }: { m: Person["mobility"]; icon?: boolean }) {
+  if (icon && m !== "WALKING") return <Badge sym={m === "BEDRIDDEN" ? "bed" : "wheelchair"} tone={m === "BEDRIDDEN" ? "bad" : "warn"} label={MOBILITY_LABEL[m]} />;
   if (m === "WALKING") return <span className="muted">Walking</span>;
   return <span className={`chip ${m === "BEDRIDDEN" ? "chip-cancelled" : "chip-requested"}`}>{MOBILITY_LABEL[m]}</span>;
 }

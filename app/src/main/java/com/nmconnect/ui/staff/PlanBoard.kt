@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,6 +36,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,6 +66,7 @@ object PlanColors {
     val gamma = Color(0xFFC2418F)
     val petSoft = Color(0x2E2F6FD0)
     val gammaSoft = Color(0x2EC2418F)
+    val unplannedInk = Color(0xFF9A6200)
 }
 
 /** Small "PET" (blue) or "Gamma" (magenta) tag in front of a scan. */
@@ -81,6 +85,36 @@ fun ScanKindTag(type: com.nmconnect.data.ServiceType) {
 
 enum class PlanState { UNPLANNED, PLANNED }
 
+private val shortDateFmt = java.time.format.DateTimeFormatter.ofPattern("EEE d MMM")
+
+/**
+ * Short symbols for the one-line rows: ICU / Ward pill, ⚑ priority reason, ⚠ count of missing details.
+ * Screen readers hear the words; the full text shows when the row is opened.
+ */
+@Composable
+fun FlagSymbols(a: Appointment, p: Person?) {
+    val src = a.source
+    if (src != com.nmconnect.data.PatientSource.OPD) {
+        val icu = src == com.nmconnect.data.PatientSource.ICU
+        Text(
+            if (icu) "ICU" else "Ward", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
+            color = if (icu) MaterialTheme.colorScheme.error else PlanColors.unplannedInk,
+            modifier = Modifier.padding(start = 4.dp).clip(RoundedCornerShape(50))
+                .background(if (icu) MaterialTheme.colorScheme.errorContainer else PlanColors.unplannedSoft).padding(horizontal = 6.dp, vertical = 1.dp)
+                .semantics { contentDescription = if (icu) "ICU patient" else "Ward patient" },
+        )
+    }
+    if (a.priorityReason.isNotBlank()) Text(
+        "⚑", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(start = 4.dp).semantics { contentDescription = "Priority: ${a.priorityReason}" },
+    )
+    val miss = missingDetails(a, p)
+    if (miss.isNotEmpty()) Text(
+        "⚠${miss.size}", style = MaterialTheme.typography.labelMedium, color = PlanColors.unplannedInk, fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(start = 4.dp).semantics { contentDescription = "Missing: ${miss.joinToString()}" },
+    )
+}
+
 /** Unplanned = scan request with no date yet; planned = scan with a date today or later, not yet done. */
 fun planState(a: Appointment): PlanState? {
     if (!a.isScan) return null
@@ -98,11 +132,24 @@ fun PlanDot(color: Color) {
     Box(Modifier.padding(end = 6.dp).size(10.dp).clip(CircleShape).background(color))
 }
 
-/** "Unplanned · Bone scan" in amber, or "Wed, 16 Dec · FDG PET-CT" in green. */
+/** "Unplanned · Bone scan" in amber, or "Wed, 16 Dec · FDG PET-CT" in green. `short`: amber dot, or "Wed 16 Dec". */
 @Composable
-fun PlanBadge(a: Appointment, withScan: Boolean = true) {
+fun PlanBadge(a: Appointment, withScan: Boolean = true, short: Boolean = false) {
     val st = planState(a) ?: return
     val planned = st == PlanState.PLANNED
+    if (short && !planned) {
+        Box(Modifier.semantics { contentDescription = "Unplanned: waiting for a date" }) { PlanDot(PlanColors.unplanned) }
+        return
+    }
+    if (short) {
+        Text(
+            Dates.toLocalDate(a.dateTime).format(shortDateFmt), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.clip(RoundedCornerShape(50)).background(PlanColors.plannedSoft).padding(horizontal = 8.dp, vertical = 2.dp)
+                .semantics { contentDescription = "Planned for ${Dates.dateTime(a.dateTime)}" },
+        )
+        return
+    }
     Text(
         (if (planned) Dates.date(a.dateTime) else "Unplanned") + if (withScan) " · ${a.type.label}" else "",
         style = MaterialTheme.typography.labelMedium,
@@ -141,8 +188,8 @@ fun PatientBoard(
 ) {
     var show by rememberSaveable { mutableStateOf(PlanState.UNPLANNED) }
     var showAll by rememberSaveable { mutableStateOf(false) }
-    // One line per patient; tap a line to open it.
-    var compact by rememberSaveable { mutableStateOf(false) }
+    // One line per patient by default (less clutter); tap a line to open it.
+    var compact by rememberSaveable { mutableStateOf(true) }
     var openIds by remember { mutableStateOf(setOf<String>()) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     val unplanned = planningOrder(appts.filter { planState(it) == PlanState.UNPLANNED })
@@ -157,10 +204,11 @@ fun PatientBoard(
             FilterChip(show == PlanState.PLANNED, { show = PlanState.PLANNED },
                 label = { Row(verticalAlignment = Alignment.CenterVertically) { PlanDot(PlanColors.planned); Text("Planned ${planned.size}") } })
         }
-        FilterChip(compact, { compact = !compact; openIds = emptySet() }, label = { Text("One line each") })
+        FilterChip(!compact, { compact = !compact; openIds = emptySet() }, label = { Text("Show all details") })
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ScanKindTag(com.nmconnect.data.ServiceType.PET_CT_FDG); Muted("PET-CT   ")
-            ScanKindTag(com.nmconnect.data.ServiceType.BONE_SCAN); Muted("Gamma camera")
+            ScanKindTag(com.nmconnect.data.ServiceType.PET_CT_FDG)
+            ScanKindTag(com.nmconnect.data.ServiceType.BONE_SCAN)
+            Muted("  ⚑ priority   ⚠ missing details")
         }
         Muted(if (show == PlanState.UNPLANNED) "Tap “Give a date”, then tap a day in the calendar below." else "Tap “Move”, then tap the new day below. “Unplan” puts the patient back on the unplanned list.")
         if (list.isEmpty()) Muted(if (show == PlanState.UNPLANNED) "Nobody waiting for a date." else "No upcoming planned scans.")
@@ -183,10 +231,12 @@ fun PatientBoard(
                 ) {
                     ScanKindTag(a.type)
                     Text(
-                        listOfNotNull(a.patientName, p?.takeIf { it.age > 0 }?.let { "${it.age}/${it.sex.label.first()}" }, a.type.label).joinToString(" · "),
+                        listOfNotNull(a.patientName, p?.takeIf { it.age > 0 }?.let { "${it.age}${it.sex.label.first()}" }, a.type.label).joinToString(" · "),
                         fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                     )
-                    PlanBadge(a, withScan = false)
+                    FlagSymbols(a, p)
+                    Spacer(Modifier.width(6.dp))
+                    PlanBadge(a, withScan = false, short = true)
                     Text(" ▸", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else Column(Modifier.fillMaxWidth()) {
                     if (compact) TextButton(onClick = { openIds = openIds - a.id }) { Text("▾ Fold") }

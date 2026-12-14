@@ -4,7 +4,7 @@ import {
   Appointment, CATEGORY_LABEL, Dates, OpenSlot, Rules, SERVICE_TYPES, ServiceType, Source, byPriority, dayKind, isScan, isUnplanned,
   isUrgent, scanDayFor, serviceLabel, slotRecipients,
 } from "../model";
-import { Card, Empty, Modal, Muted, OpenFileButton, PriorityFields, PriorityTag, Section } from "../ui";
+import { Badge, Card, Empty, Modal, Muted, OpenFileButton, PriorityFields, PriorityTag, Section, Sym } from "../ui";
 import { PlanningCalendar } from "./Calendar";
 import { PatientBoard } from "./PlanList";
 import { ReceptionAddDialog } from "./ScanDetails";
@@ -46,16 +46,7 @@ export function Planning() {
       {printing && <PrintScheduleDialog onClose={() => setPrinting(false)} />}
       {adding && <ReceptionAddDialog onClose={() => setAdding(false)} />}
 
-      <div className="pl-legend">
-        <span><i className="pl-dot pl-dot-unplanned" />Unplanned: waiting for a date</span>
-        <span><i className="pl-dot pl-dot-planned" />Planned: has a date</span>
-        <span><i className="pl-dot pl-dot-suggested" />Suggested: FDG date worked out for you, not booked until you confirm</span>
-      </div>
-      <div className="pl-legend">
-        <span><i className="kind-tag kind-pet">PET</i>PET-CT scans</span>
-        <span><i className="kind-tag kind-gamma">Gamma</i>Gamma camera scans</span>
-        <span><i className="sel-swatch" />Selected patient (the one you last clicked)</span>
-      </div>
+      <PlanLegend />
 
       <Section title="Patients" count={waiting.length}>
         <PatientBoard onDragType={(a) => setCalType(a.type)} />
@@ -97,6 +88,30 @@ export function Planning() {
         )}
       </Section>
     </>
+  );
+}
+
+/** One short key to the colours and symbols on the patient list. Each symbol also explains itself on hover. */
+function PlanLegend() {
+  // Open on a computer; folded on a phone, where it would push the list down.
+  return (
+    <details className="pl-key" open={typeof window === "undefined" || window.innerWidth > 700}>
+    <summary>Key to colours and symbols</summary>
+    <div className="pl-legend" aria-label="Key to colours and symbols">
+      <span title="Unplanned: waiting for a date"><i className="pl-dot pl-dot-unplanned" />Unplanned</span>
+      <span title="Planned: has a date"><i className="pl-dot pl-dot-planned" />Planned</span>
+      <span title="Suggested FDG date, not booked until you confirm"><i className="pl-dot pl-dot-suggested" />✦ Suggested</span>
+      <span><i className="kind-tag kind-pet">PET</i><i className="kind-tag kind-gamma">Gamma</i></span>
+      <span title="The patient you last clicked"><i className="sel-swatch" />Selected</span>
+      <span><Badge sym="icu" tone="bad" label="ICU patient" />ICU</span>
+      <span><Badge sym="ward" tone="warn" label="Ward patient" />Ward</span>
+      <span><Badge sym="flag" tone="bad" label="Priority reason" />Priority</span>
+      <span><Badge sym="warn" tone="warn" count={2} label="Details missing" />Missing details</span>
+      <span><i className="legend-sym"><Sym name="form" /></i>Form</span>
+      <span><i className="legend-sym"><Sym name="note" /></i>Notes</span>
+      <span><i className="legend-sym"><Sym name="unplan" /></i>Unplan</span>
+    </div>
+    </details>
   );
 }
 
@@ -242,7 +257,7 @@ function Group({ type, list, date, setDate, onCalendar }: {
           {list.map((a) => (
             <tr key={a.id}>
               <td className="check"><input type="checkbox" checked={selected.has(a.id)} onChange={() => toggle(a.id)} aria-label={`Select ${a.patientName}`} /></td>
-              <td><b>{a.patientName}</b><PriorityTag a={a} /></td>
+              <td><b>{a.patientName}</b><PriorityTag a={a} icons /></td>
               <td>{(() => { const p = people.find((x) => x.id && x.id === a.personId); return p ? <MobilityChip m={p.mobility} /> : null; })()}</td>
               <td className="nowrap">{a.createdAt ? Dates.date(a.createdAt) : ""}</td>
               <td>{a.requisitionUrl ? <OpenFileButton fileRef={a.requisitionUrl} label={a.requisitionName ? `Open ${short(a.requisitionName)}` : "Open form"} /> : <Muted>Not attached</Muted>}</td>

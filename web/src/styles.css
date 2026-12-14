@@ -459,8 +459,10 @@ button.team-post:disabled { opacity: 1; cursor: default; }
 /* Zebra is kept very faint, hover is a light accent tint, and the selected row is a strong accent tint with an outline,
    so "selected" never looks like an alternate grey row (person, round 16). */
 .table.zebra > tbody > tr:nth-child(even) > td { background: color-mix(in srgb, var(--surface-2) 45%, var(--surface)); }
+.table.zebra-rows > tbody > tr.alt > td { background: color-mix(in srgb, var(--surface-2) 45%, var(--surface)); }
+.table.zebra-rows > tbody > tr:hover > td { background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface)); }
 .table.zebra > tbody > tr:hover > td { background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface)); }
-.table > tbody > tr.row-sel > td, .table.zebra > tbody > tr.row-sel > td, .table.zebra > tbody > tr.row-sel:hover > td { background: color-mix(in srgb, var(--accent) 18%, var(--surface)); }
+.table > tbody > tr.row-sel > td, .table.zebra > tbody > tr.row-sel > td, .table.zebra > tbody > tr.row-sel:hover > td, .table.zebra-rows > tbody > tr.row-sel > td, .table.zebra-rows > tbody > tr.row-sel:hover > td { background: color-mix(in srgb, var(--accent) 18%, var(--surface)); }
 .table > tbody > tr.row-sel { outline: 2px solid var(--accent); outline-offset: -2px; }
 .table > tbody > tr.row-sel > td:first-child { box-shadow: inset 4px 0 0 var(--accent); }
 .sel-swatch { display: inline-block; width: 22px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; background: color-mix(in srgb, var(--accent) 18%, var(--surface)); outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -559,3 +561,35 @@ label.check input { margin-top: 3px; }
 .btn-danger:hover:not(:disabled) { background: var(--bad); filter: brightness(1.1); }
 .job { color: var(--muted); font-weight: 400; font-size: .92em; }
 .notify-list { margin: 6px 0 10px; padding-left: 20px; max-height: 220px; overflow: auto; }
+
+/* Symbols instead of words (planning list, day list). Every symbol has a tooltip and an aria-label. */
+.sym { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.badge { display: inline-flex; align-items: center; gap: 2px; height: 22px; min-width: 22px; padding: 0 4px; justify-content: center; border-radius: 999px; vertical-align: middle; font-size: 0.75rem; line-height: 1; }
+.badge .sym { width: 14px; height: 14px; }
+.badge-bad { background: var(--bad-soft); color: var(--bad); }
+.badge-warn { background: var(--warn-soft); color: var(--warn); }
+.badge-ok { background: var(--ok-soft); color: var(--ok); }
+.badge-info { background: var(--surface-2); color: var(--muted); }
+.prio .badge + .badge { margin-left: -2px; }
+.icon-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0 !important; min-width: 0; }
+.icon-btn .sym { width: 16px; height: 16px; }
+.icon-count { position: absolute; top: -6px; right: -6px; min-width: 16px; height: 16px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 0.66rem; font-weight: 700; line-height: 16px; padding: 0 3px; }
+.icon-gap { display: inline-block; width: 30px; }
+.icon-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.legend-sym { display: inline-flex; width: 22px; height: 22px; align-items: center; justify-content: center; border: 1px solid var(--line, var(--surface-2)); border-radius: 7px; margin-right: 5px; color: var(--accent); font-style: normal; vertical-align: middle; }
+.pl-legend > span { display: inline-flex; align-items: center; gap: 5px; }
+.pl-legend .kind-tag { margin-right: 2px; }
+.one-line-rows td { white-space: nowrap; }
+.one-line-rows .pl-name > * { vertical-align: middle; margin-right: 4px; }
+.one-line-rows .pl-name .link-btn { display: inline-block; padding: 0; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.one-line-rows .scan-cell { max-width: 200px; }
+.one-line-rows .one-line { max-width: 150px; }
+.one-line-rows td.icon-actions { display: table-cell; }
+.one-line-rows td.icon-actions > * + * { margin-left: 6px; }
+.pl-detail > td { padding-top: 0 !important; white-space: normal !important; }
+.pl-detail-grid { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.84rem; color: var(--muted); padding: 0 0 4px 22px; }
+.warn-text { color: var(--warn); font-weight: 600; }
+.board-hint { font-size: 0.85rem; }
+.table > tbody > tr.pl-detail.row-sel { outline: none; }
+.pl-key > summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; margin-bottom: 4px; }
+@media (min-width: 701px) { .pl-key > summary { display: none; } }

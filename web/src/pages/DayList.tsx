@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useApp, useCollection } from "../data";
 import { Appointment, Dates, serviceLabel } from "../model";
-import { Card, Empty, Muted, PriorityTag, ScanName, Section, StatusChip } from "../ui";
+import { Badge, Card, Empty, Muted, PriorityTag, ScanName, Section, StatusChip, Sym } from "../ui";
 import { MobilityChip, usePeople } from "./Patients";
 import { PublishReport } from "./PublishReport";
 import { NotesButton } from "./Team";
@@ -69,6 +69,15 @@ export function DayList() {
         <div className="stat stat-honey"><b>{waiting}</b><span>waiting</span></div>
         <div className="stat stat-sage"><b>{done}</b><span>done</span></div>
       </div>
+      <div className="pl-legend" aria-label="Key to symbols">
+        <span><Badge sym="icu" tone="bad" label="ICU patient" />ICU</span>
+        <span><Badge sym="ward" tone="warn" label="Ward patient" />Ward</span>
+        <span><Badge sym="flag" tone="bad" label="Priority reason" />Priority</span>
+        <span><Badge sym="wheelchair" tone="warn" label="Wheelchair" />Wheelchair</span>
+        <span><Badge sym="bed" tone="bad" label="Bed-ridden" />Bed-ridden</span>
+        <span><Badge sym="check" tone="ok" label="Patient confirmed" />Patient confirmed</span>
+        <span><i className="legend-sym"><Sym name="note" /></i>Notes</span>
+      </div>
 
       <Card>
         {loading ? <Empty>Loading…</Empty> : list.length === 0 ? <Empty>No appointments on this day.</Empty> : (
@@ -82,15 +91,15 @@ export function DayList() {
                   <td className="nowrap">{Dates.time(a.dateTime)}</td>
                   <td>{a.queueNumber > 0 ? a.queueNumber : ""}</td>
                   <td>
-                    <b>{a.patientName}</b><PriorityTag a={a} />
-                    {(() => { const p = people.find((x) => x.id && x.id === a.personId); return p && p.mobility !== "WALKING" ? <> <MobilityChip m={p.mobility} /></> : null; })()}
-                    {a.status === "CONFIRMED" && a.patientConfirmedAt > 0 && <> <span className="chip chip-completed">Patient confirmed</span></>}
+                    <b>{a.patientName}</b><PriorityTag a={a} icons />
+                    {(() => { const p = people.find((x) => x.id && x.id === a.personId); return p && p.mobility !== "WALKING" ? <> <MobilityChip m={p.mobility} icon /></> : null; })()}
+                    {a.status === "CONFIRMED" && a.patientConfirmedAt > 0 && <> <Badge sym="check" tone="ok" label="Patient confirmed they are coming" /></>}
                     {a.notes && <Muted>{a.notes}</Muted>}
                   </td>
                   <td><ScanName type={a.type} /></td>
                   <td>{a.doctorName}</td>
                   <td><StatusChip status={a.status} />{byWhom(a) && <Muted>{byWhom(a)}</Muted>}</td>
-                  <td className="actions">{actions(a)} <NotesButton a={a} /></td>
+                  <td className="actions">{actions(a)} <NotesButton a={a} icon /></td>
                 </tr>
               ))}
             </tbody>
