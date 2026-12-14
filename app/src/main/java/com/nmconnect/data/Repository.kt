@@ -65,6 +65,8 @@ interface Repository {
     suspend fun submitChangeRequest(user: UserProfile, appointment: Appointment, kind: RequestKind, preferredDate: Long, reason: String, newDoctor: Doctor? = null): Result<Unit>
     suspend fun uploadDocument(user: UserProfile, kind: DocKind, file: LocalFile, note: String): Result<Unit>
     suspend fun markNotificationRead(id: String)
+    /** Records on the patient's own users/{uid} doc which privacy note version they accepted, and when. */
+    suspend fun recordPrivacyAccepted(version: String)
     /** Patient: the first time a report is opened (lets staff archive it sooner). */
     suspend fun markReportOpened(report: Report)
     /** Patient: asks to have an archived report back in the app. */

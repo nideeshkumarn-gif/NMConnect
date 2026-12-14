@@ -10,6 +10,7 @@ import {
   AppearanceScreen, AppLockScreen, ContactScreen, DoctorsScreen, DocumentsScreen, FamilyScreen, MoreScreen, NotificationsScreen, PersonScreen,
   PrepScreen, RemindersScreen, SafetyScreen,
 } from "./screens/More";
+import { PrivacyGate, PrivacyScreen } from "./screens/Privacy";
 import { ReportsScreen } from "./screens/Reports";
 import { TherapyScreen } from "./screens/Therapy";
 import { BookScreen, ChangeScreen, VisitsScreen } from "./screens/Visits";
@@ -29,7 +30,7 @@ const TITLES: Record<string, string> = {
   home: "NMConnect", visits: "Your visits", reports: "Your reports", more: "More for you", book: "Book a visit", change: "Change your visit",
   otherdoctor: "See another doctor", therapy: "Your therapy", documents: "Send us documents", doctors: "Our doctors", prep: "Getting ready",
   safety: "Staying safe after", contact: "Reach us", notifications: "Messages for you", appearance: "Appearance", lock: "App lock", family: "Patients on this account",
-  person: "Patient details", consults: "Teleconsultation", newconsult: "Ask a doctor", consult: "Teleconsultation", reminders: "Reminders on iPhone",
+  person: "Patient details", consults: "Teleconsultation", newconsult: "Ask a doctor", consult: "Teleconsultation", reminders: "Reminders on iPhone", privacy: "Your privacy",
 };
 
 export function App({ driver }: { driver: PatientDriver }) {
@@ -51,6 +52,7 @@ export function App({ driver }: { driver: PatientDriver }) {
   return (
     <DataProvider driver={driver} user={user} toast={toast}>
       <Shell />
+      <PrivacyGate />
       {toastEl}
     </DataProvider>
   );
@@ -96,6 +98,7 @@ function Shell() {
     case "appearance": screen = <AppearanceScreen />; break;
     case "lock": screen = <AppLockScreen />; break;
     case "reminders": screen = <RemindersScreen />; break;
+    case "privacy": screen = <PrivacyScreen />; break;
     case "family": screen = <FamilyScreen />; break;
     case "person": screen = <PersonScreen key={arg} id={arg ?? "new"} />; break;
     default: screen = <HomeScreen />;

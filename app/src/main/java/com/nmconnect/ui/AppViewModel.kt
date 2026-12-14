@@ -114,9 +114,23 @@ class AppViewModel : ViewModel() {
     private fun me(): UserProfile = user.value ?: error("Not signed in")
 
     fun signIn(email: String, password: String) = act(null) { repo.signIn(email, password) }
-    fun register(email: String, password: String, person: Person) =
-        act("Welcome to NMConnect, ${person.name.substringBefore(" ")}") { repo.registerPatient(email, password, person) }
-    fun signOut() = viewModelScope.launch { repo.signOut(); _phoneStep.value = PhoneStep.PHONE }
+    /** Set when the patient ticks the privacy box at sign-up, so the app doesn't ask again straight after. */
+    var agreedAtSignUp = false
+        private set
+
+    fun register(email: String, password: String, person: Person) {
+        agreedAtSignUp = true
+        act("Welcome to NMConnect, ${person.name.substringBefore(" ")}", ::acceptPrivacyNote) { repo.registerPatient(email, password, person) }
+    }
+
+    /** The patient agreed to the current privacy note (at sign-up, or once after an update). */
+    fun acceptPrivacyNote() {
+        val uid = repo.currentUser.value?.uid ?: return
+        com.nmconnect.ui.common.PrivacySettings.markAccepted(uid)
+        viewModelScope.launch { repo.recordPrivacyAccepted(com.nmconnect.data.PrivacyNote.VERSION) }
+    }
+
+    fun signOut() = viewModelScope.launch { agreedAtSignUp = false; repo.signOut(); _phoneStep.value = PhoneStep.PHONE }
 
     // ----- Mobile number sign-in -----
     enum class PhoneStep { PHONE, CODE, PROFILE }
@@ -157,8 +171,10 @@ class AppViewModel : ViewModel() {
 
     fun changeNumber() { _phoneStep.value = PhoneStep.PHONE }
 
-    fun completeProfile(name: String, hospitalId: String) =
-        act("Welcome to NMConnect, ${name.substringBefore(" ")}") { repo.completePatientProfile(name, hospitalId) }
+    fun completeProfile(name: String, hospitalId: String) {
+        agreedAtSignUp = true
+        act("Welcome to NMConnect, ${name.substringBefore(" ")}", ::acceptPrivacyNote) { repo.completePatientProfile(name, hospitalId) }
+    }
 
     fun requestOpd(person: Person, dateTime: Long, doctor: Doctor, notes: String, onDone: () -> Unit) =
         act("Request sent. We'll confirm the visit shortly.", onDone) {

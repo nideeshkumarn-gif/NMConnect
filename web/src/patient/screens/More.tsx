@@ -23,6 +23,7 @@ const ENTRIES: [string, string, string, string][] = [
   ["reminders", "calendar", "Reminders on iPhone", "Add to Home Screen and Calendar alerts"],
   ["appearance", "palette", "Settings: appearance", "Light or dark, colour theme"],
   ["lock", "shield", "App lock", "Ask for a PIN when NMConnect opens"],
+  ["privacy", "shield", "Settings: privacy", "What we keep, who sees it, your rights"],
 ];
 
 export function MoreScreen() {
@@ -102,7 +103,7 @@ export function DoctorsScreen() {
       <SectionTitle>Department holidays</SectionTitle>
       {!upcoming.length && <Empty>No upcoming holidays listed.</Empty>}
       {upcoming.map((h) => <Card key={h.id}><Title>{h.name}</Title><Muted>{Dates.date(h.date)}</Muted></Card>)}
-      <Muted>{DepartmentInfo.hours}</Muted>
+      {DepartmentInfo.hours && <Muted>{DepartmentInfo.hours}</Muted>}
     </div>
   );
 }
@@ -139,11 +140,15 @@ export function ContactScreen() {
       <Card>
         <Title>{DepartmentInfo.name}</Title>
         <p>{DepartmentInfo.hospital}</p>
-        <Muted>{DepartmentInfo.address}</Muted>
-        <Muted>{DepartmentInfo.hours}</Muted>
+        {DepartmentInfo.address && <Muted>{DepartmentInfo.address}</Muted>}
+        {DepartmentInfo.hours && <Muted>{DepartmentInfo.hours}</Muted>}
+        {DepartmentInfo.phone && <Muted>{DepartmentInfo.phone}</Muted>}
       </Card>
-      <a className="btn btn-wide" href={`tel:${DepartmentInfo.phone}`}>Call the department</a>
-      <a className="btn-outline btn-wide" href={`mailto:${DepartmentInfo.email}`}>Email</a>
+      {/* Empty values in config/department.json are hidden, so a patient is never sent to a wrong number. */}
+      {DepartmentInfo.phone
+        ? <a className="btn btn-wide" href={`tel:${DepartmentInfo.phone.replace(/[^\d+]/g, "")}`}>Call the department</a>
+        : <Muted>{DepartmentInfo.phoneMissing}</Muted>}
+      {DepartmentInfo.email && <a className="btn-outline btn-wide" href={`mailto:${DepartmentInfo.email}`}>Email</a>}
       <a className="btn-outline btn-wide" target="_blank" rel="noopener" href={`https://maps.apple.com/?q=${encodeURIComponent(DepartmentInfo.mapsQuery)}`}>Directions</a>
       <Muted>{DepartmentInfo.emergency}</Muted>
     </div>

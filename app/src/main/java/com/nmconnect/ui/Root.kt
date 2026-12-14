@@ -282,11 +282,7 @@ private fun PatientPhoneSignIn(vm: AppViewModel, step: AppViewModel.PhoneStep, b
             OutlinedTextField(name, { name = it }, label = { Text("Your name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(hospitalId, { hospitalId = it }, label = { Text("Hospital ID / UHID (if you have one)") },
                 modifier = Modifier.fillMaxWidth(), singleLine = true)
-            androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.material3.Checkbox(consent, { consent = it })
-                Text("I'm happy for the care team to keep my appointments, reports and documents here, only to look after me.",
-                    style = MaterialTheme.typography.bodySmall)
-            }
+            com.nmconnect.ui.common.PrivacyConsentRow(consent) { consent = it }
             Button(
                 onClick = { vm.completeProfile(name.trim(), hospitalId.trim()) },
                 enabled = !busy && consent && name.isNotBlank(),
@@ -319,11 +315,7 @@ private fun PatientEmailSignIn(vm: AppViewModel, busy: Boolean) {
     if (pwHint != null) Muted(pwHint)
 
     if (registering) {
-        androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.material3.Checkbox(consent, { consent = it })
-            Text("I agree to the department keeping my records in this app for my care.",
-                style = MaterialTheme.typography.bodySmall)
-        }
+        com.nmconnect.ui.common.PrivacyConsentRow(consent) { consent = it }
         Button(
             onClick = { vm.register(email.trim(), password, com.nmconnect.data.Person(name = name.trim(), mobile = mobile.trim())) },
             enabled = !busy && consent && name.isNotBlank() && mobile.count { it.isDigit() } >= 10 && email.isNotBlank() && com.nmconnect.ui.common.Passwords.hint(password, email) == null,
