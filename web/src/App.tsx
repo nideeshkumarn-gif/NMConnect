@@ -23,15 +23,16 @@ import { ShareAppButton, TeamBoard, useTeamBadge } from "./pages/Team";
 import { Icon } from "./theme";
 import { AskHost } from "./ui";
 
+/** Menu order follows the day's work: patients in, scans planned, reports out, then follow-up and the rest. Home uses the same order. */
 const PAGES = {
   home: { label: "Home", Page: Home },
   today: { label: "Day list", Page: DayList },
   planning: { label: "Scan planning", Page: Planning },
-  teleconsult: { label: "Teleconsult", Page: Teleconsult },
-  therapy: { label: "Therapy planning", Page: Therapy },
-  requests: { label: "OPD & requests", Page: Requests },
   reports: { label: "Reports", Page: Reports },
   followups: { label: "Follow-ups", Page: FollowUps },
+  teleconsult: { label: "Teleconsult", Page: Teleconsult },
+  requests: { label: "OPD & requests", Page: Requests },
+  therapy: { label: "Therapy planning", Page: Therapy },
   patients: { label: "Patients", Page: Patients },
   team: { label: "Team board", Page: TeamBoard },
   documents: { label: "Documents", Page: Documents },

@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -178,20 +180,44 @@ fun PlanPatientRow(vm: AppViewModel, a: Appointment, p: Person?, leading: String
 
 // ---------------- Dashboard ----------------
 
+/** What the coloured line on top of a Home tile means. Same rule as the web Home. */
+private enum class Tone(val color: Color?) {
+    /** Ward, ICU or priority patients waiting. */
+    URGENT(Color(0xFFB3261E)),
+    /** Something here needs a member of staff to act. */
+    ACTION(Color(0xFFE8A33D)),
+    /** Nothing for staff to do now; the number is for information. */
+    NONE(null),
+}
+
+private fun action(n: Int) = if (n > 0) Tone.ACTION else Tone.NONE
+
 @Composable
-private fun StatTile(label: String, value: String, modifier: Modifier, hint: String? = null, alert: Boolean = false, onClick: () -> Unit) {
+private fun StatTile(label: String, value: String, modifier: Modifier, hint: String? = null, tone: Tone = Tone.NONE, onClick: () -> Unit) {
     Card(
         onClick = onClick,
         modifier = modifier,
-        colors = CardDefaults.cardColors(
-            containerColor = if (alert) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
-        ),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
     ) {
+        Box(Modifier.fillMaxWidth().height(4.dp).background(tone.color ?: MaterialTheme.colorScheme.outlineVariant))
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold,
-                color = if (alert) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.primary)
+                color = if (tone == Tone.URGENT) tone.color!! else MaterialTheme.colorScheme.primary)
             Text(label, style = MaterialTheme.typography.titleSmall)
             hint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+    }
+}
+
+/** One-line key for the tile colours, shown above the tiles. */
+@Composable
+private fun ToneKey() {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        listOf(Tone.URGENT to "Urgent waiting", Tone.ACTION to "Needs staff action", Tone.NONE to "Nothing to do").forEach { (t, text) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(16.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(t.color ?: MaterialTheme.colorScheme.outlineVariant))
+                Text(" $text", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
@@ -262,11 +288,11 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
                         Nav("Planning", "calendar", Icons.Filled.EditCalendar),
                     ),
                     listOf(
-                        Nav("Teleconsult", "consults", Icons.AutoMirrored.Filled.Chat, consultWaiting), Nav("OPD bookings", "requests", Icons.Filled.MedicalServices),
-                        Nav("Therapy", "therapy", Icons.Filled.LocalHospital),
+                        Nav("Reports", "collect", Icons.Filled.Description), Nav("Follow-ups", "followups", Icons.Filled.Update),
+                        Nav("Teleconsult", "consults", Icons.AutoMirrored.Filled.Chat, consultWaiting),
                     ),
                     listOf(
-                        Nav("Reports", "collect", Icons.Filled.Description), Nav("Follow-ups", "followups", Icons.Filled.Update),
+                        Nav("OPD bookings", "requests", Icons.Filled.MedicalServices), Nav("Therapy", "therapy", Icons.Filled.LocalHospital),
                         Nav("Patients", "patients", Icons.Filled.Groups),
                     ),
                     listOf(
@@ -297,26 +323,27 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ToneKey()
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatTile("Scan requests", "${waiting.size}", Modifier.weight(1f), "PET $petWaiting · Gamma $gammaWaiting", false) { com.nmconnect.ui.goToTab(nav, "requests", "home") }
-                    StatTile("Ward / ICU / urgent", "$urgent", Modifier.weight(1f), "Waiting to be planned", urgent > 0) { com.nmconnect.ui.goToTab(nav, "requests", "home") }
+                    StatTile("Scan requests", "${waiting.size}", Modifier.weight(1f), "PET $petWaiting · Gamma $gammaWaiting", if (urgent > 0) Tone.URGENT else action(waiting.size)) { com.nmconnect.ui.goToTab(nav, "requests", "home") }
+                    StatTile("Ward / ICU / urgent", "$urgent", Modifier.weight(1f), "Waiting to be planned", if (urgent > 0) Tone.URGENT else Tone.NONE) { com.nmconnect.ui.goToTab(nav, "requests", "home") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatTile("Not yet confirmed", "${unconfirmed.size}", Modifier.weight(1f), "Visits in the next 2 days") { nav.navigate("unconfirmed") }
-                    StatTile("Change requests", "${changes + opdRequests + claimed}", Modifier.weight(1f),
-                        "$changes change · $opdRequests OPD · $claimed free slot", changes + claimed > 0) { com.nmconnect.ui.goToTab(nav, "requests", "home") }
+                    StatTile("Not yet confirmed", "${unconfirmed.size}", Modifier.weight(1f), "Visits in the next 2 days", action(unconfirmed.size)) { nav.navigate("unconfirmed") }
+                    StatTile("Reports to publish", "$toReport", Modifier.weight(1f), "Scans done, report pending", action(toReport)) { com.nmconnect.ui.goToTab(nav, "today", "home") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatTile("Reports to publish", "$toReport", Modifier.weight(1f), "Scans done, report pending") { com.nmconnect.ui.goToTab(nav, "today", "home") }
-                    StatTile("Hard copies to collect", "$toCollect", Modifier.weight(1f), "Signed report not yet collected") { nav.navigate("collect") }
+                    StatTile("Hard copies to collect", "$toCollect", Modifier.weight(1f), "Waiting for the patient to come") { nav.navigate("collect") }
+                    StatTile("Follow-ups due", "$followDue", Modifier.weight(1f), "$needFollowUp scanned, not followed up", action(followDue)) { nav.navigate("followups") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatTile("Teleconsults waiting", "$consultWaiting", Modifier.weight(1f), "Your patients' messages", consultWaiting > 0) { nav.navigate("consults") }
+                    StatTile("Teleconsults waiting", "$consultWaiting", Modifier.weight(1f), "Your patients' messages", action(consultWaiting)) { nav.navigate("consults") }
+                    StatTile("OPD & change requests", "${changes + opdRequests + claimed}", Modifier.weight(1f),
+                        "$changes change · $opdRequests OPD · $claimed free slot", action(changes + opdRequests + claimed)) { com.nmconnect.ui.goToTab(nav, "requests", "home") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StatTile("Therapy in 2 weeks", "$therapySoon", Modifier.weight(1f), "Cycles coming up") { nav.navigate("therapy") }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatTile("Follow-ups due", "$followDue", Modifier.weight(1f), "$needFollowUp scanned, not followed up") { nav.navigate("followups") }
-                    StatTile("New documents", "$newDocs", Modifier.weight(1f), "From patients") { com.nmconnect.ui.goToTab(nav, "patients", "home") }
+                    StatTile("New documents", "$newDocs", Modifier.weight(1f), "From patients", action(newDocs)) { com.nmconnect.ui.goToTab(nav, "patients", "home") }
                 }
             }
         }
