@@ -296,6 +296,11 @@ input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px;
 .tile-warn { border-top-color: var(--warn-strong); }
 .tile-bad { border-top-color: var(--bad); }
 .tile-ok { border-top-color: var(--second); }
+.tile-key { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); font-size: 0.82rem; margin: -10px 0 10px; }
+.tile-key span { display: inline-flex; align-items: center; gap: 6px; cursor: help; }
+.tk { display: inline-block; width: 18px; height: 4px; border-radius: 2px; background: var(--line); }
+.tk-bad { background: var(--bad); }
+.tk-warn { background: var(--warn-strong); }
 .btn-link { color: var(--accent); font-weight: 600; text-decoration: none; }
 .btn-link:hover { text-decoration: underline; }
 .load { display: flex; flex-direction: column; gap: 8px; }
