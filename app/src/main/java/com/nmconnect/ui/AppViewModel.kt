@@ -54,7 +54,7 @@ class AppViewModel : ViewModel() {
     val notifications = perUser { repo.notifications(it) }
     val doctors = perUser { repo.doctors() }
     val holidays = perUser { repo.holidays() }
-    val openSlots = perUser { repo.openSlots() }
+    val openSlots = perUser { repo.openSlots(it) }
     val patients = perUser { if (it.role == com.nmconnect.data.Role.STAFF) repo.patients() else flowOf(emptyList()) }
     val followUps = perUser { if (it.role == com.nmconnect.data.Role.STAFF) repo.followUps() else flowOf(emptyList()) }
     val scanDaysSaved = perUser { repo.scanDays() }

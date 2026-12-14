@@ -6,6 +6,7 @@ import { DepartmentInfo, PrepGuide, RadiationSafety } from "../guides";
 import { emptyPerson, PersonFields, personFormHint, usePersonForm } from "../PersonForm";
 import { back, go } from "../router";
 import { useApp } from "../store";
+import { hasPin, pinOk, removePin, setPin } from "../lock";
 import { loadTheme, MODE_LABEL, Mode, PALETTES, PaletteKey, saveTheme } from "../theme";
 import { Bullets, Card, Chips, Empty, Field, Icon, Muted, Row, SectionTitle, SoftIcon, Title } from "../ui";
 
@@ -21,6 +22,7 @@ const ENTRIES: [string, string, string, string][] = [
   ["notifications", "bell", "Notifications", "Messages from the department"],
   ["reminders", "calendar", "Reminders on iPhone", "Add to Home Screen and Calendar alerts"],
   ["appearance", "palette", "Settings: appearance", "Light or dark, colour theme"],
+  ["lock", "shield", "App lock", "Ask for a PIN when NMConnect opens"],
 ];
 
 export function MoreScreen() {
@@ -259,6 +261,45 @@ function PersonEditor({ initial, isNew, save, busy }: { initial: ReturnType<type
         {isNew ? "Add patient" : "Save"}
       </button>
       {!f.valid && <Muted>{personFormHint(f.military)}</Muted>}
+    </div>
+  );
+}
+
+/** Turn the PIN lock on or off. The PIN stays on this phone only. */
+export function AppLockScreen() {
+  const { user, toast } = useApp();
+  const [on, setOn] = useState(() => hasPin(user.uid));
+  const [pin, setPinText] = useState("");
+  const [again, setAgain] = useState("");
+  const digits = (v: string) => v.replace(/\D/g, "").slice(0, 6);
+  const save = async () => {
+    await setPin(user.uid, pin);
+    setOn(true); setPinText(""); setAgain("");
+    toast("App lock is on. We'll ask for your PIN when NMConnect opens.");
+  };
+  return (
+    <div className="screen">
+      <Card highlight={on}>
+        <Title>{on ? "App lock is on ✓" : "Keep your details private"}</Title>
+        <Muted>
+          With a PIN, anyone who picks up your phone can't open your visits and reports. We ask for it when NMConnect opens
+          and after it has been away for a minute. The PIN stays on this phone only. If you forget it, just sign in again.
+        </Muted>
+        {on ? (
+          <button className="btn-outline" onClick={() => { removePin(user.uid); setOn(false); toast("App lock is off."); }}>Turn off app lock</button>
+        ) : (
+          <>
+            <Field label="Choose a PIN (4 to 6 numbers)">
+              <input type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPinText(digits(e.target.value))} />
+            </Field>
+            <Field label="Type it again">
+              <input type="password" inputMode="numeric" autoComplete="off" value={again} onChange={(e) => setAgain(digits(e.target.value))} />
+            </Field>
+            {again.length >= pin.length && pin && again !== pin && <Muted>The two PINs aren't the same yet.</Muted>}
+            <button className="btn" disabled={!pinOk(pin) || pin !== again} onClick={() => void save()}>Turn on app lock</button>
+          </>
+        )}
+      </Card>
     </div>
   );
 }

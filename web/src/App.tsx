@@ -34,8 +34,9 @@ const PAGES = {
 } as const;
 type PageKey = keyof typeof PAGES;
 
-/** Signs out after this long without mouse or keyboard use, for shared hospital computers. */
-const IDLE_MS = 30 * 60 * 1000;
+/** Signs out after this long without mouse, keyboard or touch use, for shared hospital computers. */
+const IDLE_MS = 15 * 60 * 1000;
+const IDLE_FLAG = "nm.idleSignedOut";
 
 function pageFromHash(): PageKey {
   const h = location.hash.replace("#", "");
@@ -70,7 +71,11 @@ function Login({ driver }: { driver: Driver }) {
   const [password, setPassword] = useState("");
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState("");
-  const [info, setInfo] = useState("");
+  const [info, setInfo] = useState(() => {
+    const idle = sessionStorage.getItem(IDLE_FLAG) === "1";
+    sessionStorage.removeItem(IDLE_FLAG);
+    return idle ? "You were signed out after 15 minutes without use, to keep patients' details safe. Please sign in again." : "";
+  });
   const [busy, setBusy] = useState(false);
 
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -150,12 +155,27 @@ function Shell({ driver, user }: { driver: Driver; user: UserProfile }) {
     return () => clearTimeout(t);
   }, [toast]);
 
+  // Idle sign-out. Checks the clock rather than trusting one long timer, so a computer that slept or a tab that
+  // sat in the background is signed out the moment it is looked at again, before any patient details show.
   useEffect(() => {
-    let timer = setTimeout(() => driver.signOut(), IDLE_MS);
-    const reset = () => { clearTimeout(timer); timer = setTimeout(() => driver.signOut(), IDLE_MS); };
-    const events = ["mousemove", "keydown", "mousedown", "touchstart"];
-    events.forEach((e) => window.addEventListener(e, reset, { passive: true }));
-    return () => { clearTimeout(timer); events.forEach((e) => window.removeEventListener(e, reset)); };
+    let last = Date.now();
+    const check = () => {
+      if (Date.now() - last < IDLE_MS) return;
+      sessionStorage.setItem(IDLE_FLAG, "1");
+      driver.signOut();
+    };
+    const active = () => { check(); last = Date.now(); };
+    const events = ["mousemove", "keydown", "mousedown", "touchstart", "wheel", "scroll"];
+    events.forEach((e) => window.addEventListener(e, active, { passive: true, capture: true }));
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("focus", check);
+    const tick = setInterval(check, 20_000);
+    return () => {
+      clearInterval(tick);
+      events.forEach((e) => window.removeEventListener(e, active, { capture: true }));
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("focus", check);
+    };
   }, [driver]);
 
   const run = useCallback(async (action: () => Promise<unknown>, done?: string) => {

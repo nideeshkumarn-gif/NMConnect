@@ -1,12 +1,13 @@
 import { initializeApp } from "firebase/app";
 import {
-  browserSessionPersistence, getAuth, onAuthStateChanged, sendPasswordResetEmail, setPersistence,
+  browserSessionPersistence, getAuth, initializeAuth, onAuthStateChanged, sendPasswordResetEmail,
   signInWithEmailAndPassword, signOut,
 } from "firebase/auth";
 import {
-  Bytes, addDoc, collection, deleteDoc, doc, getDoc, getFirestore, increment, onSnapshot, orderBy, query, setDoc, updateDoc, where,
+  Bytes, Timestamp, addDoc, collection, deleteDoc, doc, getDoc, getFirestore, increment, limit, onSnapshot, orderBy, query,
+  serverTimestamp, setDoc, updateDoc, where,
 } from "firebase/firestore";
-import type { Collection, Driver, Row } from "./backend";
+import type { AuditAction, AuditEntry, AuditInfo, Collection, Driver, Row } from "./backend";
 import { LocalFile, MAX_FILE_BYTES, UserProfile } from "./model";
 
 const CHUNK_BYTES = 700 * 1024; // same as the Android app
@@ -26,10 +27,15 @@ const NOT_STAFF = "This account doesn't have staff access. Please ask the depart
 export class FirebaseDriver implements Driver {
   readonly isDemo = false;
   private app = initializeApp(firebaseConfig);
-  private auth = getAuth(this.app);
+  // Sign-in lasts only while the tab is open. No pop-up sign-in helper, so no Google scripts or frames are loaded
+  // (keeps the strict Content-Security-Policy in firebase.json working).
+  private auth = (() => {
+    try { return initializeAuth(this.app, { persistence: browserSessionPersistence }); } catch { return getAuth(this.app); }
+  })();
   // Default memory cache: nothing is kept on shared hospital computers after the tab closes.
   private db = getFirestore(this.app);
-  private ready = setPersistence(this.auth, browserSessionPersistence);
+  private ready = Promise.resolve();
+  private me: UserProfile | null = null;
 
   private async profile(uid: string): Promise<UserProfile | null> {
     const snap = await getDoc(doc(this.db, "users", uid));
@@ -45,7 +51,7 @@ export class FirebaseDriver implements Driver {
     return onAuthStateChanged(this.auth, async (u) => {
       if (!u) return cb(null);
       const p = await this.profile(u.uid).catch(() => null);
-      if (p?.role === "STAFF") cb(p);
+      if (p?.role === "STAFF") { this.me = p; cb(p); }
       else {
         await signOut(this.auth);
         cb(null);
@@ -61,11 +67,35 @@ export class FirebaseDriver implements Driver {
       await signOut(this.auth);
       throw new Error(NOT_STAFF);
     }
+    this.me = p;
     return p;
   }
 
   signOut() {
+    this.me = null;
     return signOut(this.auth);
+  }
+
+  audit(action: AuditAction, info: AuditInfo = {}) {
+    const uid = this.auth.currentUser?.uid;
+    if (!uid) return;
+    const extra = Object.fromEntries(Object.entries(info).filter(([, v]) => v !== undefined && v !== ""));
+    addDoc(collection(this.db, "auditLog"), { ...extra, action, byUid: uid, byName: this.me?.name ?? "", at: serverTimestamp() })
+      .catch(() => undefined); // older rules without auditLog: the action still works
+  }
+
+  listenAudit(max: number, cb: (rows: AuditEntry[]) => void, onError: (e: Error) => void) {
+    return onSnapshot(
+      query(collection(this.db, "auditLog"), orderBy("at", "desc"), limit(max)),
+      (snap) => cb(snap.docs.map((d) => {
+        const x = d.data({ serverTimestamps: "estimate" });
+        return {
+          id: d.id, action: x.action as AuditAction, byUid: String(x.byUid ?? ""), byName: String(x.byName ?? ""),
+          at: x.at instanceof Timestamp ? x.at.toMillis() : 0, fileRef: x.fileRef, fileName: x.fileName, patientId: x.patientId, detail: x.detail,
+        };
+      })),
+      onError,
+    );
   }
 
   sendPasswordReset(email: string) {
@@ -179,6 +209,7 @@ export class FirebaseDriver implements Driver {
     const info = await getDoc(meta);
     if (!info.exists()) throw new Error("File not found");
     const d = info.data();
+    this.audit("VIEW_FILE", { fileRef: ref, fileName: String(d.name ?? ""), patientId: String(d.patientId ?? "") });
     const parts: Uint8Array[] = [];
     for (let i = 0; i < Number(d.chunkCount ?? 0); i++) {
       const c = await getDoc(doc(meta, "chunks", String(i)));

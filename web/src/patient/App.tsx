@@ -7,7 +7,7 @@ import { AuthScreen } from "./screens/Auth";
 import { ConsultChat, ConsultsScreen, NewConsultScreen } from "./screens/Consult";
 import { HomeScreen } from "./screens/Home";
 import {
-  AppearanceScreen, ContactScreen, DoctorsScreen, DocumentsScreen, FamilyScreen, MoreScreen, NotificationsScreen, PersonScreen,
+  AppearanceScreen, AppLockScreen, ContactScreen, DoctorsScreen, DocumentsScreen, FamilyScreen, MoreScreen, NotificationsScreen, PersonScreen,
   PrepScreen, RemindersScreen, SafetyScreen,
 } from "./screens/More";
 import { ReportsScreen } from "./screens/Reports";
@@ -16,6 +16,7 @@ import { BookScreen, ChangeScreen, VisitsScreen } from "./screens/Visits";
 import { DataProvider, useApp } from "./store";
 import { Card, CareIllustration, Icon, Muted, Title } from "./ui";
 import { applyUpdate, useUpdateReady } from "./update";
+import { LockScreen, markUnlocked, useAppLock } from "./lock";
 
 const TABS = [
   ["home", "Home", "home"],
@@ -27,7 +28,7 @@ const TABS = [
 const TITLES: Record<string, string> = {
   home: "NMConnect", visits: "Your visits", reports: "Your reports", more: "More for you", book: "Book a visit", change: "Change your visit",
   otherdoctor: "See another doctor", therapy: "Your therapy", documents: "Send us documents", doctors: "Our doctors", prep: "Getting ready",
-  safety: "Staying safe after", contact: "Reach us", notifications: "Messages for you", appearance: "Appearance", family: "Patients on this account",
+  safety: "Staying safe after", contact: "Reach us", notifications: "Messages for you", appearance: "Appearance", lock: "App lock", family: "Patients on this account",
   person: "Patient details", consults: "Teleconsultation", newconsult: "Ask a doctor", consult: "Teleconsultation", reminders: "Reminders on iPhone",
 };
 
@@ -41,10 +42,12 @@ export function App({ driver }: { driver: PatientDriver }) {
     timer.current = window.setTimeout(() => setToastText(""), 4200);
   }, []);
   useEffect(() => driver.onAuth((u) => setUser(u)), [driver]);
+  const lock = useAppLock(user?.uid);
 
   const toastEl = toastText && <div className="toast" role="status" onClick={() => setToastText("")}>{toastText}</div>;
   if (user === undefined) return <Splash />;
-  if (!user) return <><div className="auth-update"><UpdateCard /></div><AuthScreen driver={driver} onSignedIn={(u) => { tab("home"); setUser(u); }} />{toastEl}</>;
+  if (!user) return <><div className="auth-update"><UpdateCard /></div><AuthScreen driver={driver} onSignedIn={(u) => { markUnlocked(u.uid); tab("home"); setUser(u); }} />{toastEl}</>;
+  if (lock.locked) return <LockScreen uid={user.uid} onUnlock={lock.unlock} onForgot={() => void driver.signOut()} />;
   return (
     <DataProvider driver={driver} user={user} toast={toast}>
       <Shell />
@@ -91,6 +94,7 @@ function Shell() {
     case "contact": screen = <ContactScreen />; break;
     case "notifications": screen = <NotificationsScreen />; break;
     case "appearance": screen = <AppearanceScreen />; break;
+    case "lock": screen = <AppLockScreen />; break;
     case "reminders": screen = <RemindersScreen />; break;
     case "family": screen = <FamilyScreen />; break;
     case "person": screen = <PersonScreen key={arg} id={arg ?? "new"} />; break;

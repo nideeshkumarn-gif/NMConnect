@@ -10,6 +10,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -88,6 +90,9 @@ class FirebaseRepository : Repository {
 
     override suspend fun signOut() {
         auth.signOut()
+        // Next start wipes this phone's offline copy of the data (it can't be cleared while it is in use).
+        com.nmconnect.ui.common.SecuritySettings.clearDataOnNextStart()
+        com.nmconnect.ui.common.SecuritySettings.deleteCachedFiles()
         _currentUser.value = null
         verificationId = null
         instantCredential = null
@@ -219,8 +224,17 @@ class FirebaseRepository : Repository {
         col("appointments").document(appointment.id).update("patientConfirmedAt", now()).await()
     }
 
-    override fun openSlots() = listen(col("openSlots").whereIn("status", listOf(SlotStatus.OPEN.name, SlotStatus.CLAIMED.name))) { it.toSlot() }
-        .map { l -> l.sortedBy { it.dateTime } }
+    override fun openSlots(user: UserProfile): Flow<List<OpenSlot>> =
+        if (user.role == Role.STAFF)
+            listen(col("openSlots").whereIn("status", listOf(SlotStatus.OPEN.name, SlotStatus.CLAIMED.name))) { it.toSlot() }
+                .map { l -> l.sortedBy { it.dateTime } }
+        else
+            // Another patient's claim (with their name) is private, so the rules only let a patient read
+            // open times and their own claims: two queries, merged.
+            listen(col("openSlots").whereEqualTo("status", SlotStatus.OPEN.name)) { it.toSlot() }
+                .combine(listen(col("openSlots").whereEqualTo("claimedBy", user.uid)) { it.toSlot() }) { open, mine ->
+                    (open + mine.filter { it.status == SlotStatus.CLAIMED }).distinctBy { it.id }.sortedBy { it.dateTime }
+                }
 
     override suspend fun claimSlot(user: UserProfile, slot: OpenSlot, waiting: Appointment): Result<Unit> = runCatching {
         try {
@@ -314,6 +328,7 @@ class FirebaseRepository : Repository {
         require(ref.startsWith("fs://")) { "Unknown file" }
         val meta = col("files").document(ref.removePrefix("fs://"))
         val info = meta.get().await()
+        audit("VIEW_FILE", fileRef = ref, fileName = info.str("name"), patientId = info.str("patientId"))
         val count = (info.getLong("chunkCount") ?: 0L).toInt()
         val out = ByteArrayOutputStream()
         for (i in 0 until count) {
@@ -321,6 +336,18 @@ class FirebaseRepository : Repository {
             out.write(chunk.getBlob("data")!!.toBytes())
         }
         LocalFile(info.str("name"), info.str("mime"), out.toByteArray())
+    }
+
+    override fun audit(action: String, fileRef: String, fileName: String, patientId: String, detail: String) {
+        val me = _currentUser.value ?: return
+        if (me.role != Role.STAFF) return
+        val data = mutableMapOf<String, Any>(
+            "action" to action, "byUid" to me.uid, "byName" to me.name, "at" to FieldValue.serverTimestamp(),
+        )
+        listOf("fileRef" to fileRef, "fileName" to fileName, "patientId" to patientId, "detail" to detail)
+            .filter { it.second.isNotBlank() }.forEach { (k, v) -> data[k] = v }
+        // Fire and forget: with older database rules the write is refused and nothing else changes.
+        col("auditLog").add(data)
     }
 
     override suspend fun uploadDocument(user: UserProfile, kind: DocKind, file: LocalFile, note: String): Result<Unit> = runCatching {

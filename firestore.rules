@@ -21,7 +21,11 @@ service cloud.firestore {
 
     match /appointments/{id} {
       allow read: if isStaff() || ownsExisting();
-      allow create: if isStaff() || (ownsNew() && request.resource.data.status == 'REQUESTED');
+      // A patient's own request: always REQUESTED and not yet planned. Only OPD visits carry the day the patient
+      // picked; scans get their date from the staff, so a patient can't put themselves on the planned list.
+      allow create: if isStaff() || (ownsNew() && request.resource.data.status == 'REQUESTED' &&
+        (request.resource.data.get('type', '') == 'OPD_CONSULT' || request.resource.data.get('dateTime', 0) == 0) &&
+        request.resource.data.get('queueNumber', 0) == 0);
       allow delete: if isStaff();
       // A patient may only confirm they will come ("Yes, I'll come").
       allow update: if isStaff() ||
@@ -74,7 +78,15 @@ service cloud.firestore {
 
     match /reports/{id} {
       allow read: if isStaff() || ownsExisting();
-      allow write: if isStaff();
+      allow create, delete: if isStaff();
+      // The patient may only note that they opened it, or ask for an archived report again.
+      allow update: if isStaff() || (ownsExisting() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['openedAt', 'reRequestedAt']));
+    }
+
+    // Storage tally and archive settings (appMeta/storage), kept by the staff dashboard.
+    match /appMeta/{id} {
+      allow read, write: if isStaff();
     }
 
     match /documents/{id} {
@@ -95,12 +107,15 @@ service cloud.firestore {
 
     // Planned scan times freed by a cancellation. Patients waiting for the same scan may claim one
     // (OPEN -> CLAIMED with their own uid); staff then confirm it or release it.
+    // Patients see open times and their own claim, never another patient's claim (it holds their name).
     match /openSlots/{id} {
-      allow read: if signedIn();
+      allow read: if isStaff() || (signedIn() &&
+        (resource.data.status == 'OPEN' || resource.data.get('claimedBy', '') == request.auth.uid));
       allow create, delete: if isStaff();
       allow update: if isStaff() ||
         (signedIn() && resource.data.status == 'OPEN' && request.resource.data.status == 'CLAIMED' &&
          request.resource.data.claimedBy == request.auth.uid &&
+         get(/databases/$(database)/documents/appointments/$(request.resource.data.claimedAppointmentId)).data.patientId == request.auth.uid &&
          request.resource.data.diff(resource.data).affectedKeys()
            .hasOnly(['status', 'claimedBy', 'claimedByName', 'claimedAppointmentId']));
     }
@@ -118,7 +133,10 @@ service cloud.firestore {
           return get(/databases/$(database)/documents/files/$(fileId)).data.patientId;
         }
         allow read: if isStaff() || (signedIn() && fileOwner() == request.auth.uid);
-        allow create: if isStaff() || (signedIn() && fileOwner() == request.auth.uid);
+        // Patients add only the numbered chunks their own file announced (0 .. chunkCount-1), each under 1 MB.
+        allow create: if isStaff() || (signedIn() && fileOwner() == request.auth.uid &&
+          chunkId in ['0', '1', '2', '3', '4', '5', '6', '7'] &&
+          int(chunkId) < get(/databases/$(database)/documents/files/$(fileId)).data.chunkCount);
         allow update, delete: if isStaff();
       }
     }
@@ -179,6 +197,17 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isStaff() && isAuthor();
       }
+    }
+
+    // Audit log: who on the staff opened or exported patient files and lists. Append-only:
+    // staff add entries in their own name with the server's time; nobody can change or delete them.
+    match /auditLog/{id} {
+      allow read: if isStaff();
+      allow create: if isStaff() && request.resource.data.byUid == request.auth.uid &&
+        request.resource.data.at == request.time &&
+        request.resource.data.action in ['VIEW_FILE', 'EXPORT_WORKLIST', 'PRINT_SCHEDULE', 'EXPORT_LIST'] &&
+        request.resource.data.keys().hasOnly(['action', 'byUid', 'byName', 'at', 'fileRef', 'fileName', 'patientId', 'detail']);
+      allow update, delete: if false;
     }
 
     // userId == "" means a notice for everyone.

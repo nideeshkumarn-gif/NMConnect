@@ -8,6 +8,11 @@ export type Collection =
 
 export type Row = Record<string, unknown> & { id: string };
 
+/** What the audit log records: a staff member opening a patient's file, or taking a patient list out of the app. */
+export type AuditAction = "VIEW_FILE" | "EXPORT_WORKLIST" | "PRINT_SCHEDULE" | "EXPORT_LIST";
+export type AuditInfo = { fileRef?: string; fileName?: string; patientId?: string; detail?: string };
+export type AuditEntry = AuditInfo & { id: string; action: AuditAction; byUid: string; byName: string; at: number };
+
 /**
  * The few storage operations the dashboard needs. Implemented by FirebaseDriver (live, the same
  * Firestore project as the Android app) and DemoDriver (sample data in memory).
@@ -44,6 +49,11 @@ export interface Driver {
   /** Stores a file and returns its reference ("fs://id"). */
   saveFile(patientId: string, file: LocalFile): Promise<string>;
   fetchFile(ref: string): Promise<LocalFile>;
+
+  /** Adds an entry to the append-only audit log (best effort: never blocks or fails the action). */
+  audit(action: AuditAction, info?: AuditInfo): void;
+  /** The latest audit entries, newest first. */
+  listenAudit(max: number, cb: (rows: AuditEntry[]) => void, onError: (e: Error) => void): () => void;
 }
 
 const strip = <T extends { id: string }>(x: T) => {

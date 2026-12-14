@@ -229,7 +229,7 @@ class DemoRepository : Repository {
         return Result.success(Unit)
     }
 
-    override fun openSlots(): Flow<List<OpenSlot>> = slots.map { l -> l.sortedBy { it.dateTime } }
+    override fun openSlots(user: UserProfile): Flow<List<OpenSlot>> = slots.map { l -> l.sortedBy { it.dateTime } }
 
     override suspend fun claimSlot(user: UserProfile, slot: OpenSlot, waiting: Appointment): Result<Unit> {
         if (slots.value.firstOrNull { it.id == slot.id }?.status != SlotStatus.OPEN) {

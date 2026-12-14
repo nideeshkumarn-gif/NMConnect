@@ -1,4 +1,4 @@
-import type { Collection, Driver, Row } from "./backend";
+import type { AuditAction, AuditEntry, AuditInfo, Collection, Driver, Row } from "./backend";
 import { Dates, LocalFile, UserProfile } from "./model";
 
 /**
@@ -277,9 +277,26 @@ export class DemoDriver implements Driver {
     return "fs://" + id;
   }
 
+  private auditRows: AuditEntry[] = [];
+  private auditCbs = new Set<(rows: AuditEntry[]) => void>();
+
+  audit(action: AuditAction, info: AuditInfo = {}) {
+    if (!this.user) return;
+    this.auditRows = [{ ...info, id: `l${Date.now()}`, action, byUid: this.user.uid, byName: this.user.name, at: Date.now() }, ...this.auditRows];
+    this.auditCbs.forEach((cb) => cb(this.auditRows));
+  }
+
+  listenAudit(max: number, cb: (rows: AuditEntry[]) => void) {
+    const send = (rows: AuditEntry[]) => cb(rows.slice(0, max));
+    this.auditCbs.add(send);
+    queueMicrotask(() => send(this.auditRows));
+    return () => { this.auditCbs.delete(send); };
+  }
+
   async fetchFile(ref: string) {
     const f = this.files.get(ref.slice(5));
     if (!f) throw new Error("Sample files can't be opened in Demo mode.");
+    this.audit("VIEW_FILE", { fileRef: ref, fileName: f.name });
     return f;
   }
 }

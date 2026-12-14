@@ -4,7 +4,7 @@ import {
   onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signOut,
 } from "firebase/auth";
 import {
-  Bytes, addDoc, collection, doc, getDoc, getDocs, initializeFirestore, onSnapshot, orderBy, persistentLocalCache, query, setDoc,
+  Bytes, addDoc, collection, doc, getDoc, getDocs, initializeFirestore, onSnapshot, orderBy, persistentLocalCache, query, terminate, clearIndexedDbPersistence, setDoc,
   updateDoc, where,
 } from "firebase/firestore";
 import type { Collection, Row } from "../backend";
@@ -38,6 +38,7 @@ export interface PatientDriver {
 }
 
 const CHUNK_BYTES = 700 * 1024; // same as the Android app
+const CLEAR_FLAG = "nmp.clearCacheOnStart";
 const NOT_PATIENT = "This is a staff login. Please use the staff dashboard instead.";
 
 const toProfile = (uid: string, d: Record<string, unknown>): UserProfile => ({
@@ -60,7 +61,11 @@ export class PatientFirebaseDriver implements PatientDriver {
   private db = (() => {
     try {
       // Works offline and opens quickly from the home screen.
-      return initializeFirestore(this.app, { localCache: persistentLocalCache() });
+      const db = initializeFirestore(this.app, { localCache: persistentLocalCache() });
+      if (localStorage.getItem(CLEAR_FLAG)) {
+        clearIndexedDbPersistence(db).then(() => localStorage.removeItem(CLEAR_FLAG), () => undefined);
+      }
+      return db;
     } catch {
       return initializeFirestore(this.app, {});
     }
@@ -113,8 +118,18 @@ export class PatientFirebaseDriver implements PatientDriver {
     return profile;
   }
 
-  signOut() {
-    return signOut(this.auth);
+  /** Signs out and wipes this phone's offline copy of the patient's data, then starts the app afresh. */
+  async signOut() {
+    const uid = this.auth.currentUser?.uid;
+    await signOut(this.auth);
+    if (uid) localStorage.removeItem(`nmp.lock.${uid}`);
+    try {
+      await terminate(this.db);
+      await clearIndexedDbPersistence(this.db);
+    } catch {
+      localStorage.setItem(CLEAR_FLAG, "1"); // another tab still had it open: cleared on the next start instead
+    }
+    location.reload();
   }
 
   sendPasswordReset(email: string) {

@@ -58,7 +58,8 @@ interface Repository {
     /** Patient says "yes, I'll come". */
     suspend fun confirmAttendance(appointment: Appointment): Result<Unit>
     fun scanDays(): Flow<List<ScanDays>>
-    fun openSlots(): Flow<List<OpenSlot>>
+    /** Staff see every open or claimed time; a patient sees open times and only their own claims. */
+    fun openSlots(user: UserProfile): Flow<List<OpenSlot>>
     /** Patient asks for a freed slot for their waiting request. */
     suspend fun claimSlot(user: UserProfile, slot: OpenSlot, waiting: Appointment): Result<Unit>
     suspend fun submitChangeRequest(user: UserProfile, appointment: Appointment, kind: RequestKind, preferredDate: Long, reason: String, newDoctor: Doctor? = null): Result<Unit>
@@ -72,6 +73,11 @@ interface Repository {
     suspend fun publishReport(appointment: Appointment, summary: String, file: LocalFile?): Result<Unit>
     /** Loads a file saved by [uploadDocument] or [publishReport], from its `fileUrl` reference. */
     suspend fun fetchFile(ref: String): Result<LocalFile>
+    /**
+     * Adds an entry to the staff audit log (auditLog collection): who opened a patient's file or took a list
+     * out of the app. Best effort and staff only; never blocks the action. Actions: VIEW_FILE, EXPORT_WORKLIST.
+     */
+    fun audit(action: String, fileRef: String = "", fileName: String = "", patientId: String = "", detail: String = "") {}
     suspend fun markDocumentReviewed(document: PatientDocument): Result<Unit>
     suspend fun saveDoctor(doctor: Doctor): Result<Unit>
     suspend fun deleteDoctor(id: String): Result<Unit>
