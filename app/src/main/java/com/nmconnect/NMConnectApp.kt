@@ -41,6 +41,6 @@ class NMConnectApp : Application() {
 
     companion object {
         lateinit var repository: Repository
-            private set
+            internal set // set by the app at start; screenshot tests set the demo data
     }
 }

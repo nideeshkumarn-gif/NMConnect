@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -72,11 +75,16 @@ fun StaffAdminScreen(team: TeamViewModel, padding: PaddingValues) {
     LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { AddStaffCard(team, busy) }
         item { SectionTitle("Staff (${active.size})") }
-        items(active, key = { it.uid }) { m ->
-            InfoCard(onClick = { editing = m }) {
-                Text(m.name + if (m.uid == me?.uid) " (you)" else "", fontWeight = FontWeight.SemiBold)
-                Muted(listOf(m.title.ifBlank { "No job title yet" }, if (m.admin) "Admin" else "").filter { it.isNotBlank() }.joinToString(" · "))
-                Muted(m.email)
+        itemsIndexed(active, key = { _, m -> m.uid }) { i, m ->
+            ListLine(index = i, open = false, selected = false, onToggle = { editing = m }, trailing = { Text(" ▸", color = MaterialTheme.colorScheme.onSurfaceVariant) }) {
+                Column(Modifier.weight(1f)) {
+                    Hint(m.email) {
+                        Text(m.name + if (m.uid == me?.uid) " (you)" else "", fontWeight = FontWeight.SemiBold, maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                    Muted(m.title.ifBlank { "No job title yet" })
+                }
+                if (m.admin) SymBadge(Icons.Filled.Shield, SymTone.INFO, "Admin: can manage staff and see the access log")
             }
         }
         item { Muted("Tap a name to change the job title or admin rights. Admins can manage staff and see the access log; everyone keeps every other ability.") }

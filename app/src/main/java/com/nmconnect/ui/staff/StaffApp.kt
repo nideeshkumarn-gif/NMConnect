@@ -737,65 +737,60 @@ private fun ManageScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
     var holidayDate by remember { mutableStateOf<LocalDate?>(null) }
     var holidayName by rememberSaveable { mutableStateOf("") }
     val dayNames = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    var openDoctor by rememberSaveable { mutableStateOf<String?>(null) }
 
     Screen(padding) {
         item { SectionTitle("Doctor availability") }
 
-        items(doctors, key = { it.id }) { d ->
+        item { SymbolKey(emptyList(), help = "The switch says whether a doctor is available today; patients see it when booking OPD. Tap a name for the note shown to patients, teleconsultation link, edit and remove.") }
+        itemsIndexed(doctors, key = { _, d -> d.id }) { i, d ->
             var note by rememberSaveable(d.id) { mutableStateOf(d.note) }
-            InfoCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(d.name, fontWeight = FontWeight.SemiBold)
-                        Muted("${d.opdDays.sorted().joinToString { dayNames[it - 1] }} · ${d.hours}")
+            var editing by rememberSaveable(d.id) { mutableStateOf(false) }
+            var confirmRemove by remember { mutableStateOf(false) }
+            ListLine(
+                index = i, open = openDoctor == d.id, onToggle = { openDoctor = if (openDoctor == d.id) null else d.id },
+                trailing = {
+                    Hint(if (d.availableToday) "Available today" else "Not available today") {
+                        Switch(checked = d.availableToday, onCheckedChange = { vm.saveDoctor(d.copy(availableToday = it, note = note)) })
                     }
-                    Switch(checked = d.availableToday, onCheckedChange = { vm.saveDoctor(d.copy(availableToday = it, note = note)) })
-                }
-                Muted(if (d.availableToday) "Available" else "Not available")
-                Muted(
-                    when {
-                        d.uid.isNotBlank() && d.uid == user?.uid -> "Teleconsultation: linked to this login"
-                        d.uid.isNotBlank() -> "Teleconsultation: linked to the doctor's login"
-                        else -> "Teleconsultation: off (the doctor signs in and taps \"This is me\")"
-                    }
-                )
-                OutlinedTextField(note, { note = it }, label = { Text("Note shown to patients (e.g. on leave till Monday)") }, modifier = Modifier.fillMaxWidth())
-                var editing by rememberSaveable(d.id) { mutableStateOf(false) }
-                var confirmRemove by remember { mutableStateOf(false) }
-                if (d.uid != user?.uid) androidx.compose.material3.OutlinedButton(onClick = { vm.linkDoctor(d) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("This is me", maxLines = 1)
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    androidx.compose.material3.OutlinedButton(onClick = { vm.saveDoctor(d.copy(note = note.trim())) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp)) {
-                        Text("Save note", maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    }
-                    androidx.compose.material3.OutlinedButton(onClick = { editing = !editing }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp)) {
-                        Text(if (editing) "Close" else "Edit details", maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    }
-                    androidx.compose.material3.OutlinedButton(onClick = { confirmRemove = true }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp)) {
-                        Text("Remove", maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    }
-                }
-                if (editing) DoctorForm(vm, d) { editing = false }
-                if (confirmRemove) {
-                    androidx.compose.material3.AlertDialog(
-                        onDismissRequest = { confirmRemove = false },
-                        title = { Text("Remove ${d.name}?") },
-                        text = { Text("Patients will no longer see this doctor when booking OPD. Existing appointments are not changed.") },
-                        confirmButton = { TextButton(onClick = { vm.deleteDoctor(d.id); confirmRemove = false }) { Text("Remove") } },
-                        dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Cancel") } },
+                },
+                details = {
+                    Muted(
+                        when {
+                            d.uid.isNotBlank() && d.uid == user?.uid -> "Teleconsultation: linked to this login"
+                            d.uid.isNotBlank() -> "Teleconsultation: linked to the doctor's login"
+                            else -> "Teleconsultation: off (the doctor signs in and taps \"This is me\")"
+                        }
                     )
+                    OutlinedTextField(note, { note = it }, label = { Text("Note shown to patients (e.g. on leave till Monday)") }, modifier = Modifier.fillMaxWidth())
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { vm.saveDoctor(d.copy(note = note.trim())) }) { Text("Save note") }
+                        if (d.uid != user?.uid) TextButton(onClick = { vm.linkDoctor(d) }) { Text("This is me") }
+                        androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                        SymButton(Icons.Filled.Edit, if (editing) "Close editing" else "Edit ${d.name}'s details") { editing = !editing }
+                        SymButton(Icons.Filled.Close, "Remove ${d.name}", tint = MaterialTheme.colorScheme.error) { confirmRemove = true }
+                    }
+                    if (editing) DoctorForm(vm, d) { editing = false }
+                },
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(d.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text("${d.opdDays.sorted().joinToString { dayNames[it - 1] }} · ${d.hours}" + if (d.note.isNotBlank()) " · ${d.note}" else "",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }
+            if (confirmRemove) AskDialog("Remove ${d.name}?", "Patients will no longer see this doctor when booking OPD. Existing appointments are not changed.",
+                "Remove", danger = true, onOk = { vm.deleteDoctor(d.id) }, onClose = { confirmRemove = false })
         }
         item { AddDoctorCard(vm) }
         item { SectionTitle("Holidays") }
-        items(holidays, key = { it.id }) { h ->
-            InfoCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text(h.name); Muted(Dates.date(h.date)) }
-                    TextButton(onClick = { vm.removeHoliday(h.id) }) { Text("Remove") }
-                }
+        itemsIndexed(holidays.sortedBy { it.date }, key = { _, h -> h.id }) { i, h ->
+            ListLine(index = i, open = false, selected = false, onToggle = null, trailing = {
+                SymButton(Icons.Filled.Close, "Remove ${h.name}", tint = MaterialTheme.colorScheme.error) { vm.removeHoliday(h.id) }
+            }) {
+                Text(shortDate(h.date), style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(110.dp))
+                Text(h.name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
         }
         item {

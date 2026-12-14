@@ -10,6 +10,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -76,6 +81,7 @@ fun FdgSuggestionsCard(vm: AppViewModel, appts: List<Appointment>, scanDays: Lis
     // Reporting time staff picked; default 8:30 AM, because every FDG patient comes in the morning.
     var timeFor by remember { mutableStateOf(mapOf<String, LocalTime>()) }
     var timing by remember { mutableStateOf<Appointment?>(null) }
+    var openId by rememberSaveable { mutableStateOf<String?>(null) }
     fun at(s: FdgSuggest.Suggestion, a: Appointment) = Dates.millis(s.day!!, timeFor[a.id] ?: FdgSuggest.DEFAULT_TIME)
     val perDay = (scanDays.firstOrNull { it.type == ServiceType.PET_CT_FDG }?.capacity ?: 0).let { if (it > 0) it else FdgSuggest.PER_DAY }
     val cap = FdgSuggest.poolCapacity(perDay)
@@ -84,8 +90,12 @@ fun FdgSuggestionsCard(vm: AppViewModel, appts: List<Appointment>, scanDays: Lis
             PlanDot(SuggestColors.suggested)
             SectionTitle("Suggested FDG dates (${rows.size})")
         }
-        Muted("Only the date is suggested: everyone is asked for 8:30 AM unless you change the time.")
-        Muted("Each FDG day has $perDay places: ${cap[FdgSuggest.Pool.OPD]} OPD and ${cap[FdgSuggest.Pool.WARD]} ward / ICU. ICU goes first, then fresh case, recurrence, interim, follow-up, waiting days and urgent. From the day before, unused places go to the other pool. Nothing is booked until you confirm.")
+        SymbolKey(
+            listOf(KeyItem("Confirm this date", Icons.Filled.Check), KeyItem("Planning limits", Icons.Filled.Tune), KeyItem("Released place", Icons.Filled.SwapHoriz, SymTone.INFO)),
+            help = "Only the date is suggested: everyone is asked for 8:30 AM unless you tap the time to change it. " +
+                "Each FDG day has $perDay places: ${cap[FdgSuggest.Pool.OPD]} OPD and ${cap[FdgSuggest.Pool.WARD]} ward / ICU. ICU goes first, then fresh case, recurrence, interim, follow-up, waiting days and urgent. " +
+                "From the day before, unused places go to the other pool. Nothing is booked until you confirm. Tap a name for the reasons.",
+        )
         if (rows.isEmpty()) Muted("No FDG patients waiting for a date.")
         if (ok.size > 1) Button(onClick = { confirmAll = true }, enabled = !busy) { Text("Confirm all ${ok.size}") }
         val shown = if (showAll) ok else ok.take(6)
@@ -98,19 +108,21 @@ fun FdgSuggestionsCard(vm: AppViewModel, appts: List<Appointment>, scanDays: Lis
                     modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(50)).background(SuggestColors.suggestedSoft).padding(horizontal = 9.dp, vertical = 2.dp),
                 )
             }
-            Box(Modifier.fillMaxWidth().background(if (i % 2 == 1) ZebraShade() else Color.Transparent).padding(vertical = 2.dp)) {
-            PlanStripe(SuggestColors.suggested) {
-                Column(Modifier.fillMaxWidth()) {
-                    SuggestionText(s, a)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { timing = a }) { Text(Dates.slotLabel(timeFor[a.id] ?: FdgSuggest.DEFAULT_TIME)) }
-                        Button(onClick = { vm.confirmSuggestions(listOf(a to at(s, a))) }, enabled = !busy) { Text("Confirm") }
-                        TextButton(onClick = { editing = a }) { Text("Limits") }
+            ListLine(
+                index = i, open = openId == a.id, onToggle = { openId = if (openId == a.id) null else a.id }, stripe = SuggestColors.suggested,
+                trailing = {
+                    TextButton(onClick = { timing = a }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp)) {
+                        Text(Dates.slotLabel(timeFor[a.id] ?: FdgSuggest.DEFAULT_TIME), maxLines = 1)
                     }
-                }
+                    SymButton(Icons.Filled.Check, "Confirm ${a.patientName} on ${Dates.date(s.dateTime)}", enabled = !busy) { vm.confirmSuggestions(listOf(a to at(s, a))) }
+                    SymButton(Icons.Filled.Tune, "Planning limits") { editing = a }
+                },
+                details = { SuggestionText(s, a) },
+            ) {
+                Text(a.patientName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                PatientSymbols(a, null, missing = false)
+                if (s.spill) SymBadge(Icons.Filled.SwapHoriz, SymTone.INFO, "Released place from the other pool")
             }
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
         if (ok.size > 6) TextButton(onClick = { showAll = !showAll }) { Text(if (showAll) "Show fewer" else "Show all ${ok.size}") }
         stuck.forEach { (s, a) ->
