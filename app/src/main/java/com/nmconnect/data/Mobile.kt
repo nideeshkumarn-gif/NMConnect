@@ -18,7 +18,8 @@ object Mobile {
 
     /** For a text box while typing: digits only, at most 10; a pasted +91 or leading 0 is dropped. */
     fun typed(raw: String): String {
-        var d = raw.filter { it.isDigit() }.trimStart('0')
+        // "+91" (or "+ 91-") in front is the country code, even before all 10 digits are in.
+        var d = raw.trim().replace(Regex("^\\+\\s*91[\\s-]*"), "").filter { it.isDigit() }.trimStart('0')
         if (d.length > 10 && d.startsWith("91")) d = d.substring(2)
         return d.take(10)
     }

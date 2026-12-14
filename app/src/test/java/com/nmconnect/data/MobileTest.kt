@@ -20,6 +20,8 @@ class MobileTest {
         assertEquals("9845012345", Mobile.typed("9845012345678"))
         assertEquals("9123456789", Mobile.typed("9123456789"))
         assertEquals("984501234", Mobile.typed("91984501234"))
+        assertEquals("9845012", Mobile.typed("+91 98450 12"))
+        assertEquals("", Mobile.typed("+91"))
     }
 
     @Test fun saysGentlyWhatIsWrong() {

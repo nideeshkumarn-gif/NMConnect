@@ -16,6 +16,8 @@ describe("mobile numbers: 10 digits, no +91", () => {
     expect(typedMobile("9845012345678")).toBe("9845012345");
     expect(typedMobile("9123456789")).toBe("9123456789");
     expect(typedMobile("91984501234")).toBe("984501234");
+    expect(typedMobile("+91 98450 12")).toBe("9845012");
+    expect(typedMobile("+91")).toBe("");
   });
 
   it("says gently what is wrong", () => {

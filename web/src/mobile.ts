@@ -19,7 +19,8 @@ export function mobile10(raw: string | null | undefined): string {
  * "9845012345". A leading 0 is dropped (Indian mobiles start with 6 to 9).
  */
 export function typedMobile(raw: string): string {
-  let d = raw.replace(/\D/g, "").replace(/^0+/, "");
+  // "+91" (or "+ 91-") in front is the country code, even before all 10 digits are in.
+  let d = raw.trim().replace(/^\+\s*91[\s-]*/, "").replace(/\D/g, "").replace(/^0+/, "");
   if (d.length > 10 && d.startsWith("91")) d = d.slice(2);
   return d.slice(0, 10);
 }
