@@ -44,6 +44,9 @@ class FirebaseRepository : Repository {
     companion object {
         const val MAX_FILE_BYTES = 5 * 1024 * 1024
         private const val CHUNK_BYTES = 700 * 1024
+        /** Collections counted by a storage recount (same list as the web dashboard). */
+        private val COUNTED = listOf("users", "people", "appointments", "changeRequests", "reports", "documents", "notifications", "followUps",
+            "followUpRequests", "openSlots", "therapyPlans", "staffNotes", "teamPosts", "doctors", "holidays", "scanDays")
     }
 
     override val isDemo = false
@@ -426,7 +429,79 @@ class FirebaseRepository : Repository {
             n("fileBytes"), n("fileCount"), n("chunkCount"), n("countedUntil"), n("otherDocs"),
             n("archiveAfterDays").toInt().takeIf { it > 0 } ?: StorageTally.DEFAULT_ARCHIVE_DAYS,
             n("archiveUnopenedAfterDays").toInt().takeIf { it > 0 } ?: StorageTally.DEFAULT_UNOPENED_DAYS,
+            n("recountedAt"), n("archivedCount"), n("archivedBytes"),
         )
+    }
+
+    private val tallyDoc get() = col("appMeta").document("storage")
+
+    // The same counting as the web dashboard (web/src/pages/Storage.tsx).
+    override suspend fun refreshStorage(full: Boolean): Result<Unit> = runCatching {
+        val server = com.google.firebase.firestore.Source.SERVER
+        val before = tallyDoc.get(server).await()
+        val until = before.getLong("countedUntil") ?: 0L
+        val all = full || until == 0L
+        val files = (if (all) col("files") else col("files").whereGreaterThan("createdAt", until)).get(server).await().documents
+        val bytes = files.sumOf { it.long("size") }
+        val chunks = files.sumOf { it.long("chunkCount") }
+        val newest = files.maxOfOrNull { it.long("createdAt") } ?: until
+        if (all) {
+            var other = 0L
+            for (c in COUNTED) other += runCatching { col(c).count().get(com.google.firebase.firestore.AggregateSource.SERVER).await().count }.getOrDefault(0L)
+            tallyDoc.set(
+                mapOf("fileBytes" to bytes, "fileCount" to files.size, "chunkCount" to chunks, "countedUntil" to if (newest > 0) newest else now(),
+                    "otherDocs" to other, "recountedAt" to now(), "updatedAt" to now()),
+                SetOptions.merge(),
+            ).await()
+        } else if (files.isNotEmpty()) {
+            // Only if nobody else (another phone or the dashboard) has counted these files in the meantime.
+            db.runTransaction { tx ->
+                val cur = tx.get(tallyDoc)
+                if ((cur.getLong("countedUntil") ?: 0L) == until) tx.set(
+                    tallyDoc,
+                    mapOf("fileBytes" to (cur.getLong("fileBytes") ?: 0L) + bytes, "fileCount" to (cur.getLong("fileCount") ?: 0L) + files.size,
+                        "chunkCount" to (cur.getLong("chunkCount") ?: 0L) + chunks, "countedUntil" to newest, "updatedAt" to now()),
+                    SetOptions.merge(),
+                )
+                null
+            }.await()
+        }
+    }
+
+    override suspend fun saveArchiveDays(seen: Int, unseen: Int): Result<Unit> = runCatching {
+        tallyDoc.set(mapOf("archiveAfterDays" to seen, "archiveUnopenedAfterDays" to unseen), SetOptions.merge()).await()
+    }
+
+    override suspend fun freeArchived(items: List<ArchivedPdf>, archiveName: String): Result<Unit> = runCatching {
+        val by = currentUser.value?.let { it.name.ifBlank { it.email } }.orEmpty()
+        for (item in items) {
+            val ref = item.report.fileUrl
+            if (!ref.startsWith("fs://")) continue
+            // Report first, so a patient never sees a broken link.
+            col("reports").document(item.report.id).update(
+                mapOf("fileUrl" to "", "archivedAt" to now(), "archivedIn" to archiveName, "archivedBy" to by)
+            ).await()
+            val meta = col("files").document(ref.removePrefix("fs://"))
+            val info = meta.get().await()
+            val chunks = info.getLong("chunkCount") ?: 0L
+            for (i in 0 until chunks) meta.collection("chunks").document(i.toString()).delete().await()
+            if (info.exists()) meta.delete().await()
+            tallyDoc.set(
+                mapOf(
+                    "fileBytes" to FieldValue.increment(-item.bytes), "fileCount" to FieldValue.increment(-1L),
+                    "chunkCount" to FieldValue.increment(-chunks), "archivedCount" to FieldValue.increment(1L),
+                    "archivedBytes" to FieldValue.increment(item.bytes), "lastArchiveAt" to now(), "lastArchiveName" to archiveName,
+                    "updatedAt" to now(),
+                ),
+                SetOptions.merge(),
+            ).await()
+        }
+    }
+
+    override suspend fun restoreReport(report: Report, file: LocalFile): Result<Unit> = runCatching {
+        val url = saveFile(report.patientId, file)
+        col("reports").document(report.id).update(mapOf("fileUrl" to url, "archivedAt" to 0L, "reRequestedAt" to 0L, "restoredAt" to now())).await()
+        Messages.reportRestored(report).let { (t, b) -> notify(report.patientId, t, b) }
     }
 
     override suspend fun markNotificationRead(id: String) {
@@ -579,13 +654,16 @@ class FirebaseRepository : Repository {
         }
     }
 
-    override suspend fun addScanPatient(person: Person, appointment: Appointment): Result<Unit> = runCatching {
+    override suspend fun addScanPatient(person: Person, appointment: Appointment, requisition: LocalFile?): Result<Unit> = runCatching {
         if (appointment.isPlanned) Rules.validateDate(appointment.dateTime, holidays().first())?.let { error(it) }
         val pRef = if (person.id.isBlank()) col("people").document() else col("people").document(person.id)
         val p = if (person.id.isBlank()) person.copy(id = pRef.id, accountId = "", addedByStaff = true, createdAt = now()) else person
+        // The form is saved first: if the upload fails, no half-made patient or booking is left behind.
+        val url = requisition?.let { saveFile(p.accountId, it) }.orEmpty()
         if (person.id.isBlank()) pRef.set(p.toMap()).await()
         val ref = col("appointments").document()
         val a = appointment.copy(
+            requisitionUrl = url, requisitionName = requisition?.name.orEmpty(),
             id = ref.id, patientId = p.accountId, personId = p.id, patientName = p.name, createdAt = now(),
             status = if (appointment.isPlanned) AppointmentStatus.CONFIRMED else AppointmentStatus.REQUESTED,
         )
@@ -756,7 +834,15 @@ class FirebaseRepository : Repository {
     }
 
     override suspend fun removeHoliday(id: String): Result<Unit> = runCatching {
+        val gone = col("holidays").document(id).get().await().toHoliday()
         col("holidays").document(id).delete().await()
+        // Take back the "We're closed on ..." message too, unless another holiday still says the same.
+        runCatching {
+            val left = col("holidays").get().await().documents.map { it.toHoliday() }.filter { it.id != id }
+            col("notifications").whereEqualTo("userId", "").get().await().documents
+                .filter { d -> d.toNotification().let { n -> n.announces(gone) && left.none { n.announces(it) } } }
+                .forEach { it.reference.delete().await() }
+        }
     }
 }
 

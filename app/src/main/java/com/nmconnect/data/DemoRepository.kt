@@ -306,6 +306,24 @@ class DemoRepository : Repository {
 
     override fun storage(): Flow<List<StorageTally>> = storageTally
 
+    override suspend fun saveArchiveDays(seen: Int, unseen: Int): Result<Unit> {
+        storageTally.update { l -> l.map { it.copy(archiveAfterDays = seen, archiveUnopenedAfterDays = unseen) } }
+        return Result.success(Unit)
+    }
+
+    override suspend fun freeArchived(items: List<ArchivedPdf>, archiveName: String): Result<Unit> {
+        val ids = items.map { it.report.id }.toSet()
+        reports.update { l -> l.map { if (it.id in ids) it.copy(fileUrl = "", archivedAt = now(), archivedIn = archiveName) else it } }
+        return Result.success(Unit)
+    }
+
+    override suspend fun restoreReport(report: Report, file: LocalFile): Result<Unit> {
+        val url = keep(file)
+        reports.update { l -> l.map { if (it.id == report.id) it.copy(fileUrl = url, archivedAt = 0L, reRequestedAt = 0L) else it } }
+        Messages.reportRestored(report).let { (t, b) -> notify(report.patientId, t, b) }
+        return Result.success(Unit)
+    }
+
     private val fdgSettingsDoc = MutableStateFlow<List<Map<String, Any?>>>(emptyList())
     override fun fdgSettings(): Flow<List<Map<String, Any?>>> = fdgSettingsDoc
     override suspend fun saveFdgSettings(before: FdgSuggest.Rules, after: FdgSuggest.Rules, byName: String): Result<Unit> {
@@ -472,11 +490,12 @@ class DemoRepository : Repository {
         return Result.success(Unit)
     }
 
-    override suspend fun addScanPatient(person: Person, appointment: Appointment): Result<Unit> {
+    override suspend fun addScanPatient(person: Person, appointment: Appointment, requisition: LocalFile?): Result<Unit> {
         if (appointment.isPlanned) Rules.validateDate(appointment.dateTime, holidays.value)?.let { return Result.failure(IllegalArgumentException(it)) }
         val p = if (person.id.isBlank()) person.copy(id = id(), accountId = "", addedByStaff = true, createdAt = now()) else person
         if (person.id.isBlank()) people.update { it + p }
         val a = appointment.copy(
+            requisitionUrl = requisition?.let { keep(it) }.orEmpty(), requisitionName = requisition?.name.orEmpty(),
             id = id(), patientId = p.accountId, personId = p.id, patientName = p.name, createdAt = now(),
             status = if (appointment.isPlanned) AppointmentStatus.CONFIRMED else AppointmentStatus.REQUESTED,
         )
@@ -639,7 +658,9 @@ class DemoRepository : Repository {
     }
 
     override suspend fun removeHoliday(id: String): Result<Unit> {
+        val gone = holidays.value.firstOrNull { it.id == id }
         holidays.update { l -> l.filterNot { it.id == id } }
+        if (gone != null) notifications.update { l -> l.filterNot { n -> n.announces(gone) && holidays.value.none { n.announces(it) } } }
         return Result.success(Unit)
     }
 }
@@ -691,6 +712,10 @@ fun alreadyNotified(slot: OpenSlot): String =
     else "This slot is no longer waiting to be notified."
 
 object Messages {
+    fun reportRestored(r: Report): Pair<String, String> {
+        val whose = if (r.patientName.isNotBlank()) "${r.patientName}'s " else "Your "
+        return "Your report is back" to "$whose${r.title} report is back in the app, as you asked. You can open it any time from Reports."
+    }
     fun scheduledTitle(type: ServiceType) =
         if (type.category == ServiceCategory.THERAPY) "Your therapy date is set" else "We've booked a time for you"
     fun scheduledBody(type: ServiceType, dateTime: Long) =

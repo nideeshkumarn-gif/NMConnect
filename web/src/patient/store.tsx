@@ -5,6 +5,7 @@ import type {
   AppNotification, Appointment, ChangeRequest, Consult, ConsultMessage, Doctor, Holiday, OpenSlot, PatientDocument, Person, Report,
   TherapyPlan, UserProfile,
 } from "../model";
+import { withoutRemovedHolidays } from "../model";
 import { PatientActions } from "./actions";
 import type { PatientDriver, Where } from "./driver";
 
@@ -128,7 +129,10 @@ export function DataProvider({ driver, user, children, toast }: { driver: Patien
     [data.openSlots, data.myClaims],
   );
 
-  return <AppCtx.Provider value={{ ...data, openSlots, people, driver, user, act, busy, run, toast }}>{children}</AppCtx.Provider>;
+  // Messages about holidays that were later removed are not shown.
+  const notifications = useMemo(() => withoutRemovedHolidays(data.notifications, data.holidays), [data.notifications, data.holidays]);
+
+  return <AppCtx.Provider value={{ ...data, notifications, openSlots, people, driver, user, act, busy, run, toast }}>{children}</AppCtx.Provider>;
 }
 
 export function useMessages(consultId: string) {

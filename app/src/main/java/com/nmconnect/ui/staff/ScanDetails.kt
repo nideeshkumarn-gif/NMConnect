@@ -163,6 +163,11 @@ fun EditPersonScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingV
     )
 }
 
+/** Opens the attached form in the phone's viewer, to check it is readable before saving. */
+private fun previewRequisition(context: android.content.Context, uri: android.net.Uri) {
+    com.nmconnect.ui.common.Files.read(context, uri).onSuccess { f -> runCatching { com.nmconnect.ui.common.Files.open(context, f) } }
+}
+
 /** Add a patient for a scan by hand: an existing patient's profile, or someone without the app. */
 @Composable
 fun AddScanPatientScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues, typeName: String, epochDay: Long) {
@@ -178,6 +183,8 @@ fun AddScanPatientScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
     var existingId by rememberSaveable { mutableStateOf<String?>(null) }
     var isNew by rememberSaveable { mutableStateOf(true) }
     var time by remember { mutableStateOf<LocalTime?>(null) }
+    var form by rememberSaveable { mutableStateOf<String?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     val existing = people.firstOrNull { it.id == existingId }
     val pf = rememberPersonForm(Person(), key = "new")
     val sf = remember { ScanForm(Appointment()) }
@@ -229,6 +236,20 @@ fun AddScanPatientScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
         if (withScan) {
             item { SectionTitle("Scan details") }
             item { ScanFields(sf, type) }
+            item { SectionTitle("Requisition form (optional)") }
+            item {
+                InfoCard {
+                    Muted("Take a photo or choose one, then crop it to the page. PDF also works.")
+                    com.nmconnect.ui.common.AttachButtons(enabled = !busy) { form = it.toString() }
+                    form?.let { f ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("✓ Form attached", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { previewRequisition(context, android.net.Uri.parse(f)) }) { Text("View") }
+                            TextButton(onClick = { form = null }) { Text("Remove") }
+                        }
+                    }
+                }
+            }
         }
         item {
             val t = time
@@ -241,8 +262,9 @@ fun AddScanPatientScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
                     if (!withScan) {
                         if (person.id.isBlank()) vm.addPersonByStaff(person) { nav.popBackStack() } else nav.popBackStack()
                     } else vm.addScanPatient(
-                        person,
+                        context, person,
                         sf.apply(Appointment(type = type, dateTime = if (day != null && t != null) Dates.millis(day, t) else 0L)),
+                        form?.let { android.net.Uri.parse(it) },
                     ) { nav.popBackStack() }
                 },
                 modifier = Modifier.fillMaxWidth(),

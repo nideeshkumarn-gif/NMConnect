@@ -101,7 +101,7 @@ private val titles = mapOf(
     "today" to "Day list", "requests" to "Requests", "patients" to "Patients & documents", "manage" to "Manage & settings",
     "report" to "Publish report", "schedule" to "Schedule for patient", "notifications" to "Notifications", "appearance" to "Appearance",
     "team" to "Team board", "post" to "Team board", "notes" to "Staff notes", "staffnotes" to "Staff notes",
-    "staffadmin" to "Staff & roles", "stats" to "Statistics", "fdgsettings" to "FDG planning", "password" to "Change password",
+    "staffadmin" to "Staff & roles", "storage" to "Storage & archive", "stats" to "Statistics", "fdgsettings" to "FDG planning", "password" to "Change password",
 )
 
 @Composable
@@ -151,6 +151,7 @@ fun StaffApp(vm: AppViewModel) {
             composable("notes/{id}") { e -> PatientNotesScreen(vm, team, padding, e.arguments?.getString("id").orEmpty()) }
             composable("staffnotes") { AllNotesScreen(team, nav, padding) }
             composable("staffadmin") { StaffAdminScreen(team, padding) }
+            composable("storage") { StorageScreen(vm, padding) }
             composable("fdgsettings") { FdgSettingsScreen(vm, padding) }
             composable("stats") { StatisticsScreen(vm, padding) }
             composable("password") { com.nmconnect.ui.common.ChangePasswordScreen(vm, vm.user.value?.email.orEmpty(), padding) }
@@ -822,6 +823,13 @@ private fun ManageScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
                 headlineContent = { Text("Staff & roles") },
                 supportingContent = { Text("Add staff, job titles, admin rights") },
                 modifier = Modifier.clickable { nav.navigate("staffadmin") },
+            )
+        }
+        item {
+            androidx.compose.material3.ListItem(
+                headlineContent = { Text("Storage & archive") },
+                supportingContent = { Text("Space used, archive old reports, send one back") },
+                modifier = Modifier.clickable { nav.navigate("storage") },
             )
         }
         item {

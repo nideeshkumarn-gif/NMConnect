@@ -112,4 +112,8 @@ class StaffScreensShots {
     @Test fun staffRoles() { open("Manage"); runCatching { rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("Staff & roles")) }; tap("Staff & roles"); shot("15-staff-and-roles") }
 
     @Test fun statistics() { open("Statistics"); tryTap("This year"); shot("16-statistics") }
+
+    @Test fun storage() { open("Manage"); runCatching { rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("Storage & archive")) }; open("Storage & archive"); shot("17-storage") }
+
+    @Test fun addPatient() { open("Patients"); tap("+ Add patient"); shot("18-add-patient") }
 }
