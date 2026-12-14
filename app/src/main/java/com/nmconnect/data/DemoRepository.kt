@@ -99,7 +99,16 @@ class DemoRepository : Repository {
         listOf(
             Report("rep1", "p1", "a2", ServiceType.BONE_SCAN.label, "No scintigraphic evidence of skeletal metastases. (Sample text for demo.)", "", at(-8, 15),
                 demoPatient.name, "pe1", ServiceType.BONE_SCAN.name),
+            // Round 10 samples: an old report ready to archive, and one already archived.
+            Report("rep3", "p1", "", ServiceType.THYROID_SCAN.label, "", "fs://demo-old1", at(-130, 15),
+                demoPatient.name, "pe1", ServiceType.THYROID_SCAN.name, openedAt = at(-129, 19)),
+            Report("rep7", "p1", "", ServiceType.RENAL_DMSA.label, "", "", at(-300, 15),
+                demoPatient.name, "pe1", ServiceType.RENAL_DMSA.name, collectedAt = at(-290, 10), collectedBy = "Self", openedAt = at(-299, 9),
+                archivedAt = at(-150, 10), archivedIn = "NMConnect-reports-archive-2026-07-17-1030.zip"),
         )
+    )
+    private val storageTally = MutableStateFlow(
+        listOf(StorageTally(fileBytes = 742L * 1024 * 1024, fileCount = 412, chunkCount = 1260, countedUntil = now(), otherDocs = 5200))
     )
     private val documents = MutableStateFlow(
         listOf(
@@ -265,6 +274,18 @@ class DemoRepository : Repository {
 
     override suspend fun fetchFile(ref: String): Result<LocalFile> =
         files[ref.removePrefix("mem://")]?.let { Result.success(it) } ?: Result.failure(IllegalStateException("File not found"))
+
+    override suspend fun markReportOpened(report: Report) {
+        if (report.openedAt > 0) return
+        reports.update { l -> l.map { if (it.id == report.id) it.copy(openedAt = now()) else it } }
+    }
+
+    override suspend fun askReportAgain(report: Report): Result<Unit> {
+        reports.update { l -> l.map { if (it.id == report.id) it.copy(reRequestedAt = now()) else it } }
+        return Result.success(Unit)
+    }
+
+    override fun storage(): Flow<List<StorageTally>> = storageTally
 
     override suspend fun markNotificationRead(id: String) {
         notifications.update { l -> l.map { if (it.id == id) it.copy(read = true) else it } }

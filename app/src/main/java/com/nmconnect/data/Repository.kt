@@ -64,6 +64,12 @@ interface Repository {
     suspend fun submitChangeRequest(user: UserProfile, appointment: Appointment, kind: RequestKind, preferredDate: Long, reason: String, newDoctor: Doctor? = null): Result<Unit>
     suspend fun uploadDocument(user: UserProfile, kind: DocKind, file: LocalFile, note: String): Result<Unit>
     suspend fun markNotificationRead(id: String)
+    /** Patient: the first time a report is opened (lets staff archive it sooner). */
+    suspend fun markReportOpened(report: Report)
+    /** Patient: asks to have an archived report back in the app. */
+    suspend fun askReportAgain(report: Report): Result<Unit>
+    /** Staff: the storage tally kept by the web dashboard (appMeta/storage); empty if none yet. */
+    fun storage(): Flow<List<StorageTally>>
 
     // Staff actions
     suspend fun scheduleAppointment(patient: UserProfile, type: ServiceType, dateTime: Long, doctorName: String, notes: String): Result<Unit>

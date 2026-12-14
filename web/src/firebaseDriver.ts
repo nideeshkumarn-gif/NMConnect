@@ -4,10 +4,11 @@ import {
   signInWithEmailAndPassword, signOut,
 } from "firebase/auth";
 import {
-  Bytes, addDoc, collection, deleteDoc, doc, getDoc, getFirestore, increment, onSnapshot, orderBy, query, setDoc, updateDoc, where,
+  Bytes, addDoc, collection, deleteDoc, doc, getCountFromServer, getDoc, getDocs, getFirestore, increment, onSnapshot, orderBy, query, runTransaction, setDoc, updateDoc, where,
 } from "firebase/firestore";
 import type { Collection, Driver, Row } from "./backend";
 import { LocalFile, MAX_FILE_BYTES, UserProfile } from "./model";
+import type { FileMeta } from "./storage";
 
 const CHUNK_BYTES = 700 * 1024; // same as the Android app
 
@@ -188,5 +189,36 @@ export class FirebaseDriver implements Driver {
     let off = 0;
     for (const p of parts) { bytes.set(p, off); off += p.length; }
     return { name: String(d.name ?? "file"), mime: String(d.mime ?? "application/octet-stream"), bytes };
+  }
+
+  async listFiles(since: number): Promise<FileMeta[]> {
+    const ref = collection(this.db, "files");
+    const snap = await getDocs(since > 0 ? query(ref, where("createdAt", ">", since), orderBy("createdAt")) : ref);
+    return snap.docs.map((d) => ({
+      id: d.id, size: Number(d.get("size") ?? 0) || 0, chunkCount: Number(d.get("chunkCount") ?? 0) || 0, createdAt: Number(d.get("createdAt") ?? 0) || 0,
+    }));
+  }
+
+  async countDocs(col: string) {
+    return (await getCountFromServer(collection(this.db, col))).data().count;
+  }
+
+  async deleteFile(ref: string) {
+    if (!ref.startsWith("fs://")) return;
+    const meta = doc(this.db, "files", ref.slice(5));
+    const info = await getDoc(meta);
+    const count = info.exists() ? Number(info.get("chunkCount") ?? 0) : 0;
+    for (let i = 0; i < count; i++) await deleteDoc(doc(meta, "chunks", String(i)));
+    if (info.exists()) await deleteDoc(meta);
+  }
+
+  setIf(col: Collection, id: string, field: string, expected: number, data: Record<string, unknown>) {
+    const ref = doc(this.db, col, id);
+    return runTransaction(this.db, async (tx) => {
+      const cur = await tx.get(ref);
+      if (Number(cur.get(field) ?? 0) !== expected) return false;
+      tx.set(ref, data, { merge: true });
+      return true;
+    });
   }
 }

@@ -12,6 +12,7 @@ import { FollowUps, useFollowUpsDue } from "./pages/FollowUps";
 import { Home } from "./pages/Home";
 import { Planning } from "./pages/Planning";
 import { Reports } from "./pages/Reports";
+import { Storage } from "./pages/Storage";
 import { Teleconsult, awaitingReply } from "./pages/Teleconsult";
 import { Therapy } from "./pages/Therapy";
 import { Requests } from "./pages/Requests";
@@ -30,6 +31,7 @@ const PAGES = {
   patients: { label: "Patients", Page: Patients },
   team: { label: "Team board", Page: TeamBoard },
   documents: { label: "Documents", Page: Documents },
+  storage: { label: "Storage & archive", Page: Storage },
   manage: { label: "Settings", Page: Manage },
 } as const;
 type PageKey = keyof typeof PAGES;

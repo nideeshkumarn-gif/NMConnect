@@ -662,6 +662,25 @@ private fun ChangeScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
 
 // ---------------- Reports ----------------
 
+/** An archived report: gentle words, and a way to ask for it back. */
+@Composable
+private fun ArchivedReportNote(r: com.nmconnect.data.Report, onAsk: () -> Unit) {
+    androidx.compose.material3.Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("To keep the app light, the file of this report is now kept safely in the department's archive. Nothing is lost.")
+            if (r.reRequestedAt > 0) {
+                Text("We've got your request. The report will be back here soon, and we'll let you know.", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+            } else {
+                Muted("If you'd like it in the app again, just ask. We'll gladly put it back.")
+                OutlinedButton(onClick = onAsk) { Text("Ask for it again") }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ReportsScreen(vm: AppViewModel, padding: PaddingValues) {
     val reports by vm.reports.collectAsStateWithLifecycle()
@@ -683,7 +702,8 @@ private fun ReportsScreen(vm: AppViewModel, padding: PaddingValues) {
                 if (r.patientName.isNotBlank()) Muted("For ${r.patientName}")
                 Muted("Ready on ${Dates.date(r.readyAt)}")
                 if (r.summary.isNotBlank()) Text(r.summary, style = MaterialTheme.typography.bodyMedium)
-                if (r.fileUrl.isNotBlank()) Button(onClick = { vm.openFile(context, r.fileUrl) }) { Text("Open report") }
+                if (r.fileUrl.isNotBlank()) Button(onClick = { vm.openReport(context, r) }) { Text("Open report") }
+                if (r.isArchived) ArchivedReportNote(r) { vm.askReportAgain(r) }
                 if (r.collectedAt == 0L) {
                     Text(
                         "Please collect the ink-signed hard copy of this report" + (if (r.isGamma) ", with the scan images," else "") +

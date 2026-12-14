@@ -57,6 +57,7 @@ export function Reports() {
                     )}
                     <td className="actions">
                       {r.fileUrl && <OpenFileButton fileRef={r.fileUrl} label="PDF" />}
+                      {!r.fileUrl && r.archivedAt > 0 && <a className="muted" href="#storage" title={r.archivedIn}>PDF archived</a>}
                       {tab === "waiting"
                         ? <button disabled={busy} onClick={() => setCollecting(r)}>Mark collected</button>
                         : <button className="btn-text" disabled={busy} onClick={() => confirm("Mark this hard copy as not collected?") && run(() => staff.undoCollected(r), "Collection undone.")}>Undo</button>}

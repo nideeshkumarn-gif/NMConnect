@@ -411,6 +411,14 @@ export interface Report {
   /** "Self" or the name of whoever collected it. */
   collectedBy: string;
   collectedByMobile: string;
+  /** First time the patient opened the PDF in the app, 0 = never (round 10). */
+  openedAt: number;
+  /** When staff archived the PDF out of the app (fileUrl is then ""), 0 = not archived. */
+  archivedAt: number;
+  /** The archive .zip file it went into, so staff can find it on the department computer. */
+  archivedIn: string;
+  /** When the patient asked to have an archived report back, 0 = not asked. */
+  reRequestedAt: number;
 }
 
 export type DocKind = "THERAPY_DOCUMENT" | "FOLLOW_UP_REPORT" | "PREVIOUS_SCAN" | "PRESCRIPTION" | "CONDITION_UPDATE" | "OTHER";
@@ -557,6 +565,11 @@ export const Rules = {
 // ---------- Text of notifications sent to patients (same warm wording as the app) ----------
 
 export const Messages = {
+  /** An archived report put back in the app because the patient asked. */
+  reportRestored(r: { title: string; patientName: string }): [string, string] {
+    const whose = r.patientName.trim() ? `${r.patientName}'s ` : "Your ";
+    return ["Your report is back", `${whose}${r.title} report is back in the app, as you asked. You can open it any time from Reports.`];
+  },
   /** Ward (and ICU) patients are also asked to tell the ward's nursing officer. Fixed text: the Android app translates it. */
   wardNote(source: Source): [string, string] | null {
     return source === "WARD" || source === "ICU"

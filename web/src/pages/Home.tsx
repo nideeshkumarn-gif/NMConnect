@@ -7,6 +7,7 @@ import {
 import { Card, Empty, Muted, PriorityTag, Section, StatusChip } from "../ui";
 import { useFollowUpsDue } from "./FollowUps";
 import { MobilityChip, usePeople } from "./Patients";
+import { StorageHomeCard } from "./Storage";
 
 function Tile({ n, label, sub, href, tone }: { n: number; label: string; sub?: string; href: string; tone?: "warn" | "ok" | "bad" }) {
   return (
@@ -188,6 +189,8 @@ export function Home() {
               {urgent.length > 0 && <div className="row"><a className="btn-link" href="#planning">Plan them</a></div>}
             </Card>
           </Section>
+
+          <StorageHomeCard />
         </div>
       </div>
     </>

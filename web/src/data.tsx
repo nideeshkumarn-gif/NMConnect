@@ -33,6 +33,7 @@ export const mappers = {
     id: r.id, patientId: s(r.patientId), appointmentId: s(r.appointmentId), title: s(r.title), summary: s(r.summary),
     fileUrl: s(r.fileUrl), readyAt: n(r.readyAt), patientName: s(r.patientName), personId: s(r.personId),
     type: s(r.type) as Report["type"], collectedAt: n(r.collectedAt), collectedBy: s(r.collectedBy), collectedByMobile: s(r.collectedByMobile),
+    openedAt: n(r.openedAt), archivedAt: n(r.archivedAt), archivedIn: s(r.archivedIn), reRequestedAt: n(r.reRequestedAt),
   }),
   documents: (r: Row): PatientDocument => ({
     id: r.id, patientId: s(r.patientId), patientName: s(r.patientName), kind: (s(r.kind) || "OTHER") as PatientDocument["kind"],

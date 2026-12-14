@@ -1,5 +1,6 @@
 import type { Collection, Driver, Row } from "./backend";
 import { Dates, LocalFile, UserProfile } from "./model";
+import type { FileMeta } from "./storage";
 
 /**
  * Sample data in memory, used when no Firebase config is built in. Same sample data as the
@@ -83,6 +84,18 @@ export class DemoDriver implements Driver {
       reports: [
         { id: "rep1", patientId: "p1", personId: "pp1", patientName: p1, type: "BONE_SCAN", appointmentId: "a2", title: "Whole-body bone scan", summary: "No scintigraphic evidence of skeletal metastases. (Sample text for demo.)", fileUrl: "", readyAt: at(-8, 15), collectedAt: 0, collectedBy: "", collectedByMobile: "" },
         { id: "rep2", patientId: "p2", personId: "pp2", patientName: p2, type: "PET_CT_FDG", appointmentId: "a14", title: "FDG PET-CT", summary: "", fileUrl: "", readyAt: at(-20, 15), collectedAt: at(-18, 11), collectedBy: "Priya Menon (wife)", collectedByMobile: "+91 90000 00009" },
+        // Older reports, for the storage page: some ready to archive, one archived, one the patient asked for again.
+        { id: "rep3", patientId: "p1", personId: "pp1", patientName: p1, type: "THYROID_SCAN", appointmentId: "", title: "Thyroid scan", summary: "", fileUrl: "fs://demo-old1", readyAt: at(-130, 15), collectedAt: 0, collectedBy: "", collectedByMobile: "", openedAt: at(-129, 19) },
+        { id: "rep4", patientId: "", personId: "x101", patientName: "Vikram Singh", type: "PET_CT_FDG", appointmentId: "", title: "FDG PET-CT", summary: "", fileUrl: "fs://demo-old2", readyAt: at(-100, 15), collectedAt: at(-95, 11), collectedBy: "Self", collectedByMobile: "" },
+        { id: "rep5", patientId: "p3", personId: "pp3", patientName: "Lakshmi Nair", type: "RENAL_DTPA", appointmentId: "", title: "Renal DTPA scan", summary: "", fileUrl: "fs://demo-old3", readyAt: at(-120, 15), collectedAt: 0, collectedBy: "", collectedByMobile: "" },
+        { id: "rep6", patientId: "p2", personId: "pp2", patientName: p2, type: "BONE_SCAN", appointmentId: "", title: "Whole-body bone scan", summary: "", fileUrl: "fs://demo-old4", readyAt: at(-210, 15), collectedAt: 0, collectedBy: "", collectedByMobile: "" },
+        { id: "rep7", patientId: "p1", personId: "pp1", patientName: p1, type: "RENAL_DMSA", appointmentId: "", title: "Renal DMSA scan", summary: "", fileUrl: "", readyAt: at(-300, 15), collectedAt: at(-290, 10), collectedBy: "Self", collectedByMobile: "", openedAt: at(-299, 9), archivedAt: at(-150, 10), archivedIn: "NMConnect-reports-archive-2026-07-17-1030.zip" },
+        { id: "rep8", patientId: "p2", personId: "pp2", patientName: p2, type: "THYROID_SCAN", appointmentId: "", title: "Thyroid scan", summary: "", fileUrl: "", readyAt: at(-260, 15), collectedAt: at(-250, 10), collectedBy: "Self", collectedByMobile: "", openedAt: at(-259, 9), archivedAt: at(-150, 10), archivedIn: "NMConnect-reports-archive-2026-07-17-1030.zip", reRequestedAt: now - 2 * 3_600_000 },
+      ],
+      appMeta: [
+        { id: "storage", fileBytes: 742 * 1024 ** 2, fileCount: 412, chunkCount: 1260, countedUntil: now - 3_600_000, otherDocs: 5200, recountedAt: now - 9 * 86_400_000,
+          updatedAt: now - 3_600_000, archiveAfterDays: 90, archiveUnopenedAfterDays: 180, archivedCount: 61, archivedBytes: 118 * 1024 ** 2,
+          lastArchiveAt: at(-150, 10), lastArchiveName: "NMConnect-reports-archive-2026-07-17-1030.zip" },
       ],
       documents: [
         { id: "d2", patientId: "p2", patientName: p2, kind: "CONDITION_UPDATE", fileName: "Condition update", fileUrl: "", note: "Feeling tired, appetite okay. Mild dry mouth.", uploadedAt: now - 3_600_000, reviewed: false },
@@ -277,9 +290,59 @@ export class DemoDriver implements Driver {
     return "fs://" + id;
   }
 
+  /** Small sample PDFs, so the archive download works in Demo mode. */
+  private demoFile(ref: string): LocalFile | undefined {
+    const m = ref.match(/^fs:\/\/demo-old(\d)$/);
+    if (!m) return undefined;
+    const r = this.data.reports.find((x) => x.fileUrl === ref);
+    return { name: "Report.pdf", mime: "application/pdf", bytes: samplePdf(`Sample report ${m[1]}: ${String(r?.patientName ?? "")}, ${String(r?.title ?? "")}`) };
+  }
+
+  async listFiles(since: number): Promise<FileMeta[]> {
+    // Demo: the tally already holds the sample data; nothing new to add.
+    return since > 0 ? [] : [{ id: "all", size: 742 * 1024 ** 2, chunkCount: 1260, createdAt: Date.now() - 3_600_000 }];
+  }
+
+  async countDocs(col: string) {
+    return col in this.data ? this.data[col as Collection].length * 40 : 0;
+  }
+
+  async deleteFile(ref: string) {
+    this.files.delete(ref.slice(5));
+  }
+
+  async setIf(col: Collection, id: string, field: string, expected: number, data: Record<string, unknown>) {
+    const cur = this.data[col].find((r) => r.id === id);
+    if (Number(cur?.[field] ?? 0) !== expected) return false;
+    await this.set(col, id, { ...(cur ?? {}), ...data });
+    return true;
+  }
+
   async fetchFile(ref: string) {
+    const sample = this.demoFile(ref);
+    if (sample) return sample;
     const f = this.files.get(ref.slice(5));
     if (!f) throw new Error("Sample files can't be opened in Demo mode.");
     return f;
   }
+}
+
+/** A one-page PDF with one line of text. */
+function samplePdf(text: string): Uint8Array {
+  const t = text.replace(/[()\\]/g, " ").replace(/[^\x20-\x7e]/g, "?");
+  const stream = `BT /F1 14 Tf 60 760 Td (${t}) Tj 0 -24 Td (NMConnect demo - not a real report) Tj ET`;
+  const objs = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let out = "%PDF-1.4\n";
+  const offs: number[] = [];
+  objs.forEach((o, i) => { offs.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("");
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return new TextEncoder().encode(out);
 }

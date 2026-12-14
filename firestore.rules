@@ -74,7 +74,15 @@ service cloud.firestore {
 
     match /reports/{id} {
       allow read: if isStaff() || ownsExisting();
-      allow write: if isStaff();
+      allow create, delete: if isStaff();
+      // The patient may only note that they opened it, or ask for an archived report again.
+      allow update: if isStaff() || (ownsExisting() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['openedAt', 'reRequestedAt']));
+    }
+
+    // Storage tally and archive settings (appMeta/storage), kept by the staff dashboard.
+    match /appMeta/{id} {
+      allow read, write: if isStaff();
     }
 
     match /documents/{id} {
