@@ -159,7 +159,7 @@ function NotifyDialog({ slot, appts, waiting, onClose }: { slot: OpenSlot; appts
       {to.length ? (
         <>
           <p>These {to.length} patient{to.length === 1 ? "" : "s"} will get “A time has opened up for you” in the app, and can ask for it:</p>
-          <ul className="notify-list">{to.map((a) => <li key={a.id}>{a.patientName}{a.source && a.source !== "OPD" ? <Muted> · {a.source}</Muted> : null}</li>)}</ul>
+          <ul className="notify-list">{to.map((a) => <li key={a.id}>{a.patientName}{a.source && a.source !== "OPD" ? <span className="muted"> · {a.source === "WARD" ? "Ward" : a.source}</span> : null}</li>)}</ul>
         </>
       ) : (
         <p>No one waiting for this scan has the app, so no message will go out. The time will still show as open.</p>
