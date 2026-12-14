@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.EditCalendar
 import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Groups
@@ -301,9 +302,10 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
                         Nav("Patients", "patients", Icons.Filled.Groups),
                     ),
                     listOf(
-                        Nav("Team board", "team", Icons.Filled.Forum, boardNew), Nav("Staff notes", "staffnotes", Icons.Filled.EditNote, notesForMe),
-                        Nav("Share app", SHARE_ROUTE, Icons.Filled.Share),
+                        Nav("Statistics", "stats", Icons.Filled.BarChart), Nav("Team board", "team", Icons.Filled.Forum, boardNew),
+                        Nav("Staff notes", "staffnotes", Icons.Filled.EditNote, notesForMe),
                     ),
+                    listOf(Nav("Share app", SHARE_ROUTE, Icons.Filled.Share)),
                 ).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         row.forEach { n ->
@@ -312,6 +314,7 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
                                 else com.nmconnect.ui.goToTab(nav, n.route, "home")
                             }
                         }
+                        repeat(3 - row.size) { androidx.compose.foundation.layout.Spacer(Modifier.weight(1f)) }
                     }
                 }
             }

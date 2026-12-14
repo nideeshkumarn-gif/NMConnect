@@ -101,7 +101,7 @@ private val titles = mapOf(
     "today" to "Day list", "requests" to "Requests", "patients" to "Patients & documents", "manage" to "Manage & settings",
     "report" to "Publish report", "schedule" to "Schedule for patient", "notifications" to "Notifications", "appearance" to "Appearance",
     "team" to "Team board", "post" to "Team board", "notes" to "Staff notes", "staffnotes" to "Staff notes",
-    "staffadmin" to "Staff & roles", "fdgsettings" to "FDG planning", "password" to "Change password",
+    "staffadmin" to "Staff & roles", "stats" to "Statistics", "fdgsettings" to "FDG planning", "password" to "Change password",
 )
 
 @Composable
@@ -152,6 +152,7 @@ fun StaffApp(vm: AppViewModel) {
             composable("staffnotes") { AllNotesScreen(team, nav, padding) }
             composable("staffadmin") { StaffAdminScreen(team, padding) }
             composable("fdgsettings") { FdgSettingsScreen(vm, padding) }
+            composable("stats") { StatisticsScreen(vm, padding) }
             composable("password") { com.nmconnect.ui.common.ChangePasswordScreen(vm, vm.user.value?.email.orEmpty(), padding) }
         }
     }

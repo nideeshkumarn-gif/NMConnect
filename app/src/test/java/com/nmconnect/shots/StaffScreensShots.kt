@@ -110,4 +110,6 @@ class StaffScreensShots {
     @Test fun teamBoard() { open("Team board"); shot("14-team-board") }
 
     @Test fun staffRoles() { open("Manage"); runCatching { rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("Staff & roles")) }; tap("Staff & roles"); shot("15-staff-and-roles") }
+
+    @Test fun statistics() { open("Statistics"); tryTap("This year"); shot("16-statistics") }
 }

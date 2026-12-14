@@ -174,6 +174,8 @@ export function addBusyDemo(data: Record<Collection, Row[]>) {
     data.openSlots.push({ id: `bos${i}`, type, dateTime: at(Number(day), Number(h), 0), doctorName: docs[i % 3], sourceAppointmentId: "", status: "NEW",
       claimedBy: "", claimedByName: "", claimedAppointmentId: "", createdAt: now - i * 900_000, notifiedBy: "", notifiedByName: "", notifiedAt: 0, notifiedCount: 0 }));
 
+  addHistory(data, person, at, now);
+
   // Team board and staff notes.
   const posts: [string, string, string, string, number][] = [
     ["ANNOUNCEMENT", "F-18 FDG delivery delayed by 45 minutes today. First injection at 9:15.", "s4", "Arun Kumar", 1],
@@ -196,3 +198,96 @@ export function addBusyDemo(data: Record<Collection, Row[]>) {
 }
 
 const labelOf = (t: string) => serviceLabel(t as ServiceType);
+
+/**
+ * About three months of past work for the Statistics page: scans done with reports (opened, collected), people who
+ * did not come, cancellations, freed slots, change requests and therapy cycles. A pool of returning patients keeps
+ * the Patients list from growing too long. Fixed pseudo-random numbers, so every load looks the same.
+ */
+function addHistory(data: Record<Collection, Row[]>, person: () => { id: string; name: string }, at: (days: number, h: number, m?: number) => number, now: number) {
+  let seed = 7;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  const pick = <T,>(xs: readonly T[]) => xs[Math.floor(rnd() * xs.length)];
+  const pool = Array.from({ length: 44 }, (_, i) => {
+    const p = person();
+    const row = data.people.find((x) => x.id === p.id)!;
+    // Half of them have the app, so "opened in the app" has something to count.
+    if (i % 2 === 0) { row.accountId = `bu${i}`; row.addedByStaff = false; row.relation = "SELF"; }
+    return { ...p, uid: String(row.accountId) };
+  });
+  const gamma = ["BONE_SCAN", "BONE_SCAN", "BONE_SCAN", "THYROID_SCAN", "THYROID_SCAN", "RENAL_DTPA", "RENAL_DMSA", "MYOCARDIAL_PERFUSION", "MPI_PHARMA", "MUGA",
+    "LUNG_VQ", "PARATHYROID", "HIDA", "GASTRIC_EMPTYING", "RAIU", "LYMPHO_LIMBS", "MIBG", "GI_BLEED"];
+  const specs = ["Oncology", "Oncology", "Oncology", "Surgery", "Medicine", "Urology", "Cardiology", "Endocrinology", "Paediatrics", "Nephrology", ""];
+  const cats = ["FRESH", "FRESH", "INTERIM", "FOLLOW_UP", "RECURRENCE", ""];
+  const docs = ["Dr. K. Rao", "Dr. S. Iyer", "Dr. P. Das"];
+  let k = 0;
+  for (let d = -92; d <= -1; d++) {
+    const day = at(d, 0);
+    const wd = new Date(day).getDay(); // 0 = Sunday
+    if (wd === 0) continue;
+    const petDay = wd === 1 || wd === 3 || wd === 5;
+    const visits: string[] = [];
+    if (petDay) for (let i = 0, n = 4 + Math.floor(rnd() * 3); i < n; i++) visits.push(rnd() < 0.8 ? "PET_CT_FDG" : rnd() < 0.6 ? "PET_CT_PSMA" : "PET_CT_DOTA");
+    for (let i = 0, n = 3 + Math.floor(rnd() * (wd === 6 ? 3 : 6)); i < n; i++) visits.push(pick(gamma));
+    if (rnd() < 0.5) visits.push("OPD_CONSULT");
+    if (wd === 2 && rnd() < 0.5) visits.push(pick(["I131_THERAPY", "LU177_PSMA", "LU177_DOTATATE"]));
+    visits.forEach((type, i) => {
+      const p = pool[(k * 7 + i) % pool.length];
+      const pet = type.startsWith("PET");
+      const r = rnd();
+      const source = r < 0.05 ? "ICU" : r < 0.18 ? "WARD" : "OPD";
+      const waitDays = source !== "OPD" ? Math.floor(rnd() * 3) : pet ? 3 + Math.floor(rnd() * 12) : 1 + Math.floor(rnd() * 8);
+      const dateTime = at(d, 8 + Math.floor(i / 2), (i % 2) * 30);
+      const s = rnd();
+      const status = s < 0.06 ? "NO_SHOW" : s < 0.11 ? "CANCELLED" : d > -3 && rnd() < 0.5 ? "COMPLETED" : type === "OPD_CONSULT" || type.includes("THERAPY") || type.startsWith("LU177") ? "COMPLETED" : "REPORT_READY";
+      const id = `bh${k++}`;
+      data.appointments.push({
+        id, personId: p.id, patientId: p.uid, patientName: p.name, type, dateTime, doctorName: pick(docs), status, notes: "", queueNumber: 0,
+        createdAt: Math.min(dateTime - 3_600_000, at(d - waitDays, 10 + (i % 5))), source, priorityReason: source === "OPD" && rnd() < 0.05 ? "Pain, needs early scan" : "",
+        requisitionUrl: "", requisitionName: "", referrerSpeciality: type === "OPD_CONSULT" ? "" : pick(specs), referrerName: "", referrerRank: "", previousScanId: "",
+        diagnosis: "", indication: "", petCategory: pet ? pick(cats) : "", statusBy: "s3",
+      });
+      if (status !== "REPORT_READY") return;
+      // Most scans are already in follow-up, so the Follow-ups page shows only a handful due, as it would in real use.
+      if (k % 40 !== 0) {
+        const f = rnd();
+        data.followUps.push({ id: `bhf${k}`, appointmentId: id, patientId: p.uid, personId: p.id, patientName: p.name, type, histopathStatus: "", investigations: "",
+          presentCondition: "Stable", notes: "", nextDate: f < 0.6 ? 0 : f < 0.95 ? dateTime + 120 * 86_400_000 : at(d + 30, 0), status: f < 0.6 ? "CLOSED" : "OPEN",
+          updatedAt: Math.min(now - 3_600_000, dateTime + (3 + Math.floor(rnd() * 20)) * 86_400_000), updatedBy: "Sr. Mary Thomas", ...(f < 0.3 ? { source: "REPORTER" } : {}) });
+      }
+      const readyAt = at(d + (pet ? 1 + Math.floor(rnd() * 2) : Math.floor(rnd() * 2)), 15);
+      const collected = rnd() < 0.7;
+      data.reports.push({
+        id: `bhr${k}`, patientId: p.uid, personId: p.id, patientName: p.name, type, appointmentId: id, title: labelOf(type), summary: "", fileUrl: "fs://demo-report",
+        readyAt, collectedAt: collected ? Math.min(now - 3_600_000, readyAt + Math.floor(rnd() * 7) * 86_400_000) : 0, collectedBy: collected ? "Self" : "", collectedByMobile: "",
+        openedAt: p.uid && rnd() < 0.75 ? Math.min(now - 3_600_000, readyAt + Math.floor(rnd() * 3) * 86_400_000 + 3_600_000) : 0,
+        archivedAt: 0, archivedIn: "", reRequestedAt: 0,
+      });
+    });
+  }
+  // Freed slots from past cancellations: most notified, many filled.
+  for (let i = 0; i < 18; i++) {
+    const d = -3 - i * 5;
+    const st = i % 5 === 0 ? "WITHDRAWN" : i % 7 === 3 ? "NEW" : i % 3 === 1 ? "OPEN" : "FILLED";
+    const p = pool[(i * 5) % pool.length];
+    data.openSlots.push({ id: `bhs${i}`, type: i % 2 ? "BONE_SCAN" : "PET_CT_FDG", dateTime: at(d + 2, 10), doctorName: docs[i % 3], sourceAppointmentId: "", status: st,
+      claimedBy: st === "FILLED" ? p.uid || p.id : "", claimedByName: st === "FILLED" ? p.name : "", claimedAppointmentId: "", createdAt: at(d, 9),
+      notifiedBy: st === "NEW" ? "" : "s3", notifiedByName: st === "NEW" ? "" : "Sr. Mary Thomas", notifiedAt: st === "NEW" ? 0 : at(d, 11), notifiedCount: st === "NEW" ? 0 : 2 + (i % 6) });
+  }
+  // Past change requests.
+  const kinds = ["RESCHEDULE", "RESCHEDULE", "RESCHEDULE", "UNABLE_TO_COME", "CANCEL", "CHANGE_DOCTOR"];
+  for (let i = 0; i < 30; i++) {
+    const p = pool[(i * 3) % pool.length];
+    data.changeRequests.push({ id: `bhc${i}`, appointmentId: "", patientId: p.uid, patientName: p.name, appointmentLabel: labelOf(i % 2 ? "BONE_SCAN" : "PET_CT_FDG"),
+      kind: kinds[i % kinds.length], preferredDate: 0, reason: "", status: i % 4 === 3 ? "DECLINED" : "APPROVED", staffNote: "", createdAt: at(-3 - i * 3, 12) });
+  }
+  // Therapy cycles given over the period.
+  ["LU177_PSMA", "LU177_DOTATATE", "I131_THERAPY", "LU177_PSMA"].forEach((type, i) => {
+    const p = pool[i * 9 + 1];
+    data.therapyPlans.push({ id: `bht${i}`, patientId: p.uid, personId: p.id, patientName: p.name, type, totalCycles: type === "I131_THERAPY" ? 1 : 4, investigationsNeeded: "", notes: "",
+      active: true, updatedAt: at(-2, 12), updatedBy: "Dr. K. Rao",
+      cycles: type === "I131_THERAPY"
+        ? [{ number: 1, date: at(-20 - i, 9), status: "DONE", appointmentId: "", note: "" }]
+        : [0, 1, 2, 3].map((c) => ({ number: c + 1, date: at(-84 + c * 42 + i * 3, 9), status: c * 42 + i * 3 - 84 < 0 ? (c === 1 && i === 3 ? "POSTPONED" : "DONE") : "PLANNED", appointmentId: "", note: "" })) });
+  });
+}

@@ -13,6 +13,7 @@ import { FollowUps, useFollowUpsDue } from "./pages/FollowUps";
 import { Home } from "./pages/Home";
 import { Planning } from "./pages/Planning";
 import { Reports } from "./pages/Reports";
+import { Statistics } from "./pages/Statistics";
 import { Storage } from "./pages/Storage";
 import { StaffAdmin } from "./pages/StaffAdmin";
 import { staffRoleLabel } from "./staffRoles";
@@ -34,6 +35,7 @@ const PAGES = {
   requests: { label: "OPD & requests", Page: Requests },
   therapy: { label: "Therapy planning", Page: Therapy },
   patients: { label: "Patients", Page: Patients },
+  stats: { label: "Statistics", Page: Statistics },
   team: { label: "Team board", Page: TeamBoard },
   documents: { label: "Documents", Page: Documents },
   storage: { label: "Storage & archive", Page: Storage },
