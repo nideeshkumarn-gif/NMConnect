@@ -1,7 +1,8 @@
-import { initializeApp } from "firebase/app";
+import { deleteApp, initializeApp } from "firebase/app";
 import {
-  browserSessionPersistence, getAuth, initializeAuth, onAuthStateChanged, sendPasswordResetEmail,
-  signInWithEmailAndPassword, signOut,
+  EmailAuthProvider, browserSessionPersistence, createUserWithEmailAndPassword, deleteUser, getAuth, inMemoryPersistence,
+  initializeAuth, onAuthStateChanged, reauthenticateWithCredential, sendPasswordResetEmail, signInWithEmailAndPassword, signOut,
+  updatePassword,
 } from "firebase/auth";
 import {
   Bytes, Timestamp, addDoc, collection, deleteDoc, doc, getCountFromServer, getDoc, getDocs, getFirestore, increment, limit, onSnapshot,
@@ -23,7 +24,7 @@ export const firebaseConfig = {
 };
 export const hasFirebaseConfig = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId);
 
-const NOT_STAFF = "This account doesn't have staff access. Please ask the department admin to set role = STAFF.";
+const NOT_STAFF = "This account doesn't have staff access. Please ask the department's Admin to add you on the Staff & roles page.";
 
 export class FirebaseDriver implements Driver {
   readonly isDemo = false;
@@ -45,7 +46,7 @@ export class FirebaseDriver implements Driver {
     return {
       uid, name: String(d.name ?? ""), email: String(d.email ?? ""), phone: String(d.phone ?? ""),
       role: d.role === "STAFF" ? "STAFF" : "PATIENT", hospitalId: String(d.hospitalId ?? ""),
-      staffRole: String(d.staffRole ?? ""), admin: d.admin === true,
+      staffRole: String(d.staffRole ?? ""), admin: d.admin === true, mustChangePassword: d.mustChangePassword === true,
     };
   }
 
@@ -63,8 +64,8 @@ export class FirebaseDriver implements Driver {
           if (!snap.exists() || snap.metadata.hasPendingWrites) return;
           const d = snap.data();
           if (d.role !== "STAFF") { this.signOut(); return; }
-          const next = { ...p, ...this.me, name: String(d.name ?? ""), staffRole: String(d.staffRole ?? ""), admin: d.admin === true };
-          if (next.staffRole !== this.me?.staffRole || next.admin !== this.me?.admin || next.name !== this.me?.name) { this.me = next; cb(next); }
+          const next = { ...p, ...this.me, name: String(d.name ?? ""), staffRole: String(d.staffRole ?? ""), admin: d.admin === true, mustChangePassword: d.mustChangePassword === true };
+          if (next.staffRole !== this.me?.staffRole || next.admin !== this.me?.admin || next.name !== this.me?.name || next.mustChangePassword !== this.me?.mustChangePassword) { this.me = next; cb(next); }
         }, () => undefined);
       } else {
         await signOut(this.auth);
@@ -115,6 +116,37 @@ export class FirebaseDriver implements Driver {
 
   sendPasswordReset(email: string) {
     return sendPasswordResetEmail(this.auth, email.trim());
+  }
+
+  async createLogin(email: string, password: string, record: Record<string, unknown>) {
+    // A second, throw-away Firebase app makes the new login, so this tab stays signed in as the Admin
+    // (creating a user in the main app would switch the tab to the new account). Nothing is kept in the browser.
+    const helper = initializeApp(firebaseConfig, `add-staff-${Date.now()}`);
+    try {
+      const helperAuth = initializeAuth(helper, { persistence: inMemoryPersistence });
+      const cred = await createUserWithEmailAndPassword(helperAuth, email.trim(), password);
+      const uid = cred.user.uid;
+      try {
+        // Written as the Admin (main app), which the database rules allow only for an Admin.
+        await setDoc(doc(this.db, "users", uid), { ...record, uid });
+      } catch (e) {
+        await deleteUser(cred.user).catch(() => undefined); // don't leave a login without staff access behind
+        throw e;
+      }
+      await signOut(helperAuth).catch(() => undefined);
+      return uid;
+    } finally {
+      await deleteApp(helper).catch(() => undefined);
+    }
+  }
+
+  async changePassword(current: string, next: string) {
+    const u = this.auth.currentUser;
+    if (!u?.email) throw new Error("Please sign in again.");
+    await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email, current));
+    await updatePassword(u, next);
+    await updateDoc(doc(this.db, "users", u.uid), { mustChangePassword: false, passwordChangedAt: Date.now() });
+    if (this.me) this.me = { ...this.me, mustChangePassword: false };
   }
 
   listen(col: Collection, cb: (rows: Row[]) => void, onError: (e: Error) => void, filter?: [string, string]) {

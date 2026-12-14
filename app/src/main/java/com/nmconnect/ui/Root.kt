@@ -79,6 +79,7 @@ fun NMConnectRoot(vm: AppViewModel = viewModel()) {
     when {
         role == null -> AuthScreen(vm)
         role != appAudience -> WrongAppScreen(vm, role)
+        user?.mustChangePassword == true -> com.nmconnect.ui.common.FirstPasswordScreen(vm, user?.name.orEmpty(), user?.email.orEmpty())
         role == Role.PATIENT -> PatientApp(vm)
         else -> StaffApp(vm)
     }

@@ -114,6 +114,8 @@ class AppViewModel : ViewModel() {
     private fun me(): UserProfile = user.value ?: error("Not signed in")
 
     fun signIn(email: String, password: String) = act(null) { repo.signIn(email, password) }
+    fun changePassword(current: String, new: String, onDone: () -> Unit) =
+        act("Your password is changed. Use the new one next time you sign in.", onDone) { repo.changePassword(current, new) }
     /** Set when the patient ticks the privacy box at sign-up, so the app doesn't ask again straight after. */
     var agreedAtSignUp = false
         private set

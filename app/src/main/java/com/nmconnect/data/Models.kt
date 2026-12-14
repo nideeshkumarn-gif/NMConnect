@@ -14,6 +14,8 @@ data class UserProfile(
     val staffRole: String = "",
     /** Admin rights: manage staff. Staff only; set by another Admin or in the Firebase console. */
     val admin: Boolean = false,
+    /** Set when an Admin made the account with a starting password: choose your own at first sign-in. */
+    val mustChangePassword: Boolean = false,
 )
 
 enum class ServiceCategory(val label: String) {

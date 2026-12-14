@@ -30,9 +30,20 @@ service cloud.firestore {
           (target != request.auth.uid || (after.role == 'STAFF' && after.get('admin', false) == true));
       }
 
+      // An Admin adds a new colleague: the Staff & roles page makes the login account, then writes this record.
+      // Always plain staff (no admin rights) who must change the starting password on first sign-in.
+      function adminCreatesStaff() {
+        let d = request.resource.data;
+        return isAdmin() &&
+          d.keys().hasOnly(['uid', 'name', 'email', 'phone', 'role', 'hospitalId', 'staffRole', 'admin', 'mustChangePassword',
+            'createdAt', 'createdBy', 'staffUpdatedAt', 'staffUpdatedBy']) &&
+          d.role == 'STAFF' && d.name is string && d.name.size() > 0 && d.email is string && d.email.size() > 3 &&
+          d.get('staffRole', '') is string && d.get('admin', false) == false && d.mustChangePassword == true;
+      }
+
       allow read: if signedIn() && (request.auth.uid == uid || isStaff());
-      // Patients register themselves; nobody can make themselves staff from the app.
-      allow create: if signedIn() && request.auth.uid == uid && request.resource.data.role == 'PATIENT';
+      // Patients register themselves; nobody can make themselves staff from the app. Only an Admin adds staff.
+      allow create: if (signedIn() && request.auth.uid == uid && request.resource.data.role == 'PATIENT') || adminCreatesStaff();
       // Own profile: never the staff fields (role, job title, admin rights).
       allow update: if (signedIn() && request.auth.uid == uid &&
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'staffRole', 'admin'])) ||

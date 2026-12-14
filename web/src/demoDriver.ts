@@ -208,11 +208,46 @@ export class DemoDriver implements Driver {
     return () => void this.authCbs.delete(cb);
   }
 
-  async signIn(email: string) {
-    if (email.trim().toLowerCase() !== "staff@demo") throw new Error("Demo mode: sign in as staff@demo with any password.");
-    this.user = { uid: "s1", name: "Dept. Front Desk", email: "staff@demo", phone: "", role: "STAFF", hospitalId: "", staffRole: "RECEPTION", admin: true };
+  /** Starting passwords of accounts made on the Staff & roles page in this demo, so they can sign in. */
+  private passwords = new Map<string, string>();
+
+  async signIn(email: string, password = "") {
+    const e = email.trim().toLowerCase();
+    if (e !== "staff@demo") {
+      // Demo: a colleague added on Staff & roles signs in with the starting password the Admin chose.
+      const r = this.data.users.find((u) => String(u.email).toLowerCase() === e && u.role === "STAFF");
+      if (!r || this.passwords.get(e) !== password) throw new Error("Demo mode: sign in as staff@demo with any password, or as a colleague you added on Staff & roles.");
+      this.user = {
+        uid: String(r.uid ?? r.id), name: String(r.name ?? ""), email: e, phone: "", role: "STAFF", hospitalId: "",
+        staffRole: String(r.staffRole ?? ""), admin: r.admin === true, mustChangePassword: r.mustChangePassword === true,
+      };
+    } else {
+      this.user = { uid: "s1", name: "Dept. Front Desk", email: "staff@demo", phone: "", role: "STAFF", hospitalId: "", staffRole: "RECEPTION", admin: true };
+    }
     this.authCbs.forEach((cb) => cb(this.user));
     return this.user;
+  }
+
+  async createLogin(email: string, password: string, record: Record<string, unknown>) {
+    const e = email.trim().toLowerCase();
+    if (this.data.users.some((u) => String(u.email).toLowerCase() === e)) {
+      throw Object.assign(new Error("An account with this email already exists."), { code: "auth/email-already-in-use" });
+    }
+    const uid = `demo${++this.seq}`;
+    await this.set("users", uid, { ...record, uid });
+    this.passwords.set(e, password);
+    return uid;
+  }
+
+  async changePassword(current: string, next: string) {
+    const u = this.user;
+    if (!u) throw new Error("Please sign in again.");
+    const known = this.passwords.get(u.email.toLowerCase());
+    if (known !== undefined && known !== current) throw Object.assign(new Error("wrong"), { code: "auth/invalid-credential" });
+    this.passwords.set(u.email.toLowerCase(), next);
+    await this.update("users", u.uid, { mustChangePassword: false, passwordChangedAt: Date.now() });
+    this.user = { ...u, mustChangePassword: false };
+    this.authCbs.forEach((cb) => cb(this.user));
   }
 
   async signOut() {

@@ -136,6 +136,15 @@ class TeamViewModel(app: Application) : AndroidViewModel(app) {
     fun findByEmail(email: String, onFound: (StaffMember?) -> Unit) = act { store.findByEmail(email).onSuccess(onFound) }
     fun changeStaff(target: StaffMember, role: String? = null, staffRole: String? = null, admin: Boolean? = null, detail: String, onDone: () -> Unit = {}) =
         me()?.let { u -> act(onDone) { store.changeStaff(u, target, role, staffRole, admin, detail) } }
+    /** [onDone] gets the new colleague, or null when the email already has a login (then [onExists] runs). */
+    fun createStaff(name: String, email: String, staffRole: String, password: String, onExists: (String) -> Unit, onDone: (StaffMember) -> Unit) =
+        me()?.let { u ->
+            act {
+                store.createStaff(u, name, email, staffRole, password)
+                    .onSuccess(onDone)
+                    .recoverCatching { if (it is TeamStore.EmailInUse) { onExists(it.email); null } else throw it }
+            }
+        }
 }
 
 /** Provided by StaffApp, so any staff card can show a "Staff notes" button. */

@@ -143,6 +143,12 @@ class DemoRepository : Repository {
         return Result.success(user)
     }
 
+    override suspend fun changePassword(current: String, new: String): Result<Unit> = runCatching {
+        val u = _currentUser.value ?: error("Please sign in again.")
+        _currentUser.value = u.copy(mustChangePassword = false)
+        users.update { l -> l.map { if (it.uid == u.uid) it.copy(mustChangePassword = false) else it } }
+    }
+
     override suspend fun registerPatient(email: String, password: String, person: Person): Result<UserProfile> {
         if (users.value.any { it.email.equals(email, true) }) return Result.failure(IllegalArgumentException("Email already registered"))
         val user = UserProfile(id(), person.name, email.trim(), person.mobile, Role.PATIENT, person.hospitalId)

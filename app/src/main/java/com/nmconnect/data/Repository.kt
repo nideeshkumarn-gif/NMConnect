@@ -22,6 +22,8 @@ interface Repository {
     suspend fun registerPatient(email: String, password: String, person: Person): Result<UserProfile>
     suspend fun signOut()
     suspend fun sendPasswordReset(email: String): Result<Unit>
+    /** The signed-in person changes their own password (checked against [current]) and clears mustChangePassword. */
+    suspend fun changePassword(current: String, new: String): Result<Unit>
 
     // Mobile number sign-in (patients). sendOtp returns true if the phone was verified
     // instantly without needing the code; verifyOtp returns null for a new patient who

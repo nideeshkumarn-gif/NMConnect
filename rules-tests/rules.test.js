@@ -114,6 +114,22 @@ describe("staff management (Admin only)", () => {
     await assertFails(updateDoc(doc(db, "users", P2), { role: "SUPERUSER" }));
     await assertFails(updateDoc(doc(db, "users", P2), { role: "FORMER_STAFF", admin: true }));
   });
+  test("Admin adds a new staff account (made on the Staff & roles page) that must change its password", async () => {
+    const db = as(ADMIN);
+    const fresh = { uid: "new9", name: "Arun", email: "arun@x.in", phone: "", role: "STAFF", hospitalId: "", staffRole: "TECHNOLOGIST",
+      admin: false, mustChangePassword: true, createdAt: 1, createdBy: "Head", staffUpdatedAt: 1, staffUpdatedBy: "Head" };
+    await assertSucceeds(setDoc(doc(db, "users", "new9"), fresh));
+    await assertFails(setDoc(doc(db, "users", "new10"), { ...fresh, uid: "new10", admin: true })); // no admin rights at creation
+    await assertFails(setDoc(doc(db, "users", "new11"), { ...fresh, uid: "new11", mustChangePassword: false }));
+    await assertFails(setDoc(doc(db, "users", "new12"), { ...fresh, uid: "new12", role: "SUPERUSER" }));
+    await assertFails(setDoc(doc(db, "users", "new13"), { ...fresh, uid: "new13", extra: "x" }));
+    await assertFails(setDoc(doc(db, "users", P1), fresh)); // can't overwrite an existing account this way
+    await assertFails(setDoc(doc(as(STAFF), "users", "new14"), { ...fresh, uid: "new14" })); // staff without admin rights
+    await assertFails(setDoc(doc(as("new15"), "users", "new15"), { ...fresh, uid: "new15" })); // nobody makes themselves staff
+    // The new colleague clears the flag after changing the password, but can't touch staff fields.
+    await assertSucceeds(updateDoc(doc(as("new9"), "users", "new9"), { mustChangePassword: false, passwordChangedAt: 2 }));
+    await assertFails(updateDoc(doc(as("new9"), "users", "new9"), { admin: true }));
+  });
   test("Admin can change own job title but not drop own access or admin rights", async () => {
     const db = as(ADMIN);
     await assertSucceeds(updateDoc(doc(db, "users", ADMIN), { staffRole: "OFFICE" }));

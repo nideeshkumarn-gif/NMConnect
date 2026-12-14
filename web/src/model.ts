@@ -16,6 +16,8 @@ export interface UserProfile {
   staffRole?: string;
   /** Admin rights: manage staff, read the access log, archive reports. Staff only. */
   admin?: boolean;
+  /** Set when an Admin creates the account with a starting password: the person must choose their own at first sign-in. */
+  mustChangePassword?: boolean;
 }
 
 export type ServiceCategory = "PET" | "GAMMA" | "THERAPY" | "OPD";

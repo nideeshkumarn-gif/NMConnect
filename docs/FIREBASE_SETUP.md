@@ -68,12 +68,20 @@ That Admin can then give admin rights to others from the app. An Admin can't rem
 department always keeps at least one.
 
 ### 7b. Add staff from the app (easiest, once an Admin exists)
-1. The new colleague signs up once in the patient app or on the iPhone page with their own email and password.
-2. The Admin opens **Staff & roles → Add a staff member**, types that email, picks a job title
-   (Doctor, Technologist, Nursing officer, Reception, Office / admin staff, Other) and taps **Give staff access**.
-3. The colleague signs in to the NMConnect Staff app or the web dashboard.
-**Remove access** there signs a person out of the staff side at once (their `role` becomes `FORMER_STAFF`);
-**Restore access** gives it back.
+1. The Admin opens **Staff & roles → Add new staff** (web dashboard, or Staff app **Manage → Staff & roles**).
+2. Types the colleague's **full name**, **email**, picks a **job title** (Doctor, Technologist, Nursing officer,
+   Reception, Office / admin staff, Other) and a **starting password** (or keeps the one the page made up: at least
+   8 characters with letters and a number), then **Add staff member**. This makes the login and gives staff access
+   in one step; nobody uses the patient app.
+3. The Admin gives the email and starting password to the colleague in person.
+4. The colleague signs in to the NMConnect Staff app or the web dashboard. Before anything else opens they must
+   choose their own password (`users/{uid}.mustChangePassword`). Later they can change it in
+   **Settings → Your password** (web) or **Manage & settings → Change password** (app), or use **Forgot password?**.
+
+If the email already has a login (for example they once signed up as a patient), the page says so and offers
+**Give staff access** to that login instead; they keep their own password.
+**Remove access** signs a person out of the staff side at once (their `role` becomes `FORMER_STAFF`);
+**Restore access** gives it back. Every add, change and removal is written in **Settings → Access log**.
 
 ### 7c. Or by hand in the console
 For each doctor / staff member:
@@ -83,7 +91,8 @@ For each doctor / staff member:
    - Fields (all type *string*): `name` = their name, `email` = their email, `role` = `STAFF`,
      `phone` = (optional), `hospitalId` = (leave empty), `staffRole` = job title key (optional: `DOCTOR`,
      `TECHNOLOGIST`, `NURSING_OFFICER`, `RECEPTION`, `OFFICE`, `OTHER`)
-3. They sign in on the **NMConnect Staff** app.
+3. They sign in on the **NMConnect Staff** app. (To make them choose their own password first, also add
+   `mustChangePassword` = boolean **true**.)
 
 Patients create their own accounts in the patient app: mobile number → SMS code → their name. Nobody can make themselves staff from the app.
 

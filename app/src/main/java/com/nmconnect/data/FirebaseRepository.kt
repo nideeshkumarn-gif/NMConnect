@@ -37,8 +37,8 @@ import kotlinx.coroutines.tasks.await
  * Access control is enforced server-side by firestore.rules in the repo root;
  * the filters here only keep queries within what those rules allow.
  *
- * Staff accounts are not self-registered: create the user in Firebase Auth, then set
- * users/{uid}.role = "STAFF" from the Firebase console.
+ * Staff accounts are not self-registered: an Admin adds them on Staff & roles (TeamStore.createStaff), or the
+ * first Admin is set up by hand in the Firebase console (docs/FIREBASE_SETUP.md step 7).
  */
 class FirebaseRepository : Repository {
     companion object {
@@ -100,6 +100,21 @@ class FirebaseRepository : Repository {
 
     override suspend fun sendPasswordReset(email: String): Result<Unit> = runCatching {
         auth.sendPasswordResetEmail(email).await()
+        Unit
+    }
+
+    override suspend fun changePassword(current: String, new: String): Result<Unit> = runCatching {
+        val u = auth.currentUser ?: error("Please sign in again.")
+        val email = u.email ?: error("Please sign in again.")
+        try {
+            u.reauthenticate(com.google.firebase.auth.EmailAuthProvider.getCredential(email, current)).await()
+        } catch (e: Exception) {
+            if (e is com.google.firebase.auth.FirebaseAuthInvalidCredentialsException) error("Your current password isn't right. Please try again.")
+            throw e
+        }
+        u.updatePassword(new).await()
+        col("users").document(u.uid).update(mapOf("mustChangePassword" to false, "passwordChangedAt" to now())).await()
+        _currentUser.value = _currentUser.value?.copy(mustChangePassword = false)
         Unit
     }
 
@@ -689,7 +704,7 @@ private fun UserProfile.toMap() = mapOf(
 )
 private fun DocumentSnapshot.toUser() = UserProfile(
     id, str("name"), str("email"), str("phone"), enumOr(getString("role"), Role.PATIENT), str("hospitalId"),
-    str("staffRole"), getBoolean("admin") == true,
+    str("staffRole"), getBoolean("admin") == true, getBoolean("mustChangePassword") == true,
 )
 
 private fun Appointment.toMap() = mapOf(

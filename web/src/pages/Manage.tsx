@@ -4,9 +4,10 @@ import { DAY_NAMES, Dates, Doctor } from "../model";
 import { Card, Empty, Muted, Section } from "../ui";
 import type { AuditAction, AuditEntry } from "../backend";
 import { ThemePicker } from "../theme";
+import { ChangePasswordForm } from "./ChangePassword";
 
 export function Manage() {
-  const { staff, run, busy } = useApp();
+  const { staff, run, busy, driver, user } = useApp();
   const { rows: doctors } = useCollection("doctors");
   const { rows: holidays } = useCollection("holidays");
   const [hDate, setHDate] = useState("");
@@ -64,6 +65,11 @@ export function Manage() {
         </Section>
       </div>
       <AccessLog />
+      <Section title="Your password">
+        <Card>
+          <ChangePasswordForm driver={driver} email={user.email} />
+        </Card>
+      </Section>
       <Section title="Appearance">
         <Card>
           <ThemePicker />

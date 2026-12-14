@@ -3,6 +3,7 @@ import {
   PatientDocument, Rules, ServiceType, Holiday, UserProfile, serviceLabel, OpenSlot, isScan, Person, Report, ScanDay, FollowUp, Source, Consult, ConsultMessage, Cycle, TherapyPlan, FollowUpRequest, NO_SCAN_DETAILS, ScanDetails,
 } from "./model";
 import type { FileMeta } from "./storage";
+import { staffRoleLabel } from "./staffRoles";
 
 export type Collection =
   | "users" | "appointments" | "changeRequests" | "reports" | "documents" | "doctors" | "holidays" | "notifications" | "openSlots" | "people" | "scanDays" | "followUps" | "consults" | "therapyPlans" | "followUpRequests" | "staffNotes" | "teamPosts" | "appMeta";
@@ -44,6 +45,13 @@ export interface Driver {
   listenStaff(cb: (rows: Row[]) => void, onError: (e: Error) => void, includeFormer?: boolean): () => void;
   /** The users/{uid} record with this email (any role), or null. */
   findUserByEmail(email: string): Promise<Row | null>;
+  /**
+   * Admin only: makes a new login (email + starting password) without signing the Admin out, then writes its
+   * users/{uid} record (`record`). Returns the new uid. Fails with auth/email-already-in-use if the email has a login.
+   */
+  createLogin(email: string, password: string, record: Record<string, unknown>): Promise<string>;
+  /** The signed-in person changes their own password (checked against the current one) and clears mustChangePassword. */
+  changePassword(current: string, next: string): Promise<void>;
   /** The signed-in staff member. */
   currentUser(): UserProfile | null;
   get(col: Collection, id: string): Promise<Row | null>;
@@ -102,6 +110,22 @@ export class Staff {
     if (patch.role === "FORMER_STAFF") data.admin = false;
     await this.d.update("users", target.uid, data);
     this.d.audit("STAFF_CHANGE", { detail: `${target.name}: ${detail}` });
+  }
+
+  /**
+   * Admin only: adds a new colleague in one step. Makes their login with the starting password the Admin chose and
+   * gives staff access with the job title. They must change the password when they first sign in.
+   */
+  async createStaff(f: { name: string; email: string; staffRole: string; password: string }) {
+    const me = this.d.currentUser();
+    const email = f.email.trim().toLowerCase();
+    const now = Date.now();
+    const uid = await this.d.createLogin(email, f.password, {
+      name: f.name.trim(), email, phone: "", role: "STAFF", hospitalId: "", staffRole: f.staffRole, admin: false,
+      mustChangePassword: true, createdAt: now, createdBy: me?.name ?? "", staffUpdatedAt: now, staffUpdatedBy: me?.name ?? "",
+    });
+    this.d.audit("STAFF_CHANGE", { detail: `${f.name.trim()}: new staff account made (${email}) as ${staffRoleLabel(f.staffRole)}` });
+    return uid;
   }
 
   async setStatus(a: Appointment, status: AppointmentStatus, queueNumber = a.queueNumber) {
