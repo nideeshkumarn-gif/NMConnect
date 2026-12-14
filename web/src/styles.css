@@ -605,3 +605,9 @@ label.check input { margin-top: 3px; }
 .group-head h2 .kind-tag { vertical-align: 2px; }
 .group-table .one-line { max-width: 320px; }
 .group-head .icon-btn { margin-left: auto; }
+/* ask(): short in-app question instead of the browser confirm box */
+.modal.ask { width: min(420px, 92vw); padding: 22px 24px 18px; border-radius: 18px; }
+.modal.ask h2 { font-size: 1.08rem; margin: 0 0 6px; line-height: 1.35; }
+.modal.ask p { margin: 0; font-size: 0.92rem; line-height: 1.45; }
+.ask-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+@media (max-width: 480px) { .ask-actions { flex-direction: column-reverse; } .ask-actions button { width: 100%; } }

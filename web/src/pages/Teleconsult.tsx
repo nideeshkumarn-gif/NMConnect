@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useApp, useCollection, useMessages, useMyConsults } from "../data";
 import { Advice, Consult, ConsultMessage, Dates, INVESTIGATION_CHIPS, LocalFile, Medicine } from "../model";
-import { Card, Empty, Modal, Muted, OpenFileButton, readFile } from "../ui";
+import { Card, Empty, Modal, Muted, OpenFileButton, readFile , ask } from "../ui";
 
 const MAX_VOICE_SEC = 180;
 
@@ -82,7 +82,7 @@ function Conversation({ c }: { c: Consult }) {
           <Muted>Asked {Dates.dateTime(c.createdAt)}{c.preferredDate ? ` · for ${Dates.date(c.preferredDate)}` : ""}</Muted>
         </div>
         {open
-          ? <button className="btn-outline" disabled={busy} onClick={() => confirm("Close this teleconsultation? The patient will need to book a new one for fresh advice.") && run(() => staff.closeConsult(c, user.uid), "Teleconsultation closed. The patient has been told.")}>Close session</button>
+          ? <button className="btn-outline" disabled={busy} onClick={() => ask({ title: "Close this teleconsultation?", text: "For new advice the patient books a new one.", ok: "Close session" }).then((y) => y && run(() => staff.closeConsult(c, user.uid), "Teleconsultation closed. The patient has been told."))}>Close session</button>
           : <span className="chip">{c.movedToDoctorName ? `Moved to ${c.movedToDoctorName}` : `Closed ${Dates.date(c.closedAt)}`}</span>}
       </div>
       <div className="tc-question"><b>Question</b><div>{c.question}</div></div>

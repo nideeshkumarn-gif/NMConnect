@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useApp, useCollection } from "../data";
 import { Dates, Report, SERVICE_TYPES } from "../model";
-import { Card, Empty, Modal, Muted, OpenFileButton } from "../ui";
+import { Card, Empty, Modal, Muted, OpenFileButton , ask } from "../ui";
 
 /** Reports published in the app, and whether the ink-signed hard copy has been collected. */
 export function Reports() {
@@ -60,7 +60,7 @@ export function Reports() {
                       {!r.fileUrl && r.archivedAt > 0 && <a className="muted" href="#storage" title={r.archivedIn}>PDF archived</a>}
                       {tab === "waiting"
                         ? <button disabled={busy} onClick={() => setCollecting(r)}>Mark collected</button>
-                        : <button className="btn-text" disabled={busy} onClick={() => confirm("Mark this hard copy as not collected?") && run(() => staff.undoCollected(r), "Collection undone.")}>Undo</button>}
+                        : <button className="btn-text" disabled={busy} onClick={() => ask({ title: "Mark as not collected?", ok: "Undo collection" }).then((y) => y && run(() => staff.undoCollected(r), "Collection undone."))}>Undo</button>}
                     </td>
                   </tr>
                 );

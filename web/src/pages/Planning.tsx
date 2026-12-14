@@ -4,7 +4,7 @@ import {
   Appointment, CATEGORY_LABEL, Dates, OpenSlot, Rules, SERVICE_TYPES, ServiceType, Source, byPriority, dayKind, isScan, isUnplanned,
   isUrgent, scanDayFor, serviceLabel, slotRecipients,
 } from "../model";
-import { Badge, Card, Empty, IconButton, Modal, Muted, OpenFileButton, PriorityFields, PriorityTag, ScanKindTag, Section, Sym, shortDate } from "../ui";
+import { Badge, Card, Empty, IconButton, Modal, Muted, OpenFileButton, PriorityFields, PriorityTag, ScanKindTag, Section, Sym, shortDate , ask } from "../ui";
 import { PlanningCalendar } from "./Calendar";
 import { PatientBoard } from "./PlanList";
 import { ReceptionAddDialog } from "./ScanDetails";
@@ -164,7 +164,7 @@ function SlotRow({ slot, waiting, appts }: { slot: OpenSlot; waiting: Appointmen
                 </button>
               </>
             )}
-            <button disabled={busy} className="btn-text" onClick={() => confirm(isNew ? "Remove this free slot without telling anyone?" : "Stop offering this slot?") && run(() => staff.withdrawSlot(slot), "Slot withdrawn.")}>Withdraw</button>
+            <button disabled={busy} className="btn-text" onClick={() => ask({ title: isNew ? "Remove this free time?" : "Stop offering this time?", text: isNew ? "No one is told." : undefined, ok: "Withdraw", danger: true }).then((y) => y && run(() => staff.withdrawSlot(slot), "Slot withdrawn."))}>Withdraw</button>
           </>
         )}
       </td>
@@ -270,7 +270,7 @@ function Group({ type, list, date, setDate, onCalendar }: {
               <td className="actions nowrap icon-actions">
                 {a.requisitionUrl ? <OpenFileButton fileRef={a.requisitionUrl} icon label={`Open requisition form${a.requisitionName ? `: ${a.requisitionName}` : ""}`} /> : <span className="icon-gap" title="No requisition form attached" />}
                 <IconButton sym="flag" label="Priority: ICU / ward and urgent reason" onClick={() => setEditing(a)} />
-                <IconButton sym="x" label="Decline this request (the patient is told gently)" disabled={busy} onClick={() => confirm(`Decline ${a.patientName}'s ${serviceLabel(a.type)} request?`) && run(() => staff.setStatus(a, "CANCELLED"), "Declined. The patient has been told gently.")} />
+                <IconButton sym="x" label="Decline this request (the patient is told gently)" disabled={busy} onClick={() => ask({ title: `Decline ${a.patientName}'s ${serviceLabel(a.type)} request?`, text: "The patient is told gently.", ok: "Decline", cancel: "Keep", danger: true }).then((y) => y && run(() => staff.setStatus(a, "CANCELLED"), "Declined. The patient has been told gently."))} />
               </td>
             </tr>
           ))}

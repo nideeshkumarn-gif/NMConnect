@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useApp, useCollection } from "../data";
 import { DAY_NAMES, Dates, Doctor } from "../model";
-import { Card, Empty, Muted, Section } from "../ui";
+import { Card, Empty, Muted, Section , ask } from "../ui";
 import type { AuditAction, AuditEntry } from "../backend";
 import { ThemePicker } from "../theme";
 import { ChangePasswordForm } from "./ChangePassword";
@@ -53,7 +53,7 @@ export function Manage() {
                       <td className="nowrap">{Dates.date(h.date)}</td>
                       <td>{h.name}</td>
                       <td className="actions">
-                        <button className="btn-text" disabled={busy} onClick={() => confirm(`Remove ${h.name}?`) && run(() => staff.removeHoliday(h.id), "Holiday removed.")}>Remove</button>
+                        <button className="btn-text" disabled={busy} onClick={() => ask({ title: `Remove the holiday ${h.name}?`, ok: "Remove", danger: true }).then((y) => y && run(() => staff.removeHoliday(h.id), "Holiday removed."))}>Remove</button>
                       </td>
                     </tr>
                   ))}
@@ -107,10 +107,10 @@ function DoctorCard({ d, all }: { d: Doctor; all: Doctor[] }) {
         {d.uid === user.uid
           ? <span className="chip chip-completed" title="Teleconsultations with this doctor come to your login">Linked to your login</span>
           : d.uid ? <span className="chip" title="Teleconsultations with this doctor go to another staff login">Linked to a login</span> : null}
-        {d.uid !== user.uid && <button className="btn-text" disabled={busy} onClick={() => confirm(`Link ${d.name} to your login (${user.email})? Their teleconsultations will come to you.`) && run(() => staff.linkDoctor(d, user.uid, all), "Linked. Teleconsultations with this doctor now come to you.")}>This is me</button>}
+        {d.uid !== user.uid && <button className="btn-text" disabled={busy} onClick={() => ask({ title: `Are you ${d.name}?`, text: `Their teleconsultations will come to your login (${user.email}).`, ok: "Yes, that's me" }).then((y) => y && run(() => staff.linkDoctor(d, user.uid, all), "Linked. Teleconsultations with this doctor now come to you."))}>This is me</button>}
         {d.uid === user.uid && <button className="btn-text" disabled={busy} onClick={() => run(() => staff.linkDoctor(d, "", all), "Unlinked.")}>Unlink</button>}
         <button className="btn-text" onClick={() => setEditing(true)}>Edit details</button>
-        <button className="btn-text" disabled={busy} onClick={() => confirm(`Remove ${d.name} from the list patients see?`) && run(() => staff.removeDoctor(d.id), "Doctor removed.")}>Remove</button>
+        <button className="btn-text" disabled={busy} onClick={() => ask({ title: `Remove ${d.name}?`, text: "Patients will no longer see this doctor.", ok: "Remove", danger: true }).then((y) => y && run(() => staff.removeDoctor(d.id), "Doctor removed."))}>Remove</button>
       </div>
     </Card>
   );

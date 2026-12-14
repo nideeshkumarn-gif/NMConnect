@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useApp, useCollection } from "../data";
 import { Appointment, Dates, serviceLabel } from "../model";
-import { Badge, Card, Empty, Muted, PriorityTag, ScanName, Section, StatusChip, Sym } from "../ui";
+import { Badge, Card, Empty, Muted, PriorityTag, ScanName, Section, StatusChip, Sym , ask } from "../ui";
 import { MobilityChip, usePeople } from "./Patients";
 import { PublishReport } from "./PublishReport";
 import { NotesButton } from "./Team";
@@ -35,14 +35,14 @@ export function DayList() {
         return (
           <>
             <button disabled={busy} onClick={() => run(() => staff.setStatus(a, "CONFIRMED"), "Confirmed. The patient has been told.")}>Confirm</button>
-            <button disabled={busy} className="btn-outline" onClick={() => confirm(`Decline ${a.patientName}'s ${serviceLabel(a.type)}?`) && run(() => staff.setStatus(a, "CANCELLED"), "Declined. The patient has been told gently.")}>Decline</button>
+            <button disabled={busy} className="btn-outline" onClick={() => ask({ title: `Decline ${a.patientName}'s ${serviceLabel(a.type)}?`, text: "The patient is told gently.", ok: "Decline", cancel: "Keep", danger: true }).then((y) => y && run(() => staff.setStatus(a, "CANCELLED"), "Declined. The patient has been told gently."))}>Decline</button>
           </>
         );
       case "CONFIRMED":
         return (
           <>
             <button disabled={busy} onClick={() => run(() => staff.setStatus(a, "CHECKED_IN", nextToken), `Checked in with token ${nextToken}.`)}>Check in</button>
-            <button disabled={busy} className="btn-outline" onClick={() => confirm(`Mark ${a.patientName} as did not attend?`) && run(() => staff.setStatus(a, "NO_SHOW"))}>No-show</button>
+            <button disabled={busy} className="btn-outline" onClick={() => ask({ title: `Mark ${a.patientName} as a no-show?`, text: "They did not come for their appointment.", ok: "No-show" }).then((y) => y && run(() => staff.setStatus(a, "NO_SHOW")))}>No-show</button>
           </>
         );
       case "CHECKED_IN":

@@ -302,7 +302,7 @@ fun UnplanButton(vm: AppViewModel, a: Appointment, busy: Boolean) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Muted("${a.type.label} · now ${Dates.dateTime(a.dateTime)}")
-                Text("${a.patientName} goes back to the unplanned list, ready for a new date. The old time is offered to others waiting for the same scan.")
+                Text("Goes back to the unplanned list. The old time is offered to others waiting.")
                 OutlinedTextField(reason, { reason = it }, label = { Text("Reason (optional, shown to the patient)") }, modifier = Modifier.fillMaxWidth())
                 Muted(if (a.patientId.isBlank()) "This patient has no app, so please tell them by phone." else "The patient is told gently that a new date will follow.")
             }

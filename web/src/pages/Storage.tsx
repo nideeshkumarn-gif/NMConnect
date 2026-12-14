@@ -6,7 +6,7 @@ import {
   DANGER_AT, FREE_LIMIT_BYTES, StorageTally, WARN_AT, addUp, archiveCandidates, archiveName, askedAgain, csv, entryName, estimateUsed,
   isoDay, levelOf, makeZip, mb, seenByPatient, toTally,
 } from "../storage";
-import { Card, Empty, Modal, Muted, Section, readFile } from "../ui";
+import { Card, Empty, Modal, Muted, Section, readFile , ask } from "../ui";
 import { usePeople } from "./Patients";
 
 const CHUNK_BYTES = 700 * 1024; // same as the file writers
@@ -203,7 +203,7 @@ export function Storage() {
                 {tally.archivedCount > 0 && ` ${tally.archivedCount} reports archived so far (${mb(tally.archivedBytes)} freed).`}
               </Muted>
               <div className="row" style={{ marginTop: 10 }}>
-                <button className="btn-outline" disabled={busy} onClick={() => confirm(`Recount reads each stored file's record once (about ${tally.fileCount + 20} of today's 50,000 free reads). Go ahead?`) && run(() => recount(driver), "Storage recounted.")}>
+                <button className="btn-outline" disabled={busy} onClick={() => ask({ title: "Recount storage?", text: `This uses about ${tally.fileCount + 20} of today's 50,000 free reads.`, ok: "Recount" }).then((y) => y && run(() => recount(driver), "Storage recounted."))}>
                   Recount now
                 </button>
               </div>
@@ -307,8 +307,8 @@ export function Storage() {
                       <button
                         className="btn-danger"
                         disabled={busy || !saved}
-                        onClick={() => confirm(`Remove ${packed.items.length} report PDF${packed.items.length === 1 ? "" : "s"} from the app? Patients keep the entry and can ask for it again. This can't be undone except from the archive file.`) &&
-                          run(() => free(packed), `${packed.items.length} report${packed.items.length === 1 ? "" : "s"} archived.`)}
+                        onClick={() => ask({ title: `Remove ${packed.items.length} report PDF${packed.items.length === 1 ? "" : "s"} from the app?`, text: "Patients keep the entry and can ask for it again. Only the archive file can bring them back.", ok: "Free the space", danger: true }).then((y) => y &&
+                          run(() => free(packed), `${packed.items.length} report${packed.items.length === 1 ? "" : "s"} archived.`))}
                       >
                         Free the space
                       </button>

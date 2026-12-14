@@ -232,3 +232,41 @@ export function shortDate(ms: number): string {
   const sameYear = d.getFullYear() === new Date().getFullYear();
   return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) }).replace(",", "");
 }
+
+/**
+ * Simple in-app question instead of the browser's confirm() box (which shows the site address and plain OK/Cancel).
+ * `await ask({ title, text, ok })` resolves true when the person presses the main button.
+ */
+export type AskOptions = { title: string; text?: string; ok: string; cancel?: string; danger?: boolean };
+type Pending = AskOptions & { resolve: (yes: boolean) => void };
+let showAsk: ((p: Pending) => void) | null = null;
+
+export function ask(o: AskOptions): Promise<boolean> {
+  return new Promise((resolve) => (showAsk ? showAsk({ ...o, resolve }) : resolve(window.confirm(o.title))));
+}
+
+/** Mounted once at the top of the app; shows whatever ask() is waiting on. Esc = cancel, Enter = main button. */
+export function AskHost() {
+  const [cur, setCur] = useState<Pending | null>(null);
+  useEffect(() => { showAsk = setCur; return () => { showAsk = null; }; }, []);
+  useEffect(() => {
+    if (!cur) return;
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") { cur.resolve(false); setCur(null); } };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [cur]);
+  if (!cur) return null;
+  const done = (yes: boolean) => { cur.resolve(yes); setCur(null); };
+  return (
+    <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && done(false)}>
+      <div className="modal ask" role="alertdialog" aria-modal="true" aria-labelledby="ask-title" aria-describedby={cur.text ? "ask-text" : undefined}>
+        <h2 id="ask-title">{cur.title}</h2>
+        {cur.text && <p id="ask-text" className="muted">{cur.text}</p>}
+        <form className="ask-actions" onSubmit={(e) => { e.preventDefault(); done(true); }}>
+          <button type="button" className="btn-outline" onClick={() => done(false)}>{cur.cancel ?? "Cancel"}</button>
+          <button type="submit" className={cur.danger ? "btn-danger" : undefined} autoFocus>{cur.ok}</button>
+        </form>
+      </div>
+    </div>
+  );
+}

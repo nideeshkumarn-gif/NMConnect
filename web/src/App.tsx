@@ -21,6 +21,7 @@ import { Therapy } from "./pages/Therapy";
 import { Requests } from "./pages/Requests";
 import { ShareAppButton, TeamBoard, useTeamBadge } from "./pages/Team";
 import { Icon } from "./theme";
+import { AskHost } from "./ui";
 
 const PAGES = {
   home: { label: "Home", Page: Home },
@@ -204,6 +205,7 @@ function Shell({ driver, user }: { driver: Driver; user: UserProfile }) {
   const { Page } = PAGES[page];
   return (
     <AppCtx.Provider value={{ driver, staff, user, run, busy }}>
+      <AskHost />
       <div className={`shell ${collapsed ? "collapsed" : ""}`}>
         <aside className="side">
           <div className="side-top">

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { Row } from "../backend";
 import { useApp } from "../data";
 import { STAFF_ROLES, staffRoleLabel } from "../staffRoles";
-import { Card, Empty, Muted, Section } from "../ui";
+import { Card, Empty, Muted, Section , ask } from "../ui";
 import { passwordHint, startingPassword } from "../password";
 
 /*
@@ -97,9 +97,9 @@ function StaffRow({ m }: { m: Member }) {
         <label className="switch" title={me ? "You can't remove your own admin rights" : "Can manage staff and see the access log"}>
           <input
             type="checkbox" checked={m.admin} disabled={busy || me}
-            onChange={(e) => {
+            onChange={async (e) => {
               const on = e.target.checked;
-              if (on && !confirm(`Give ${m.name} admin rights? They will be able to manage staff and see the access log.`)) return;
+              if (on && !(await ask({ title: `Make ${m.name} an Admin?`, text: "They can then manage staff and see the access log.", ok: "Make Admin" }))) return;
               run(() => staff.changeStaff(m, { admin: on }, on ? "admin rights given" : "admin rights removed"), on ? `${m.name} is now an Admin.` : `${m.name} is no longer an Admin.`);
             }}
           />
@@ -110,8 +110,8 @@ function StaffRow({ m }: { m: Member }) {
         {!me && (
           <button
             className="btn-text" disabled={busy}
-            onClick={() => confirm(`Remove ${m.name}'s staff access? They will be signed out and can no longer see patients. You can restore it later.`) &&
-              run(() => staff.changeStaff(m, { role: "FORMER_STAFF" }, "staff access removed"), `${m.name}'s staff access was removed.`)}
+            onClick={() => ask({ title: `Remove ${m.name}'s access?`, text: "They are signed out and can't see patients. You can restore it later.", ok: "Remove access", danger: true }).then((y) => y &&
+              run(() => staff.changeStaff(m, { role: "FORMER_STAFF" }, "staff access removed"), `${m.name}'s staff access was removed.`))}
           >
             Remove access
           </button>

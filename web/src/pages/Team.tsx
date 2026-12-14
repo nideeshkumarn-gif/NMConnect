@@ -5,7 +5,7 @@ import { Dates } from "../model";
 import {
   KIND_LABEL, PostKind, Seen, StaffMember, Team, TeamPost, activity, keptMentions, titleOf, useComments, useNotes, usePosts, useStaffList,
 } from "../team";
-import { Card, Empty, IconButton, Modal, Muted } from "../ui";
+import { Card, Empty, IconButton, Modal, Muted , ask } from "../ui";
 
 /** Shows "@Name" tags in bold. */
 export function MentionText({ text, staff }: { text: string; staff: StaffMember[] }) {
@@ -150,7 +150,7 @@ function PostDialog({ p, onClose }: { p: TeamPost; onClose: () => void }) {
           {p.kind === "QUESTION" && (
             <button className="btn-outline" onClick={() => run(() => Team.setAnswered(driver, p, !p.answered))}>{p.answered ? "Mark as not answered" : "Mark as answered"}</button>
           )}
-          <button className="btn-text" onClick={async () => { if (confirm("Delete this for everyone?") && await run(() => Team.deletePost(driver, p), "Deleted.")) onClose(); }}>Delete</button>
+          <button className="btn-text" onClick={async () => { if (await ask({ title: "Delete this post?", text: "It is removed for everyone.", ok: "Delete", danger: true }) && await run(() => Team.deletePost(driver, p), "Deleted.")) onClose(); }}>Delete</button>
         </div>
       )}
       <h3 className="form-h">{comments.length ? `Comments (${comments.length})` : "Comments"}</h3>

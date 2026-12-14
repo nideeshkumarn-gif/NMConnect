@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useApp, useCollection } from "../data";
 import { Appointment, Dates, PET_CATEGORY_LABEL, Source, scanDayFor } from "../model";
 import { DEFAULT_TIME, POOL_LABEL, Suggestion, poolCapacity, suggestFdgDates, FDG_PER_DAY } from "../fdgSuggest";
-import { Badge, Card, Empty, IconButton, Modal, Muted, PriorityFields, PriorityTag, Sym, shortDate } from "../ui";
+import { Badge, Card, Empty, IconButton, Modal, Muted, PriorityFields, PriorityTag, Sym, shortDate , ask } from "../ui";
 import { dragAppt } from "./Calendar";
 
 /** Live suggestions for every waiting FDG patient. Recomputed whenever anything changes (e.g. a cancellation). */
@@ -62,7 +62,7 @@ export function FdgSuggestions({ onDragType }: { onDragType?: (a: Appointment) =
           Each day: {cap.OPD} OPD + {cap.WARD} ward/ICU, all at 8:30 AM. Nothing is booked until you confirm.{" "}
           <span className="info-tip" title={howItWorks} role="img" aria-label={howItWorks} tabIndex={0}><Sym name="info" /></span>
         </span>
-        {ok.length > 1 && <button disabled={busy} onClick={() => window.confirm(`Confirm all ${ok.length} suggested dates? Each patient will be told.`) && confirm(ok)}>Confirm all {ok.length}</button>}
+        {ok.length > 1 && <button disabled={busy} onClick={() => ask({ title: `Book all ${ok.length} suggested dates?`, text: "Each patient is told their date.", ok: `Book ${ok.length}` }).then((y) => y && confirm(ok))}>Confirm all {ok.length}</button>}
       </div>
       {rows.length === 0 ? <Empty>No FDG patients waiting for a date.</Empty> : (
         <div className="plan-list fdg-list">

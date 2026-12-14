@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useApp, useCollection } from "../data";
 import { ChangeRequest, Dates, REQUEST_KIND_LABEL, REQUEST_STATUS_LABEL, serviceLabel } from "../model";
-import { Card, Empty, Muted, Section } from "../ui";
+import { Card, Empty, Muted, Section , ask } from "../ui";
 
 export function Requests() {
   const { staff, run, busy } = useApp();
@@ -27,7 +27,7 @@ export function Requests() {
                 {a.notes && <Muted>{a.notes}</Muted>}
                 <div className="row">
                   <button disabled={busy} onClick={() => run(() => staff.setStatus(a, "CONFIRMED"), "Confirmed. The patient has been told.")}>Confirm</button>
-                  <button disabled={busy} className="btn-outline" onClick={() => confirm(`Decline ${a.patientName}'s request?`) && run(() => staff.setStatus(a, "CANCELLED"), "Declined. The patient has been told gently.")}>Decline</button>
+                  <button disabled={busy} className="btn-outline" onClick={() => ask({ title: `Decline ${a.patientName}'s request?`, text: "The patient is told gently.", ok: "Decline", cancel: "Keep", danger: true }).then((y) => y && run(() => staff.setStatus(a, "CANCELLED"), "Declined. The patient has been told gently."))}>Decline</button>
                 </div>
               </Card>
             ))}
