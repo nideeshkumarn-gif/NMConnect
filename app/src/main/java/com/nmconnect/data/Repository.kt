@@ -75,6 +75,14 @@ interface Repository {
     suspend fun askReportAgain(report: Report): Result<Unit>
     /** Staff: the storage tally kept by the web dashboard (appMeta/storage); empty if none yet. */
     fun storage(): Flow<List<StorageTally>>
+    /** Staff: Settings → FDG planning (settings/fdgPlanning) as stored; empty until an Admin saves it (round 18). */
+    fun fdgSettings(): Flow<List<Map<String, Any?>>> = kotlinx.coroutines.flow.flowOf(emptyList())
+    /**
+     * Admin: saves Settings → FDG planning, sets the FDG calendar limit to the two pools added up, and writes the
+     * access log (FDG_SETTINGS) with what changed.
+     */
+    suspend fun saveFdgSettings(before: FdgSuggest.Rules, after: FdgSuggest.Rules, byName: String): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Not available"))
 
     // Staff actions
     suspend fun scheduleAppointment(patient: UserProfile, type: ServiceType, dateTime: Long, doctorName: String, notes: String): Result<Unit>

@@ -402,6 +402,23 @@ class FirebaseRepository : Repository {
         col("reports").document(report.id).update("reRequestedAt", now()).await()
     }
 
+    override fun fdgSettings() = listen(col("settings")) { d ->
+        require(d.id == FdgSuggest.SETTINGS_ID)
+        val m: Map<String, Any?> = d.data.orEmpty()
+        m
+    }
+
+    override suspend fun saveFdgSettings(before: FdgSuggest.Rules, after: FdgSuggest.Rules, byName: String): Result<Unit> = runCatching {
+        val uid = auth.currentUser?.uid.orEmpty()
+        col("settings").document(FdgSuggest.SETTINGS_ID)
+            .set(after.toMap() + mapOf("updatedAt" to now(), "updatedBy" to uid, "updatedByName" to byName)).await()
+        val sd = col("scanDays").document(ServiceType.PET_CT_FDG.name)
+        val total = after.opdPerDay + after.wardPerDay
+        if (sd.get().await().exists()) sd.update("capacity", total).await()
+        else sd.set(ScanDays.default(ServiceType.PET_CT_FDG).copy(capacity = total).toMap()).await()
+        audit("FDG_SETTINGS", detail = FdgSuggest.describeChanges(before, after).ifEmpty { "Saved without changes" })
+    }
+
     override fun storage() = listen(col("appMeta")) { d ->
         require(d.id == "storage")
         fun n(key: String) = (d.get(key) as? Number)?.toLong() ?: 0L

@@ -60,6 +60,8 @@ class AppViewModel : ViewModel() {
     /** Staff: storage tally (one document) kept by the web dashboard. */
     val storage = perUser { if (it.role == com.nmconnect.data.Role.STAFF) repo.storage() else flowOf(emptyList()) }
     val scanDaysSaved = perUser { repo.scanDays() }
+    /** Staff: Settings → FDG planning as stored (one document, or none yet). */
+    val fdgSettings = perUser { if (it.role == com.nmconnect.data.Role.STAFF) repo.fdgSettings() else flowOf(emptyList()) }
     val consults = perUser { repo.consults(it) }
     val therapyPlans = perUser { repo.therapyPlans(it) }
     val followUpRequests = perUser { repo.followUpRequests(it) }
@@ -208,6 +210,8 @@ class AppViewModel : ViewModel() {
 
     // ----- Staff: planning, collection, follow-up -----
     fun saveScanDays(days: ScanDays) = act("Scan days updated") { repo.saveScanDays(days) }
+    fun saveFdgSettings(before: com.nmconnect.data.FdgSuggest.Rules, after: com.nmconnect.data.FdgSuggest.Rules) =
+        act("FDG planning settings saved") { repo.saveFdgSettings(before, after, user.value?.name.orEmpty()) }
     fun markCollected(report: Report, by: String, mobile: String, onDone: () -> Unit) =
         act("Marked as collected", onDone) { repo.markReportCollected(report, by, mobile) }
     fun saveFollowUp(f: FollowUp, onDone: () -> Unit) = act("Follow-up saved", onDone) { repo.saveFollowUp(f) }

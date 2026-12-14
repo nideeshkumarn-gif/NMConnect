@@ -34,8 +34,8 @@ class FdgSuggestTest {
 
     private fun run(
         waiting: List<Appointment>, others: List<Appointment> = emptyList(), today: LocalDate = MON,
-        scanDays: ScanDays = fdg, holidays: List<Holiday> = emptyList(),
-    ) = FdgSuggest.suggest(waiting, waiting + others, scanDays, holidays, today).associateBy { it.appointmentId }
+        scanDays: ScanDays = fdg, holidays: List<Holiday> = emptyList(), rules: FdgSuggest.Rules? = null,
+    ) = FdgSuggest.suggest(waiting, waiting + others, scanDays, holidays, today, rules = rules).associateBy { it.appointmentId }
 
     @Test fun threeOpdAndThreeWardPerDay() {
         val opd = List(4) { appt() }
@@ -142,5 +142,55 @@ class FdgSuggestTest {
 
     @Test fun ignoresOtherScansAndPlanned() {
         assertTrue(run(listOf(appt(type = ServiceType.BONE_SCAN), booked(WED))).isEmpty())
+    }
+
+    // Settings → FDG planning (round 18).
+    @Test fun usesPlacesSetByAdmin() {
+        val rules = FdgSuggest.rulesFrom(mapOf("opdPerDay" to 4L, "wardPerDay" to 2L))
+        val opd = List(5) { appt() }
+        val ward = List(3) { appt(source = PatientSource.WARD) }
+        val s = run(opd + ward, rules = rules)
+        assertEquals(listOf(WED, WED, WED, WED, FRI), opd.map { s.getValue(it.id).day })
+        assertEquals(listOf(WED, WED, FRI), ward.map { s.getValue(it.id).day })
+    }
+
+    @Test fun sharingCanBeOffOrEarlier() {
+        val opd = List(4) { appt() }
+        val off = run(opd, today = TUE, rules = FdgSuggest.rulesFrom(mapOf("spillOver" to false)))
+        assertEquals(FRI, off.getValue(opd[3].id).day)
+        val early = run(opd, rules = FdgSuggest.rulesFrom(mapOf("spillDaysBefore" to 2L)))
+        assertEquals(WED, early.getValue(opd[3].id).day)
+        assertTrue(early.getValue(opd[3].id).spill)
+    }
+
+    @Test fun usesAdminPointsAndTime() {
+        val rules = FdgSuggest.rulesFrom(mapOf("followUp" to 60L, "perWaitDay" to 2L, "maxWaitPoints" to 10L, "urgent" to 5L, "reportTime" to "09:15"))
+        val fr = appt(cat = "FRESH"); val r = appt(cat = "RECURRENCE"); val i = appt(cat = "INTERIM"); val f = appt(cat = "FOLLOW_UP")
+        val s = run(listOf(fr, r, i, f), rules = rules)
+        assertEquals(WED, s.getValue(f.id).day)
+        assertEquals(FRI, s.getValue(i.id).day)
+        assertEquals(Dates.millis(WED, LocalTime.of(9, 15)), s.getValue(f.id).dateTime)
+        assertEquals(70, FdgSuggest.score(appt(cat = "FOLLOW_UP", created = day(1)), MON, rules).first)
+        assertEquals(69, FdgSuggest.score(appt(cat = "FOLLOW_UP", created = day(12), reason = "x"), MON, rules).first)
+    }
+
+    @Test fun icuCanBeTreatedLikeWard() {
+        val ward = List(3) { appt(source = PatientSource.WARD, cat = "FRESH") }
+        val icu = appt(source = PatientSource.ICU, cat = "FOLLOW_UP")
+        val s = run(ward + icu, rules = FdgSuggest.rulesFrom(mapOf("icuFirst" to false)))
+        assertEquals(FRI, s.getValue(icu.id).day)
+        assertTrue(s.getValue(icu.id).reasons.first() != "ICU, goes first")
+    }
+
+    @Test fun defaultsOldLimitAndRanges() {
+        assertEquals(FdgSuggest.Rules(), FdgSuggest.rulesFrom(null))
+        val old = FdgSuggest.rulesFrom(null, fdg.copy(capacity = 5))
+        assertEquals(3 to 2, old.opdPerDay to old.wardPerDay)
+        val mixed = FdgSuggest.rulesFrom(mapOf("opdPerDay" to 2L), fdg.copy(capacity = 8))
+        assertEquals(2 to 3, mixed.opdPerDay to mixed.wardPerDay)
+        val bad = FdgSuggest.rulesFrom(mapOf("opdPerDay" to -4L, "urgent" to 9999L, "reportTime" to "25:00", "fresh" to "x", "spillOver" to "no"))
+        assertEquals(listOf<Any>(0, 200, "08:30", 40, true), listOf<Any>(bad.opdPerDay, bad.urgent, bad.reportTime, bad.fresh, bad.spillOver))
+        assertEquals("OPD places 3 → 4; Share unused places on → off",
+            FdgSuggest.describeChanges(FdgSuggest.Rules(), FdgSuggest.Rules(opdPerDay = 4, spillOver = false)))
     }
 }

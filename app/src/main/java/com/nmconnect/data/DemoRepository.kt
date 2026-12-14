@@ -306,6 +306,14 @@ class DemoRepository : Repository {
 
     override fun storage(): Flow<List<StorageTally>> = storageTally
 
+    private val fdgSettingsDoc = MutableStateFlow<List<Map<String, Any?>>>(emptyList())
+    override fun fdgSettings(): Flow<List<Map<String, Any?>>> = fdgSettingsDoc
+    override suspend fun saveFdgSettings(before: FdgSuggest.Rules, after: FdgSuggest.Rules, byName: String): Result<Unit> {
+        fdgSettingsDoc.value = listOf(after.toMap() + mapOf("updatedAt" to now(), "updatedByName" to byName))
+        scanDays.update { l -> l.map { if (it.type == ServiceType.PET_CT_FDG) it.copy(capacity = after.opdPerDay + after.wardPerDay) else it } }
+        return Result.success(Unit)
+    }
+
     override suspend fun recordPrivacyAccepted(version: String) = Unit
 
     override suspend fun markNotificationRead(id: String) {

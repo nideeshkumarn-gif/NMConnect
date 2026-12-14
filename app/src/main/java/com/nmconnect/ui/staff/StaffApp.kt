@@ -88,7 +88,7 @@ private val titles = mapOf(
     "today" to "Day list", "requests" to "Requests", "patients" to "Patients & documents", "manage" to "Manage & settings",
     "report" to "Publish report", "schedule" to "Schedule for patient", "notifications" to "Notifications", "appearance" to "Appearance",
     "team" to "Team board", "post" to "Team board", "notes" to "Staff notes", "staffnotes" to "Staff notes",
-    "staffadmin" to "Staff & roles", "password" to "Change password",
+    "staffadmin" to "Staff & roles", "fdgsettings" to "FDG planning", "password" to "Change password",
 )
 
 @Composable
@@ -138,6 +138,7 @@ fun StaffApp(vm: AppViewModel) {
             composable("notes/{id}") { e -> PatientNotesScreen(vm, team, padding, e.arguments?.getString("id").orEmpty()) }
             composable("staffnotes") { AllNotesScreen(team, nav, padding) }
             composable("staffadmin") { StaffAdminScreen(team, padding) }
+            composable("fdgsettings") { FdgSettingsScreen(vm, padding) }
             composable("password") { com.nmconnect.ui.common.ChangePasswordScreen(vm, vm.user.value?.email.orEmpty(), padding) }
         }
     }
@@ -662,6 +663,13 @@ private fun ManageScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
             }
         }
         item { SectionTitle("Settings") }
+        item {
+            androidx.compose.material3.ListItem(
+                headlineContent = { Text("FDG planning") },
+                supportingContent = { Text(if (user?.admin == true) "Places per day (OPD, ward/ICU), points, reporting time" else "Places per day and rules (only an Admin can change them)") },
+                modifier = Modifier.clickable { nav.navigate("fdgsettings") },
+            )
+        }
         if (user?.admin == true) item {
             androidx.compose.material3.ListItem(
                 headlineContent = { Text("Staff & roles") },

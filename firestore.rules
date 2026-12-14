@@ -126,6 +126,26 @@ service cloud.firestore {
       allow read, write: if isStaff();
     }
 
+    // Settings → FDG planning (round 18): places per day and the rules for suggested FDG dates.
+    // All staff read them; only an Admin changes them, with known keys and numbers in range.
+    match /settings/{id} {
+      allow read: if isStaff();
+      allow write: if isAdmin() && id == 'fdgPlanning' && validFdgSettings(request.resource.data);
+    }
+    function inRange(d, k, lo, hi) { return d[k] is int && d[k] >= lo && d[k] <= hi; }
+    function validFdgSettings(d) {
+      return d.keys().hasOnly(['opdPerDay', 'wardPerDay', 'fresh', 'recurrence', 'interim', 'notSet', 'followUp', 'perWaitDay',
+          'maxWaitPoints', 'urgent', 'dischargeSoonDays', 'dischargeSoon', 'icuFirst', 'spillOver', 'spillDaysBefore', 'reportTime',
+          'horizonDays', 'updatedAt', 'updatedBy', 'updatedByName']) &&
+        inRange(d, 'opdPerDay', 0, 30) && inRange(d, 'wardPerDay', 0, 30) &&
+        inRange(d, 'fresh', 0, 200) && inRange(d, 'recurrence', 0, 200) && inRange(d, 'interim', 0, 200) &&
+        inRange(d, 'notSet', 0, 200) && inRange(d, 'followUp', 0, 200) && inRange(d, 'perWaitDay', 0, 10) &&
+        inRange(d, 'maxWaitPoints', 0, 200) && inRange(d, 'urgent', 0, 200) && inRange(d, 'dischargeSoonDays', 0, 30) &&
+        inRange(d, 'dischargeSoon', 0, 200) && inRange(d, 'spillDaysBefore', 1, 7) && inRange(d, 'horizonDays', 14, 365) &&
+        d.icuFirst is bool && d.spillOver is bool && d.reportTime is string && d.reportTime.matches('([01][0-9]|2[0-3]):[0-5][0-9]') &&
+        d.updatedBy == request.auth.uid;
+    }
+
     match /documents/{id} {
       allow read: if isStaff() || ownsExisting();
       allow create: if ownsNew() && request.resource.data.reviewed == false;
@@ -250,7 +270,7 @@ service cloud.firestore {
       allow read: if isAdmin();
       allow create: if isStaff() && request.resource.data.byUid == request.auth.uid &&
         request.resource.data.at == request.time &&
-        request.resource.data.action in ['VIEW_FILE', 'EXPORT_WORKLIST', 'PRINT_SCHEDULE', 'EXPORT_LIST', 'STAFF_CHANGE', 'NOTIFY_SLOT', 'LINK_PATIENT', 'UNLINK_PATIENT', 'EDIT_PATIENT'] &&
+        request.resource.data.action in ['VIEW_FILE', 'EXPORT_WORKLIST', 'PRINT_SCHEDULE', 'EXPORT_LIST', 'STAFF_CHANGE', 'NOTIFY_SLOT', 'LINK_PATIENT', 'UNLINK_PATIENT', 'EDIT_PATIENT', 'FDG_SETTINGS'] &&
         request.resource.data.keys().hasOnly(['action', 'byUid', 'byName', 'at', 'fileRef', 'fileName', 'patientId', 'detail']);
       allow update, delete: if false;
     }

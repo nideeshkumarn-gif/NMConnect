@@ -670,8 +670,13 @@ private fun ScanPatternEditor(vm: AppViewModel, config: ScanDays, onDone: () -> 
                     label = { Text(label.take(2)) })
             }
         }
-        OutlinedTextField(cap, { cap = it.filter { c -> c.isDigit() }.take(3) }, label = { Text("Patients per day (optional)") }, singleLine = true)
-        Button(onClick = { vm.saveScanDays(config.copy(weekdays = days.sorted(), capacity = cap.toIntOrNull() ?: 0)); onDone() }) { Text("Save") }
+        if (config.type == ServiceType.PET_CT_FDG) {
+            val r = rememberFdgRules(vm)
+            Muted("${r.opdPerDay} OPD + ${r.wardPerDay} ward/ICU a day (Manage → FDG planning).")
+        } else OutlinedTextField(cap, { cap = it.filter { c -> c.isDigit() }.take(3) }, label = { Text("Patients per day (optional)") }, singleLine = true)
+        Button(onClick = {
+            vm.saveScanDays(config.copy(weekdays = days.sorted(), capacity = if (config.type == ServiceType.PET_CT_FDG) config.capacity else cap.toIntOrNull() ?: 0)); onDone()
+        }) { Text("Save") }
     }
 }
 

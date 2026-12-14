@@ -332,3 +332,26 @@ describe("linking a reception patient to their app account", () => {
     await assertFails(updateDoc(doc(as(P1), "people", "rec1"), { name: "Someone else" }));
   });
 });
+
+describe("FDG planning settings (round 18)", () => {
+  const rules = (uid, over = {}) => ({
+    opdPerDay: 3, wardPerDay: 3, fresh: 40, recurrence: 30, interim: 20, notSet: 20, followUp: 10, perWaitDay: 1, maxWaitPoints: 30,
+    urgent: 50, dischargeSoonDays: 7, dischargeSoon: 25, icuFirst: true, spillOver: true, spillDaysBefore: 1, reportTime: "08:30",
+    horizonDays: 120, updatedAt: 1, updatedBy: uid, updatedByName: "Head", ...over,
+  });
+  test("an Admin saves them and logs it; all staff read them", async () => {
+    await assertSucceeds(setDoc(doc(as(ADMIN), "settings", "fdgPlanning"), rules(ADMIN, { opdPerDay: 4, wardPerDay: 2 })));
+    await assertSucceeds(addDoc(collection(as(ADMIN), "auditLog"), { action: "FDG_SETTINGS", byUid: ADMIN, byName: "Head", at: serverTimestamp(), detail: "OPD places 3 → 4" }));
+    await assertSucceeds(getDoc(doc(as(STAFF), "settings", "fdgPlanning")));
+  });
+  test("other staff, patients and bad values are refused", async () => {
+    await assertFails(setDoc(doc(as(STAFF), "settings", "fdgPlanning"), rules(STAFF)));
+    await assertFails(setDoc(doc(as(P1), "settings", "fdgPlanning"), rules(P1)));
+    await assertFails(getDoc(doc(as(P1), "settings", "fdgPlanning")));
+    await assertFails(setDoc(doc(as(ADMIN), "settings", "fdgPlanning"), rules(ADMIN, { opdPerDay: 99 })));
+    await assertFails(setDoc(doc(as(ADMIN), "settings", "fdgPlanning"), rules(ADMIN, { reportTime: "8.30am" })));
+    await assertFails(setDoc(doc(as(ADMIN), "settings", "fdgPlanning"), rules(ADMIN, { extra: 1 })));
+    await assertFails(setDoc(doc(as(ADMIN), "settings", "fdgPlanning"), rules(STAFF)));
+    await assertFails(setDoc(doc(as(ADMIN), "settings", "other"), rules(ADMIN)));
+  });
+});
