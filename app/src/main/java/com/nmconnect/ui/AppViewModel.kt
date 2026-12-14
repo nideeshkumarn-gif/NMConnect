@@ -57,6 +57,8 @@ class AppViewModel : ViewModel() {
     val openSlots = perUser { repo.openSlots(it) }
     val patients = perUser { if (it.role == com.nmconnect.data.Role.STAFF) repo.patients() else flowOf(emptyList()) }
     val followUps = perUser { if (it.role == com.nmconnect.data.Role.STAFF) repo.followUps() else flowOf(emptyList()) }
+    /** Staff: storage tally (one document) kept by the web dashboard. */
+    val storage = perUser { if (it.role == com.nmconnect.data.Role.STAFF) repo.storage() else flowOf(emptyList()) }
     val scanDaysSaved = perUser { repo.scanDays() }
     val consults = perUser { repo.consults(it) }
     val therapyPlans = perUser { repo.therapyPlans(it) }
@@ -173,6 +175,15 @@ class AppViewModel : ViewModel() {
 
     fun savePerson(person: Person, onDone: () -> Unit) =
         act(if (person.id.isBlank()) "Added ${person.name.substringBefore(" ")}" else "Saved", onDone) { repo.savePerson(me(), person) }
+
+    /** Patient opens a report: remember the first time (quietly). */
+    fun openReport(context: Context, report: Report) {
+        openFile(context, report.fileUrl)
+        viewModelScope.launch { repo.markReportOpened(report) }
+    }
+
+    fun askReportAgain(report: Report) =
+        act("Thank you. We'll put it back for you soon.") { repo.askReportAgain(report) }
 
     fun confirmAttendance(a: Appointment) =
         act("Thank you for confirming. We'll be ready for you.") { repo.confirmAttendance(a) }

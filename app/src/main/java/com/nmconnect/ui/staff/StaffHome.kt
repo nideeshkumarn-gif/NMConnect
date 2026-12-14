@@ -209,6 +209,7 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
     val consults by vm.consults.collectAsStateWithLifecycle()
     val plans by vm.therapyPlans.collectAsStateWithLifecycle()
     val doctors by vm.doctors.collectAsStateWithLifecycle()
+    val storage by vm.storage.collectAsStateWithLifecycle()
     val today = Dates.today()
     // Greet with the linked doctor record (has rank, e.g. "Lt Col ..."), else the full login name.
     val myName = doctors.firstOrNull { user?.uid?.isNotBlank() == true && it.uid == user?.uid }?.name?.trim()?.takeIf { it.isNotBlank() }
@@ -321,12 +322,39 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
         }
         item { SectionTitle("Coming scan days") }
         item { NextScanDays(appts, scanDays) { nav.navigate("calendar") } }
+        storage.firstOrNull()?.let { t -> item { StorageCard(t, reports) } }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { nav.navigate("calendar") }, modifier = Modifier.weight(1f)) { Text("Planning calendar") }
                 OutlinedButton(onClick = { nav.navigate("followups") }, modifier = Modifier.weight(1f)) { Text("Follow-ups") }
             }
         }
+    }
+}
+
+/** Space used on the free plan (1 GB), amber from 70 %, red from 90 %. Archiving is done on the web dashboard. */
+@Composable
+private fun StorageCard(t: com.nmconnect.data.StorageTally, reports: List<Report>) {
+    val share = t.share.toFloat()
+    val color = when {
+        t.share >= com.nmconnect.data.StorageTally.DANGER_AT -> MaterialTheme.colorScheme.error
+        t.share >= com.nmconnect.data.StorageTally.WARN_AT -> androidx.compose.ui.graphics.Color(0xFFE8A33D)
+        else -> MaterialTheme.colorScheme.secondary
+    }
+    val ready = t.archiveReady(reports).size
+    val asked = reports.count { it.isArchived && it.reRequestedAt > 0 }
+    InfoCard(highlight = t.share >= com.nmconnect.data.StorageTally.WARN_AT || asked > 0) {
+        Text("App storage", style = MaterialTheme.typography.titleMedium)
+        Text("${com.nmconnect.data.StorageTally.mb(t.usedEstimate)} of 1 GB used (estimate) · ${(t.share * 100).toInt()}%")
+        androidx.compose.material3.LinearProgressIndicator(
+            progress = { share.coerceIn(0f, 1f) }, color = color, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        )
+        when {
+            t.share >= com.nmconnect.data.StorageTally.DANGER_AT -> Text("Almost full. Please archive old reports now.", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
+            t.share >= com.nmconnect.data.StorageTally.WARN_AT -> Text("Over 70% full. Archiving old reports will free space.", fontWeight = FontWeight.SemiBold)
+        }
+        if (asked > 0) Text("$asked patient${if (asked > 1) "s" else ""} asked for an archived report again.", fontWeight = FontWeight.SemiBold)
+        Muted(if (ready > 0) "$ready old report PDF${if (ready > 1) "s are" else " is"} ready to archive. Archive them from the web dashboard, Storage & archive." else "No reports are old enough to archive yet.")
     }
 }
 

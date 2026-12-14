@@ -356,6 +356,25 @@ class FirebaseRepository : Repository {
         ref.set(PatientDocument(ref.id, user.uid, user.name, kind, file.name, url, note, now(), false).toMap()).await()
     }
 
+    override suspend fun markReportOpened(report: Report) {
+        if (report.openedAt > 0) return
+        runCatching { col("reports").document(report.id).update("openedAt", now()).await() }
+    }
+
+    override suspend fun askReportAgain(report: Report): Result<Unit> = runCatching {
+        col("reports").document(report.id).update("reRequestedAt", now()).await()
+    }
+
+    override fun storage() = listen(col("appMeta")) { d ->
+        require(d.id == "storage")
+        fun n(key: String) = (d.get(key) as? Number)?.toLong() ?: 0L
+        StorageTally(
+            n("fileBytes"), n("fileCount"), n("chunkCount"), n("countedUntil"), n("otherDocs"),
+            n("archiveAfterDays").toInt().takeIf { it > 0 } ?: StorageTally.DEFAULT_ARCHIVE_DAYS,
+            n("archiveUnopenedAfterDays").toInt().takeIf { it > 0 } ?: StorageTally.DEFAULT_UNOPENED_DAYS,
+        )
+    }
+
     override suspend fun markNotificationRead(id: String) {
         runCatching { col("notifications").document(id).update("read", true).await() }
     }
@@ -702,6 +721,7 @@ private fun Report.toMap() = mapOf(
 private fun DocumentSnapshot.toReport() = Report(
     id, str("patientId"), str("appointmentId"), str("title"), str("summary"), str("fileUrl"), long("readyAt"),
     str("patientName"), str("personId"), str("type"), long("collectedAt"), str("collectedBy"), str("collectedByMobile"),
+    long("openedAt"), long("archivedAt"), str("archivedIn"), long("reRequestedAt"),
 )
 
 private fun Person.toMap() = mapOf(

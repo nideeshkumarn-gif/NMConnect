@@ -185,7 +185,15 @@ data class Report(
     val collectedAt: Long = 0L,
     val collectedBy: String = "",
     val collectedByMobile: String = "",
+    /** Round 10: first time the patient opened the PDF (0 = never). */
+    val openedAt: Long = 0L,
+    /** When staff archived the PDF out of the app (fileUrl is then ""), and into which archive file. */
+    val archivedAt: Long = 0L,
+    val archivedIn: String = "",
+    /** When the patient asked to have the archived report back (0 = not asked). */
+    val reRequestedAt: Long = 0L,
 ) {
+    val isArchived: Boolean get() = archivedAt > 0 && fileUrl.isBlank()
     val isGamma: Boolean get() = ServiceType.entries.firstOrNull { it.name == type }?.category == ServiceCategory.GAMMA
 }
 

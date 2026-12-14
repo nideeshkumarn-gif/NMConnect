@@ -492,3 +492,29 @@ button.team-post:disabled { opacity: 1; cursor: default; }
 .time-edit { width: 140px; padding: 4px 8px; font-weight: 600; }
 .notes-btn { padding: 4px 10px; font-size: 0.82rem; }
 .modal { text-align: left; white-space: normal; }
+
+/* Storage meter and archive (round 10) */
+.meter { display: grid; gap: 8px; }
+.meter-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.meter-pct { font-weight: 700; font-variant-numeric: tabular-nums; }
+.meter-pct-ok { color: var(--ok); }
+.meter-pct-warn { color: var(--warn); }
+.meter-pct-danger { color: var(--bad); }
+.meter-track { position: relative; height: 14px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.meter-fill { height: 100%; border-radius: 999px; background: var(--second); transition: width 0.4s; }
+.meter-warn .meter-fill { background: var(--warn-strong); }
+.meter-danger .meter-fill { background: var(--bad); }
+.meter-mark { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--surface); opacity: 0.9; }
+.meter-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 0.85rem; color: var(--muted); }
+.meter-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.meter-lg-files { background: var(--second); }
+.meter-lg-other { background: var(--surface-2); border: 1px solid var(--line); }
+.meter .notice, .meter .error { margin: 4px 0 0; }
+.archive-steps { display: grid; gap: 12px; margin-top: 14px; }
+.archive-step { display: grid; gap: 8px; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); }
+.archive-step.done { opacity: 0.7; }
+.archive-step > button, .archive-step .row { justify-self: start; }
+label.check { display: flex; gap: 8px; align-items: flex-start; font-weight: 600; }
+label.check input { margin-top: 3px; }
+.btn-danger { background: var(--bad); color: #fff; }
+.btn-danger:hover:not(:disabled) { background: var(--bad); filter: brightness(1.1); }

@@ -64,6 +64,17 @@ export class PatientActions {
     });
   }
 
+  /** First time the patient opens a report (lets staff archive it sooner). Quiet: never shows an error. */
+  async markReportOpened(r: { id: string; openedAt: number }) {
+    if (r.openedAt) return;
+    await this.d.update("reports", r.id, { openedAt: Date.now() }).catch(() => undefined);
+  }
+
+  /** The patient asks to have an archived report back in the app. */
+  askReportAgain(r: { id: string }) {
+    return this.d.update("reports", r.id, { reRequestedAt: Date.now() });
+  }
+
   confirmAttendance(a: Appointment) {
     return this.d.update("appointments", a.id, { patientConfirmedAt: Date.now() });
   }

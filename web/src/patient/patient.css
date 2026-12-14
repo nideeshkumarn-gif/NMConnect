@@ -290,3 +290,8 @@ textarea { resize: vertical; min-height: 52px; }
 /* Gamma scan picker: body-system headings */
 .scan-chips input[type="search"] { width: 100%; margin-bottom: 6px; }
 .scan-group { font-size: 0.78rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--accent); margin: 10px 0 4px; }
+
+/* An archived report (round 10) */
+.soft-box { background: var(--sage-soft); border-radius: 14px; padding: 12px 14px; display: grid; gap: 8px; }
+.soft-box p { margin: 0; }
+.soft-box .btn-outline { justify-self: start; }

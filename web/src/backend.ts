@@ -2,9 +2,10 @@ import {
   Appointment, AppointmentStatus, ChangeRequest, Dates, Doctor, LocalFile, MAX_FILE_BYTES, Messages,
   PatientDocument, Rules, ServiceType, Holiday, UserProfile, serviceLabel, OpenSlot, isScan, Person, Report, ScanDay, FollowUp, Source, Consult, ConsultMessage, Cycle, TherapyPlan, FollowUpRequest, NO_SCAN_DETAILS, ScanDetails,
 } from "./model";
+import type { FileMeta } from "./storage";
 
 export type Collection =
-  | "users" | "appointments" | "changeRequests" | "reports" | "documents" | "doctors" | "holidays" | "notifications" | "openSlots" | "people" | "scanDays" | "followUps" | "consults" | "therapyPlans" | "followUpRequests" | "staffNotes" | "teamPosts";
+  | "users" | "appointments" | "changeRequests" | "reports" | "documents" | "doctors" | "holidays" | "notifications" | "openSlots" | "people" | "scanDays" | "followUps" | "consults" | "therapyPlans" | "followUpRequests" | "staffNotes" | "teamPosts" | "appMeta";
 
 export type Row = Record<string, unknown> & { id: string };
 
@@ -54,6 +55,15 @@ export interface Driver {
   audit(action: AuditAction, info?: AuditInfo): void;
   /** The latest audit entries, newest first. */
   listenAudit(max: number, cb: (rows: AuditEntry[]) => void, onError: (e: Error) => void): () => void;
+  // Storage meter and archiving (round 10).
+  /** Size records of files created after `since` (0 = every file). Reads the files/{id} records only, never chunks. */
+  listFiles(since: number): Promise<FileMeta[]>;
+  /** How many documents a collection holds (an aggregate count: about 1 read per 1000 documents). */
+  countDocs(col: string): Promise<number>;
+  /** Deletes a stored file (its chunks, then its record). */
+  deleteFile(ref: string): Promise<void>;
+  /** Merges `data` into col/id only if its `field` still equals `expected` (missing = 0). True if written. */
+  setIf(col: Collection, id: string, field: string, expected: number, data: Record<string, unknown>): Promise<boolean>;
 }
 
 const strip = <T extends { id: string }>(x: T) => {
@@ -68,6 +78,13 @@ export class Staff {
   private async notify(userId: string, [title, body]: [string, string]) {
     if (!userId) return; // patient added by staff, without the app
     await this.d.add("notifications", { userId, title, body, createdAt: Date.now(), read: false });
+  }
+
+  /** Puts an archived report's PDF back in the app (from the archive file) and tells the patient. */
+  async restoreReport(r: Report, file: LocalFile) {
+    const url = await this.d.saveFile(r.patientId, file);
+    await this.d.update("reports", r.id, { fileUrl: url, archivedAt: 0, reRequestedAt: 0, restoredAt: Date.now() });
+    await this.notify(r.patientId, Messages.reportRestored(r));
   }
 
   async setStatus(a: Appointment, status: AppointmentStatus, queueNumber = a.queueNumber) {
