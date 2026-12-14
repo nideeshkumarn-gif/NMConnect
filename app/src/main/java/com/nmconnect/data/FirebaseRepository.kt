@@ -260,6 +260,12 @@ class FirebaseRepository : Repository {
         }
     }
 
+    override suspend fun setPlanLimits(appointment: Appointment, source: PatientSource, priorityReason: String, dischargeBy: Long, notBefore: Long, unavailableDates: List<Long>): Result<Unit> = runCatching {
+        col("appointments").document(appointment.id).update(
+            mapOf("source" to source.name, "priorityReason" to priorityReason, "dischargeBy" to dischargeBy, "notBefore" to notBefore, "unavailableDates" to unavailableDates)
+        ).await()
+    }
+
     override suspend fun resolveSlot(slot: OpenSlot, confirm: Boolean): Result<Unit> = runCatching {
         val ref = col("openSlots").document(slot.id)
         if (confirm) {
@@ -636,6 +642,7 @@ private fun Appointment.toMap() = mapOf(
     "personId" to personId, "source" to source.name, "priorityReason" to priorityReason, "patientConfirmedAt" to patientConfirmedAt,
     "diagnosis" to diagnosis, "indication" to indication, "referrerName" to referrerName, "referrerRank" to referrerRank,
     "referrerSpeciality" to referrerSpeciality, "previousScanId" to previousScanId, "petCategory" to petCategory,
+    "dischargeBy" to dischargeBy, "notBefore" to notBefore, "unavailableDates" to unavailableDates,
 )
 private fun DocumentSnapshot.toAppointment() = Appointment(
     id, str("patientId"), str("patientName"), enumOr(getString("type"), ServiceType.OPD_CONSULT), long("dateTime"),
@@ -643,7 +650,8 @@ private fun DocumentSnapshot.toAppointment() = Appointment(
     str("requisitionUrl"), str("requisitionName"), str("doctorId"),
     str("personId"), enumOr(getString("source"), PatientSource.OPD), str("priorityReason"), long("patientConfirmedAt"),
     str("diagnosis"), str("indication"), str("referrerName"), str("referrerRank"), str("referrerSpeciality"), str("previousScanId"),
-    str("petCategory"),
+    str("petCategory"), long("dischargeBy"), long("notBefore"),
+    (get("unavailableDates") as? List<*>).orEmpty().mapNotNull { (it as? Number)?.toLong() },
 )
 
 private fun OpenSlot.toMap() = mapOf(

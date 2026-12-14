@@ -440,6 +440,13 @@ button.team-post:disabled { opacity: 1; cursor: default; }
 .pl-planned { background: var(--pl-planned-soft); color: var(--pl-planned-ink); }
 .table tr.pl-row-unplanned > td:first-child { box-shadow: inset 4px 0 0 var(--pl-unplanned); }
 .table tr.pl-row-planned > td:first-child { box-shadow: inset 4px 0 0 var(--pl-planned); }
+/* Suggested FDG dates (round 9): violet, distinct from amber unplanned and green planned. */
+:root { --pl-suggested: #7b61c9; --pl-suggested-soft: #ece7fa; --pl-suggested-ink: #4a3591; }
+[data-mode="dark"] { --pl-suggested-soft: #2c2540; --pl-suggested-ink: #c9bcf2; }
+.pl-dot-suggested { background: var(--pl-suggested); }
+.pl-suggested { background: var(--pl-suggested-soft); color: var(--pl-suggested-ink); margin-top: 3px; }
+.pl-suggest-problem { background: transparent; color: var(--pl-suggested-ink); border: 1px dashed var(--pl-suggested); margin-top: 3px; }
+.table tr.pl-row-suggested > td:first-child { box-shadow: inset 4px 0 0 var(--pl-suggested); }
 .pl-legend { display: flex; gap: 18px; flex-wrap: wrap; color: var(--muted); font-size: 0.88rem; margin: -4px 0 4px; }
 .board-head { display: flex; gap: 10px 14px; align-items: center; flex-wrap: wrap; }
 .board-head .muted { flex: 1 1 260px; }

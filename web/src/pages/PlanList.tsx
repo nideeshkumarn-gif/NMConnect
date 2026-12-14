@@ -8,6 +8,7 @@ import { UnplanDialog, dragAppt } from "./Calendar";
 import { PlanState, isFor, planState, usePeople } from "./Patients";
 import { DetailsDialog, MissingTag } from "./ScanDetails";
 import { NotesButton } from "./Team";
+import { SuggestedBadge, useFdgSuggestions } from "./Suggest";
 
 const SERVICE_SHORT = { SERVICE: "Serving", VETERAN: "Veteran", CIVIL: "Civilian" } as const;
 
@@ -35,6 +36,7 @@ export function PatientBoard({ onDragType }: { onDragType: (a: Appointment) => v
   const planned = scans.filter((a) => planState(a) === "planned").sort((a, b) => a.dateTime - b.dateTime);
   const list = show === "unplanned" ? unplanned : show === "planned" ? planned : [...unplanned, ...planned];
   const personOf = (a: Appointment) => people.find((p) => isFor(a, p));
+  const suggested = useFdgSuggestions().byId;
 
   return (
     <Card>
@@ -78,7 +80,7 @@ export function PatientBoard({ onDragType }: { onDragType: (a: Appointment) => v
                     <td>{pet ? (a.petCategory ? <span className="cat-tag">{PET_CATEGORY_LABEL[a.petCategory]}</span> : <span className="muted">Not set</span>) : <span className="muted">—</span>}</td>
                     <td className="nowrap">
                       {st === "unplanned"
-                        ? <span className="pl-badge pl-unplanned">Unplanned</span>
+                        ? <><span className="pl-badge pl-unplanned">Unplanned</span>{suggested.has(a.id) && <div><SuggestedBadge s={suggested.get(a.id)} /></div>}</>
                         : <><span className="pl-badge pl-planned">{Dates.date(a.dateTime)}</span><Muted>{Dates.time(a.dateTime)} · <StatusChip status={a.status} /></Muted></>}
                     </td>
                     <td><PriorityTag a={a} />{a.source === "OPD" && !a.priorityReason && <Muted>OPD</Muted>}</td>

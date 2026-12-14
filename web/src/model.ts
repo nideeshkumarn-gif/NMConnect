@@ -129,6 +129,12 @@ export interface Appointment {
   previousScanId: string;
   /** PET only: why the scan is being done (round 6). "" = not set. */
   petCategory: PetCategory;
+  /** FDG auto-suggest limits (round 9). Ward/ICU: expected discharge day, the scan must be on or before it. 0 = none. */
+  dischargeBy?: number;
+  /** Earliest day the scan may be done (e.g. after chemotherapy), local midnight. 0 = none. */
+  notBefore?: number;
+  /** Days the patient can't come, local midnight each. */
+  unavailableDates?: number[];
 }
 
 export type PetCategory = "" | "FRESH" | "INTERIM" | "FOLLOW_UP" | "RECURRENCE";

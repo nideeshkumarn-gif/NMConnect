@@ -124,6 +124,12 @@ data class Appointment(
     val previousScanId: String = "",
     /** PET only: "" or a [PetCategory] name. */
     val petCategory: String = "",
+    /** FDG auto-suggest limits (round 9). Ward/ICU: expected discharge day; the scan must be on or before it. 0 = none. */
+    val dischargeBy: Long = 0L,
+    /** Earliest day the scan may be done (e.g. after chemotherapy), local midnight. 0 = none. */
+    val notBefore: Long = 0L,
+    /** Days the patient can't come, local midnight each. */
+    val unavailableDates: List<Long> = emptyList(),
 ) {
     /** True for a patient added by staff who has no app account (no notifications). */
     val hasAccount: Boolean get() = patientId.isNotBlank()

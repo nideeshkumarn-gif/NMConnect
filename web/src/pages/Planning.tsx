@@ -10,6 +10,7 @@ import { PatientBoard } from "./PlanList";
 import { ReceptionAddDialog } from "./ScanDetails";
 import { PrintScheduleDialog } from "./PrintSchedule";
 import { MobilityChip, usePeople } from "./Patients";
+import { FdgSuggestions, useFdgSuggestions } from "./Suggest";
 
 /** Gamma scans are planned once a few similar requests have come in. */
 const GAMMA_BATCH = 2;
@@ -23,6 +24,7 @@ export function Planning() {
   const [adding, setAdding] = useState(false);
 
   const waiting = appts.filter((a) => isUnplanned(a) && isScan(a.type));
+  const fdgCount = useFdgSuggestions().list.length;
   const groups = new Map<ServiceType, Appointment[]>();
   for (const a of waiting.sort(byPriority)) groups.set(a.type, [...(groups.get(a.type) ?? []), a]);
   // Groups with ICU / ward / priority patients first, then the biggest groups.
@@ -46,10 +48,14 @@ export function Planning() {
       <div className="pl-legend">
         <span><i className="pl-dot pl-dot-unplanned" />Unplanned: waiting for a date</span>
         <span><i className="pl-dot pl-dot-planned" />Planned: has a date</span>
+        <span><i className="pl-dot pl-dot-suggested" />Suggested: FDG date worked out for you, not booked until you confirm</span>
       </div>
 
       <Section title="Patients" count={waiting.length}>
         <PatientBoard onDragType={(a) => setCalType(a.type)} />
+      </Section>
+      <Section title="Suggested FDG dates" count={fdgCount}>
+        <FdgSuggestions />
       </Section>
       <Section title="Planning calendar">
         <PlanningCalendar

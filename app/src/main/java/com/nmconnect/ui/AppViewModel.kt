@@ -215,6 +215,18 @@ class AppViewModel : ViewModel() {
             repo.planAppointments(list, dateTime, doctorName)
         }
 
+    /** Confirms suggested FDG dates, one patient at a time; each patient is told. */
+    fun confirmSuggestions(list: List<Pair<Appointment, Long>>, onDone: () -> Unit = {}) =
+        act(if (list.size == 1) "Planned, and the patient has been notified." else "Planned ${list.size} patients. Each has been notified.", onDone) {
+            for ((a, at) in list) repo.planAppointments(listOf(a), at, "").onFailure { return@act Result.failure(Exception("${a.patientName}: ${it.message}")) }
+            Result.success(Unit)
+        }
+
+    fun setPlanLimits(a: Appointment, source: com.nmconnect.data.PatientSource, priorityReason: String, dischargeBy: Long, notBefore: Long, unavailable: List<Long>, onDone: () -> Unit = {}) =
+        act("Saved. The suggestion has been worked out again.", onDone) {
+            repo.setPlanLimits(a, source, priorityReason, dischargeBy, notBefore, unavailable)
+        }
+
     fun resolveSlot(slot: com.nmconnect.data.OpenSlot, confirm: Boolean) =
         act(if (confirm) "Confirmed, and the patient has been notified." else "Slot is open again.") { repo.resolveSlot(slot, confirm) }
 
