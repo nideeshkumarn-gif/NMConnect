@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { callLink, showPhone } from "../../mobile";
 import { DAY_NAMES, DOC_KIND_LABEL, Dates, DocKind, LocalFile, SERVICE_TYPES, ServiceType, serviceLabel } from "../../model";
 import { personSummary } from "../actions";
 import { isIos, isStandalone, pickFile, toLocalFile } from "../files";
@@ -142,11 +143,11 @@ export function ContactScreen() {
         <p>{DepartmentInfo.hospital}</p>
         {DepartmentInfo.address && <Muted>{DepartmentInfo.address}</Muted>}
         {DepartmentInfo.hours && <Muted>{DepartmentInfo.hours}</Muted>}
-        {DepartmentInfo.phone && <Muted>{DepartmentInfo.phone}</Muted>}
+        {DepartmentInfo.phone && <Muted>{showPhone(DepartmentInfo.phone)}</Muted>}
       </Card>
       {/* Empty values in config/department.json are hidden, so a patient is never sent to a wrong number. */}
       {DepartmentInfo.phone
-        ? <a className="btn btn-wide" href={`tel:${DepartmentInfo.phone.replace(/[^\d+]/g, "")}`}>Call the department</a>
+        ? <a className="btn btn-wide" href={callLink(DepartmentInfo.phone)}>Call the department</a>
         : <Muted>{DepartmentInfo.phoneMissing}</Muted>}
       {DepartmentInfo.email && <a className="btn-outline btn-wide" href={`mailto:${DepartmentInfo.email}`}>Email</a>}
       <a className="btn-outline btn-wide" target="_blank" rel="noopener" href={DepartmentInfo.latLng

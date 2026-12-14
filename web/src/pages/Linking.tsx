@@ -4,7 +4,7 @@ import { Dates, Person, PERSON_CATEGORY_LABEL, RELATION_LABEL, SEX_LABEL } from 
 import { Account, Candidate, appAccounts, candidatesFor, differences, linkSuggestions, searchAccounts } from "../linking";
 import { Modal, Muted, ask } from "../ui";
 
-/** "Female · 52 · +91 90000 01102 · NM-2026-0102" */
+/** "Female · 52 · 9000001102 · NM-2026-0102" */
 function personLine(p: Person) {
   return [p.sex !== "OTHER" ? SEX_LABEL[p.sex] : "", p.age ? `${p.age} y` : "", p.mobile, p.hospitalId, p.relation !== "SELF" ? RELATION_LABEL[p.relation] : ""]
     .filter(Boolean).join(" · ");

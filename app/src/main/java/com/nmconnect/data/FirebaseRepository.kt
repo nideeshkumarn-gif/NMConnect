@@ -161,7 +161,7 @@ class FirebaseRepository : Repository {
 
     override suspend fun completePatientProfile(name: String, hospitalId: String): Result<UserProfile> = runCatching {
         val u = auth.currentUser ?: error("Please verify your mobile number again.")
-        val profile = UserProfile(u.uid, name, u.email.orEmpty(), u.phoneNumber ?: pendingPhone, Role.PATIENT, hospitalId)
+        val profile = UserProfile(u.uid, name, u.email.orEmpty(), Mobile.ten(u.phoneNumber ?: pendingPhone), Role.PATIENT, hospitalId)
         col("users").document(profile.uid).set(profile.toMap()).await()
         _currentUser.value = profile
         profile
@@ -487,7 +487,7 @@ class FirebaseRepository : Repository {
 
     override suspend fun markReportCollected(report: Report, collectedBy: String, mobile: String): Result<Unit> = runCatching {
         col("reports").document(report.id).update(
-            mapOf("collectedAt" to now(), "collectedBy" to collectedBy.ifBlank { "Self" }, "collectedByMobile" to mobile)
+            mapOf("collectedAt" to now(), "collectedBy" to collectedBy.ifBlank { "Self" }, "collectedByMobile" to Mobile.ten(mobile))
         ).await()
     }
 
@@ -755,7 +755,7 @@ private fun UserProfile.toMap() = mapOf(
     "uid" to uid, "name" to name, "email" to email, "phone" to phone, "role" to role.name, "hospitalId" to hospitalId,
 )
 private fun DocumentSnapshot.toUser() = UserProfile(
-    id, str("name"), str("email"), str("phone"), enumOr(getString("role"), Role.PATIENT), str("hospitalId"),
+    id, str("name"), str("email"), Mobile.ten(str("phone")), enumOr(getString("role"), Role.PATIENT), str("hospitalId"),
     str("staffRole"), getBoolean("admin") == true, getBoolean("mustChangePassword") == true,
 )
 
@@ -809,7 +809,7 @@ private fun Report.toMap() = mapOf(
 )
 private fun DocumentSnapshot.toReport() = Report(
     id, str("patientId"), str("appointmentId"), str("title"), str("summary"), str("fileUrl"), long("readyAt"),
-    str("patientName"), str("personId"), str("type"), long("collectedAt"), str("collectedBy"), str("collectedByMobile"),
+    str("patientName"), str("personId"), str("type"), long("collectedAt"), str("collectedBy"), Mobile.ten(str("collectedByMobile")),
     long("openedAt"), long("archivedAt"), str("archivedIn"), long("reRequestedAt"),
 )
 
@@ -822,7 +822,7 @@ private fun Person.toMap() = mapOf(
 private fun DocumentSnapshot.toPerson() = Person(
     id, str("accountId"), str("name"), enumOr(getString("sex"), Sex.MALE), long("age").toInt(), enumOr(getString("mobility"), Mobility.WALKING),
     enumOr(getString("category"), PersonCategory.SERVICE), str("servingName"), str("servingRank"), enumOr(getString("relation"), Relation.SELF),
-    str("mobile"), str("hospitalId"), long("createdAt"), str("serviceNumber"), str("unit"), getBoolean("addedByStaff") ?: false,
+    Mobile.ten(str("mobile")), str("hospitalId"), long("createdAt"), str("serviceNumber"), str("unit"), getBoolean("addedByStaff") ?: false,
     str("residence"), str("travelTime"), str("mergedInto"),
 )
 

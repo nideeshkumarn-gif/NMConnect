@@ -21,8 +21,8 @@ import java.util.UUID
 class DemoRepository : Repository {
     override val isDemo = true
 
-    private val demoPatient = UserProfile("p1", "Anita Sharma", "patient@demo", "+919000000001", Role.PATIENT, "NM-2026-0142")
-    private val demoPatient2 = UserProfile("p2", "Rahul Menon", "rahul@demo", "+91 90000 00002", Role.PATIENT, "NM-2026-0188")
+    private val demoPatient = UserProfile("p1", "Anita Sharma", "patient@demo", "9000000001", Role.PATIENT, "NM-2026-0142")
+    private val demoPatient2 = UserProfile("p2", "Rahul Menon", "rahul@demo", "9000000002", Role.PATIENT, "NM-2026-0188")
     private val demoStaff = UserProfile("s1", "Dr. K. Rao", "staff@demo", "", Role.STAFF, "", staffRole = "DOCTOR", admin = true)
     private val demoStaff2 = UserProfile("s2", "Dr. S. Iyer", "iyer@demo", "", Role.STAFF, "", staffRole = "DOCTOR")
 
@@ -49,9 +49,9 @@ class DemoRepository : Repository {
     )
     private val people = MutableStateFlow(
         listOf(
-            Person("pe1", "p1", demoPatient.name, Sex.FEMALE, 52, Mobility.WALKING, PersonCategory.SERVICE, "Vikram Sharma", "Col", Relation.SPOUSE, "+919000000001", "NM-2026-0142", now()),
-            Person("pe2", "p1", "Vikram Sharma", Sex.MALE, 56, Mobility.WALKING, PersonCategory.SERVICE, "Vikram Sharma", "Col", Relation.SELF, "+919000000001", "", now()),
-            Person("pe3", "p2", demoPatient2.name, Sex.MALE, 67, Mobility.WHEELCHAIR, PersonCategory.VETERAN, "Rahul Menon", "Sub Maj (Retd)", Relation.SELF, "+919000000002", "NM-2026-0188", now()),
+            Person("pe1", "p1", demoPatient.name, Sex.FEMALE, 52, Mobility.WALKING, PersonCategory.SERVICE, "Vikram Sharma", "Col", Relation.SPOUSE, "9000000001", "NM-2026-0142", now()),
+            Person("pe2", "p1", "Vikram Sharma", Sex.MALE, 56, Mobility.WALKING, PersonCategory.SERVICE, "Vikram Sharma", "Col", Relation.SELF, "9000000001", "", now()),
+            Person("pe3", "p2", demoPatient2.name, Sex.MALE, 67, Mobility.WHEELCHAIR, PersonCategory.VETERAN, "Rahul Menon", "Sub Maj (Retd)", Relation.SELF, "9000000002", "NM-2026-0188", now()),
         )
     )
     private val scanDays = MutableStateFlow(
@@ -167,7 +167,7 @@ class DemoRepository : Repository {
     override suspend fun sendPasswordReset(email: String): Result<Unit> = Result.success(Unit)
 
     private var pendingPhone = ""
-    private fun digits(p: String) = p.filter { it.isDigit() }.takeLast(10)
+    private fun digits(p: String) = Mobile.ten(p)
 
     override suspend fun sendOtp(activity: Activity, phoneE164: String): Result<Boolean> {
         pendingPhone = phoneE164

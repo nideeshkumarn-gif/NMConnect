@@ -722,14 +722,17 @@ private fun CollectDialog(r: Report, onDismiss: () -> Unit, onSave: (String, Str
                 ChoiceChips(listOf(true, false), self, { if (it) "By the patient" else "By someone else" }) { self = it }
                 if (!self) {
                     OutlinedTextField(name, { name = it }, label = { Text("Collector's name") }, singleLine = true)
-                    OutlinedTextField(mobile, { mobile = it.filter { c -> c.isDigit() || c == '+' || c == ' ' } }, label = { Text("Collector's mobile") }, singleLine = true)
+                    OutlinedTextField(mobile, { mobile = com.nmconnect.data.Mobile.typed(it) }, label = { Text("Collector's mobile (10 digits)") }, singleLine = true,
+                        isError = com.nmconnect.data.Mobile.isBad(mobile),
+                        supportingText = { if (com.nmconnect.data.Mobile.isBad(mobile)) Text(com.nmconnect.data.Mobile.problem(mobile)) },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
                 }
                 Muted("Today's date and time are recorded automatically.")
             }
         },
         confirmButton = {
-            TextButton(enabled = self || (name.isNotBlank() && mobile.count { it.isDigit() } >= 10),
-                onClick = { if (self) onSave("Self", "") else onSave(name.trim(), mobile.trim()) }) { Text("Save") }
+            TextButton(enabled = self || (name.isNotBlank() && com.nmconnect.data.Mobile.isValid(mobile)),
+                onClick = { if (self) onSave("Self", "") else onSave(name.trim(), com.nmconnect.data.Mobile.ten(mobile)) }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

@@ -1,11 +1,12 @@
 import {
   Appointment, AppointmentStatus, ChangeRequest, Dates, Doctor, LocalFile, MAX_FILE_BYTES, Messages,
-  PatientDocument, Rules, ServiceType, Holiday, UserProfile, serviceLabel, OpenSlot, isScan, Person, Report, ScanDay, FollowUp, Source, Consult, ConsultMessage, Cycle, TherapyPlan, FollowUpRequest, NO_SCAN_DETAILS, ScanDetails, slotRecipients,
+  PatientDocument, Rules, ServiceType, Holiday, UserProfile, serviceLabel, OpenSlot, isScan, scanDayFor, Person, Report, ScanDay, FollowUp, Source, Consult, ConsultMessage, Cycle, TherapyPlan, FollowUpRequest, NO_SCAN_DETAILS, ScanDetails, slotRecipients,
 } from "./model";
 import type { FileMeta } from "./storage";
 import { staffRoleLabel } from "./staffRoles";
 import { fillBlanks } from "./linking";
 import { describeChanges, personChanges } from "./personEdit";
+import { describeRuleChanges, FDG_SETTINGS_ID, type FdgRules } from "./fdgSuggest";
 
 /** Records that belong to one patient profile (personId) and move with it when staff link it to an app account. */
 const PERSON_RECORDS = ["appointments", "reports", "followUpRequests", "followUps", "therapyPlans"] as const;
@@ -14,12 +15,12 @@ const APPOINTMENT_RECORDS = ["reports", "followUpRequests", "followUps"] as cons
 const fsRefs = (r: Row) => [r.requisitionUrl, r.fileUrl].filter((u): u is string => typeof u === "string" && u.startsWith("fs://"));
 
 export type Collection =
-  | "users" | "appointments" | "changeRequests" | "reports" | "documents" | "doctors" | "holidays" | "notifications" | "openSlots" | "people" | "scanDays" | "followUps" | "consults" | "therapyPlans" | "followUpRequests" | "staffNotes" | "teamPosts" | "appMeta";
+  | "users" | "appointments" | "changeRequests" | "reports" | "documents" | "doctors" | "holidays" | "notifications" | "openSlots" | "people" | "scanDays" | "followUps" | "consults" | "therapyPlans" | "followUpRequests" | "staffNotes" | "teamPosts" | "appMeta" | "settings";
 
 export type Row = Record<string, unknown> & { id: string };
 
 /** What the audit log records: a staff member opening a patient's file, or taking a patient list out of the app. */
-export type AuditAction = "VIEW_FILE" | "EXPORT_WORKLIST" | "PRINT_SCHEDULE" | "EXPORT_LIST" | "STAFF_CHANGE" | "NOTIFY_SLOT" | "LINK_PATIENT" | "UNLINK_PATIENT" | "EDIT_PATIENT";
+export type AuditAction = "VIEW_FILE" | "EXPORT_WORKLIST" | "PRINT_SCHEDULE" | "EXPORT_LIST" | "STAFF_CHANGE" | "NOTIFY_SLOT" | "LINK_PATIENT" | "UNLINK_PATIENT" | "EDIT_PATIENT" | "FDG_SETTINGS";
 export type AuditInfo = { fileRef?: string; fileName?: string; patientId?: string; detail?: string };
 export type AuditEntry = AuditInfo & { id: string; action: AuditAction; byUid: string; byName: string; at: number };
 
@@ -506,6 +507,19 @@ export class Staff {
 
   saveScanDay(sd: ScanDay) {
     return this.d.set("scanDays", sd.type, { ...sd, weekdays: [...sd.weekdays].sort(), extraDates: [...sd.extraDates].sort(), closedDates: [...sd.closedDates].sort() });
+  }
+
+  /**
+   * Admin: Settings → FDG planning (settings/fdgPlanning). Saved as a whole, with who and when; the access log
+   * records what changed. The FDG calendar limit (scanDays capacity) follows the two pools added up.
+   */
+  async saveFdgRules(before: FdgRules, after: FdgRules, by: UserProfile) {
+    const changes = describeRuleChanges(before, after);
+    await this.d.set("settings", FDG_SETTINGS_ID, { ...after, updatedAt: Date.now(), updatedBy: by.uid, updatedByName: by.name });
+    const sd = await this.d.get("scanDays", "PET_CT_FDG");
+    if (sd) await this.d.update("scanDays", "PET_CT_FDG", { capacity: after.opdPerDay + after.wardPerDay });
+    else await this.saveScanDay({ ...scanDayFor("PET_CT_FDG", []), capacity: after.opdPerDay + after.wardPerDay });
+    this.d.audit("FDG_SETTINGS", { detail: changes || "Saved without changes" });
   }
 
   saveFollowUp(f: FollowUp, staffName: string) {

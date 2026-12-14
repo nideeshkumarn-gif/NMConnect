@@ -42,7 +42,7 @@ export function addBusyDemo(data: Record<Collection, Row[]>) {
     data.people.push({
       id, accountId: "", name, sex: female ? "FEMALE" : "MALE", age: 18 + ((i * 13) % 66), mobility: i % 9 === 0 ? "WHEELCHAIR" : i % 17 === 0 ? "BEDRIDDEN" : "WALKING",
       category, servingName: relation === "SELF" ? name : `${first[(i + 11) % first.length]} ${last[(i * 7) % last.length]}`, servingRank: rank, relation,
-      mobile: `+91 90000 ${String(20000 + i).padStart(5, "0")}`, hospitalId: `NM-2026-${String(400 + i).padStart(4, "0")}`, createdAt: now - i * 3_600_000,
+      mobile: `90000${String(20000 + i).padStart(5, "0")}`, hospitalId: `NM-2026-${String(400 + i).padStart(4, "0")}`, createdAt: now - i * 3_600_000,
       serviceNumber: "", unit: category === "CIVIL" ? "" : units[i % units.length], addedByStaff: true,
     });
     return { id, name };

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { badMobile, mobile10, mobileProblem, typedMobile } from "../../mobile";
 import type { UserProfile } from "../../model";
 import type { PatientDriver } from "../driver";
 import { emptyPerson } from "../PersonForm";
@@ -18,7 +19,7 @@ export function AuthScreen({ driver, onSignedIn }: { driver: PatientDriver; onSi
   const [reset, setReset] = useState(false);
   const [name, setName] = useState("");
   const [mobile, setMobile] = useState("");
-  const mobileOk = (mobile.match(/\d/g)?.length ?? 0) >= 10;
+  const mobileOk = !mobileProblem(mobile);
   const canCreate = consent && !!name.trim() && mobileOk && !!email.trim() && !passwordHint(password, email);
   const pwHint = registering && password ? passwordHint(password, email) : "";
 
@@ -58,7 +59,7 @@ export function AuthScreen({ driver, onSignedIn }: { driver: PatientDriver; onSi
         if (registering) {
           if (canCreate) {
             // Simple sign-up (round 6): only name and mobile now; the patient completes the details after signing in.
-            const { id: _i, accountId: _a, createdAt: _c, ...person } = emptyPerson({ name: name.trim(), mobile: mobile.trim(), relation: "SELF", age: 0 });
+            const { id: _i, accountId: _a, createdAt: _c, ...person } = emptyPerson({ name: name.trim(), mobile: mobile10(mobile), relation: "SELF", age: 0 });
             void go(async () => {
               const u = await driver.register(email, password, person);
               acceptPrivacy(driver, u.uid); // they ticked "I have read the privacy note and I agree"
@@ -73,7 +74,8 @@ export function AuthScreen({ driver, onSignedIn }: { driver: PatientDriver; onSi
               <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
             </Field>
             <Field label="Mobile number">
-              <input type="tel" inputMode="tel" autoComplete="tel" value={mobile} onChange={(e) => setMobile(e.target.value.replace(/[^\d+ ]/g, "").slice(0, 16))} />
+              <input type="tel" inputMode="numeric" autoComplete="tel-national" placeholder="10 digits, e.g. 9845012345" value={mobile} onChange={(e) => setMobile(typedMobile(e.target.value))} />
+              {badMobile(mobile) && <small className="warn-text">{mobileProblem(mobile)}</small>}
             </Field>
             <Muted>That's all for now. You can add the patient's details, and family members, after signing in.</Muted>
           </>

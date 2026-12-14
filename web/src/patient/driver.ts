@@ -1,4 +1,5 @@
 import { initializeApp } from "firebase/app";
+import { mobile10 } from "../mobile";
 import {
   browserLocalPersistence, createUserWithEmailAndPassword, getAuth, indexedDBLocalPersistence, initializeAuth,
   onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signOut,
@@ -42,7 +43,7 @@ const CLEAR_FLAG = "nmp.clearCacheOnStart";
 const NOT_PATIENT = "This is a staff login. Please use the staff dashboard instead.";
 
 const toProfile = (uid: string, d: Record<string, unknown>): UserProfile => ({
-  uid, name: String(d.name ?? ""), email: String(d.email ?? ""), phone: String(d.phone ?? ""),
+  uid, name: String(d.name ?? ""), email: String(d.email ?? ""), phone: mobile10(String(d.phone ?? "")),
   role: d.role === "STAFF" ? "STAFF" : "PATIENT", hospitalId: String(d.hospitalId ?? ""),
 });
 
@@ -229,7 +230,7 @@ export class PatientDemoDriver extends DemoDriver implements PatientDriver {
     const e = email.trim().toLowerCase();
     const u = this.data.users.find((r) => String(r.email).toLowerCase() === e);
     if (!u) throw new Error("Demo mode: sign in as patient@demo with any password, or create an account.");
-    this.user = { uid: u.id, name: String(u.name), email: String(u.email), phone: String(u.phone), role: "PATIENT", hospitalId: String(u.hospitalId) };
+    this.user = { uid: u.id, name: String(u.name), email: String(u.email), phone: mobile10(String(u.phone)), role: "PATIENT", hospitalId: String(u.hospitalId) };
     this.authCbs.forEach((cb) => cb(this.user));
     return this.user;
   }

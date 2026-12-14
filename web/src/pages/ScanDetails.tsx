@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { badMobile, mobileProblem, typedMobile } from "../mobile";
 import { useApp, useCollection } from "../data";
 import {
   Appointment, Dates, MOBILITY_LABEL, Mobility, NO_SCAN_DETAILS, PERSON_CATEGORY_LABEL, Person, PersonCategory, RELATION_LABEL, Relation,
@@ -67,7 +68,10 @@ function Fields({ type, p, setP, d, setD }: {
             {(Object.keys(SEX_LABEL) as Sex[]).map((x) => <option key={x} value={x}>{x === "OTHER" ? "Not set / other" : SEX_LABEL[x]}</option>)}
           </select>
         </label>
-        <label className="field"><span>Mobile</span><input className={need(p.mobile)} inputMode="tel" value={p.mobile} onChange={txt("mobile")} /></label>
+        <label className="field"><span>Mobile (10 digits)</span>
+          <input className={need(p.mobile)} inputMode="numeric" autoComplete="off" placeholder="e.g. 9845012345" value={p.mobile} onChange={(e) => setP({ ...p, mobile: typedMobile(e.target.value) })} />
+          {badMobile(p.mobile) && <small className="warn-text">{mobileProblem(p.mobile)}</small>}
+        </label>
         <label className="field"><span>Serving / Veteran / Civilian</span>
           <select value={p.category} onChange={(e) => setP({ ...p, category: e.target.value as PersonCategory })}>
             {(Object.keys(PERSON_CATEGORY_LABEL) as PersonCategory[]).map((c) => <option key={c} value={c}>{PERSON_CATEGORY_LABEL[c]}</option>)}
@@ -139,7 +143,7 @@ function DetailsForm({ a, found, onClose }: { a: Appointment; found: Person | un
       </div>
       <div className="modal-actions">
         <button className="btn-outline" onClick={onClose}>Cancel</button>
-        <button disabled={busy || !p.name.trim()} onClick={async () => { if (await run(() => staff.saveDetails(a, p, d, source, found), "Details saved.")) onClose(); }}>Save</button>
+        <button disabled={busy || badMobile(p.mobile) || !p.name.trim()} onClick={async () => { if (await run(() => staff.saveDetails(a, p, d, source, found), "Details saved.")) onClose(); }}>Save</button>
       </div>
       <StaffNotes a={a} />
     </Modal>
@@ -176,7 +180,7 @@ export function EditPersonDialog({ person, onClose }: { person: Person; onClose:
       </div>
       <div className="modal-actions">
         <button className="btn-outline" onClick={onClose}>Cancel</button>
-        <button disabled={busy || !p.name.trim() || !changes.length} onClick={save}>Save changes</button>
+        <button disabled={busy || badMobile(p.mobile) || !p.name.trim() || !changes.length} onClick={save}>Save changes</button>
       </div>
     </Modal>
   );
@@ -215,7 +219,7 @@ export function AddPatientDialog({ type, day, onClose }: { type: ServiceType; da
       <div className="modal-actions">
         <button className="btn-outline" onClick={onClose}>Cancel</button>
         <button
-          disabled={busy || !p.name.trim()}
+          disabled={busy || badMobile(p.mobile) || !p.name.trim()}
           onClick={async () => {
             const at = Dates.at(day, hh || 0, mm || 0);
             const ok = await run(async () => {
@@ -291,7 +295,7 @@ export function ReceptionAddDialog({ onClose }: { onClose: () => void }) {
       <div className="modal-actions">
         <button className="btn-outline" onClick={onClose}>Cancel</button>
         <button
-          disabled={busy || !p.name.trim()}
+          disabled={busy || badMobile(p.mobile) || !p.name.trim()}
           onClick={async () => {
             const ok = await run(async () => {
               if (type && when) {

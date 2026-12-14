@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useFdgRules } from "./Suggest";
 import { useApp, useCollection } from "../data";
 import {
   Appointment, DAY_NAMES, Dates, Messages, PET_CATEGORY_LABEL, Rules, SERVICE_TYPES, ServiceType, dayKind, isScan, scanDayFor, serviceGroup, serviceLabel,
@@ -198,6 +199,7 @@ function WeeklySettings({ type }: { type: ServiceType }) {
   const [cap, setCap] = useState<string | null>(null);
   const shownDays = days ?? sd.weekdays;
   const shownCap = cap ?? String(sd.capacity || "");
+  const fdg = useFdgRules().rules;
   const dirty = days !== null || cap !== null;
   return (
     <div className="plan-bar">
@@ -210,10 +212,16 @@ function WeeklySettings({ type }: { type: ServiceType }) {
           </button>
         ))}
       </div>
-      <label className="row" style={{ marginTop: 0 }}>
-        <Muted>Patients per day</Muted>
-        <input type="number" min={0} style={{ width: 80 }} placeholder="No limit" value={shownCap} onChange={(e) => setCap(e.target.value)} />
-      </label>
+      {type === "PET_CT_FDG" ? (
+        <span className="muted" title="FDG places per day are set by an Admin in Settings → FDG planning">
+          {fdg.opdPerDay} OPD + {fdg.wardPerDay} ward/ICU a day (Settings → FDG planning)
+        </span>
+      ) : (
+        <label className="row" style={{ marginTop: 0 }}>
+          <Muted>Patients per day</Muted>
+          <input type="number" min={0} style={{ width: 80 }} placeholder="No limit" value={shownCap} onChange={(e) => setCap(e.target.value)} />
+        </label>
+      )}
       <button
         disabled={busy || !dirty}
         onClick={async () => {

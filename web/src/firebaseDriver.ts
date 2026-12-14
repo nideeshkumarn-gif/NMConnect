@@ -1,4 +1,5 @@
 import { deleteApp, initializeApp } from "firebase/app";
+import { mobile10 } from "./mobile";
 import {
   EmailAuthProvider, browserSessionPersistence, createUserWithEmailAndPassword, deleteUser, getAuth, inMemoryPersistence,
   initializeAuth, onAuthStateChanged, reauthenticateWithCredential, sendPasswordResetEmail, signInWithEmailAndPassword, signOut,
@@ -44,7 +45,7 @@ export class FirebaseDriver implements Driver {
     if (!snap.exists()) return null;
     const d = snap.data();
     return {
-      uid, name: String(d.name ?? ""), email: String(d.email ?? ""), phone: String(d.phone ?? ""),
+      uid, name: String(d.name ?? ""), email: String(d.email ?? ""), phone: mobile10(String(d.phone ?? "")),
       role: d.role === "STAFF" ? "STAFF" : "PATIENT", hospitalId: String(d.hospitalId ?? ""),
       staffRole: String(d.staffRole ?? ""), admin: d.admin === true, mustChangePassword: d.mustChangePassword === true,
     };

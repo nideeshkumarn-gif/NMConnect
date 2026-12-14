@@ -1,4 +1,5 @@
 import { Appointment, Dates, serviceLabel } from "../model";
+import { showPhone } from "../mobile";
 import { DepartmentInfo, PrepGuide } from "./guides";
 
 const stamp = (ms: number) => new Date(ms).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
@@ -16,7 +17,7 @@ export function calendarFile(a: Appointment) {
     PrepGuide.whatToExpect(a.type),
     "How to prepare:",
     ...PrepGuide.forType(a.type).map((x) => `• ${x}`),
-    DepartmentInfo.phone ? `Need to change it? Open NMConnect, or call ${DepartmentInfo.phone}.` : "Need to change it? Open NMConnect.",
+    DepartmentInfo.phone ? `Need to change it? Open NMConnect, or call ${showPhone(DepartmentInfo.phone)}.` : "Need to change it? Open NMConnect.",
   ].filter(Boolean).join("\n");
   const ics = [
     "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//NMConnect//Patient//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",

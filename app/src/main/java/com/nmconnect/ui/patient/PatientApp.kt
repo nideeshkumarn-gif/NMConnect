@@ -877,14 +877,14 @@ private fun ContactScreen(padding: PaddingValues) {
                 Text(DepartmentInfo.hospital)
                 if (DepartmentInfo.address.isNotBlank()) Muted(DepartmentInfo.address)
                 if (DepartmentInfo.hours.isNotBlank()) Muted(DepartmentInfo.hours)
-                if (DepartmentInfo.phone.isNotBlank()) Muted(DepartmentInfo.phone)
+                if (DepartmentInfo.phone.isNotBlank()) Muted(com.nmconnect.data.Mobile.show(DepartmentInfo.phone))
             }
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // Empty values in config/department.json are hidden, so a patient is never sent to a wrong number.
                 if (DepartmentInfo.phone.isNotBlank()) {
-                    Button(onClick = { openUrl(context, "tel:${DepartmentInfo.phone.filter { it.isDigit() || it == '+' }}") }, modifier = Modifier.fillMaxWidth()) { Text("Call the department") }
+                    Button(onClick = { openUrl(context, com.nmconnect.data.Mobile.callLink(DepartmentInfo.phone)) }, modifier = Modifier.fillMaxWidth()) { Text("Call the department") }
                 } else Muted(DepartmentInfo.phoneMissing)
                 if (DepartmentInfo.email.isNotBlank()) {
                     OutlinedButton(onClick = { openUrl(context, "mailto:${DepartmentInfo.email}") }, modifier = Modifier.fillMaxWidth()) { Text("Email") }

@@ -5,6 +5,7 @@ import { Card, Empty, Muted, Section , ask } from "../ui";
 import type { AuditAction, AuditEntry } from "../backend";
 import { ThemePicker } from "../theme";
 import { ChangePasswordForm } from "./ChangePassword";
+import { FdgSettings } from "./FdgSettings";
 
 export function Manage() {
   const { staff, run, busy, driver, user } = useApp();
@@ -64,6 +65,7 @@ export function Manage() {
           </Card>
         </Section>
       </div>
+      <FdgSettings />
       <AccessLog />
       <Section title="Your password">
         <Card>
@@ -169,6 +171,7 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   LINK_PATIENT: "Linked a patient to their app",
   UNLINK_PATIENT: "Undid a patient's app link",
   EDIT_PATIENT: "Corrected a patient's details",
+  FDG_SETTINGS: "Changed FDG planning settings",
 };
 
 /** Who on the staff opened patients' files or took lists out of the app. Nobody can edit or delete entries. */

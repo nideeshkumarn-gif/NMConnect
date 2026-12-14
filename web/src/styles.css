@@ -679,3 +679,10 @@ label.check input { margin-top: 3px; }
 .pt-name-line .icon-btn { padding: 2px 5px; min-height: 0; }
 /* A question asked from inside a dialog (e.g. Edit patient) sits on top of that dialog. */
 .modal-back:has(> .modal.ask) { z-index: 20; }
+
+/* Settings → FDG planning (round 18) */
+.fdg-h { font-size: 0.95rem; margin: 18px 0 2px; }
+.fdg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0 14px; }
+.fdg-grid .field { margin: 8px 0; }
+.fdg-num input { width: 100px; }
+.fdg-time select { max-width: 160px; }

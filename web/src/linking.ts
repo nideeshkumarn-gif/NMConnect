@@ -6,11 +6,12 @@
  * Same rules in the Staff app are not needed: linking is done on the web dashboard.
  */
 import type { Person, UserProfile } from "./model";
+import { mobile10 } from "./mobile";
 
 /** Last 10 digits of a mobile number, so "+91 90000 01101", "09000001101" and "9000001101" match. */
 export const mobileKey = (m: string) => {
-  const d = (m || "").replace(/\D/g, "");
-  return d.length >= 10 ? d.slice(-10) : "";
+  const d = mobile10(m);
+  return d.length === 10 ? d : "";
 };
 
 const words = (name: string) =>

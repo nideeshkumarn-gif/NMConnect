@@ -1,20 +1,34 @@
 import { useMemo, useState } from "react";
 import { useApp, useCollection } from "../data";
 import { Appointment, Dates, PET_CATEGORY_LABEL, Source, scanDayFor } from "../model";
-import { DEFAULT_TIME, POOL_LABEL, Suggestion, poolCapacity, suggestFdgDates, FDG_PER_DAY } from "../fdgSuggest";
+import { FDG_SETTINGS_ID, FdgRules, POOL_LABEL, Suggestion, rulesFrom, suggestFdgDates } from "../fdgSuggest";
 import { Badge, Card, Empty, IconButton, Modal, Muted, PriorityFields, PriorityTag, Sym, shortDate , ask } from "../ui";
 import { dragAppt } from "./Calendar";
+
+/** Rules in force: Settings → FDG planning, or the defaults (3 OPD + 3 ward/ICU, 8:30 AM...). */
+export function useFdgRules(): { rules: FdgRules; saved: boolean; updatedByName: string; updatedAt: number } {
+  const { rows: settings } = useCollection("settings");
+  const { rows: scanDays } = useCollection("scanDays");
+  return useMemo(() => {
+    const doc = settings.find((r) => r.id === FDG_SETTINGS_ID) ?? null;
+    return {
+      rules: rulesFrom(doc, scanDayFor("PET_CT_FDG", scanDays)), saved: !!doc,
+      updatedByName: typeof doc?.updatedByName === "string" ? doc.updatedByName : "", updatedAt: typeof doc?.updatedAt === "number" ? doc.updatedAt : 0,
+    };
+  }, [settings, scanDays]);
+}
 
 /** Live suggestions for every waiting FDG patient. Recomputed whenever anything changes (e.g. a cancellation). */
 export function useFdgSuggestions() {
   const { rows: appts } = useCollection("appointments");
   const { rows: scanDays } = useCollection("scanDays");
   const { rows: holidays } = useCollection("holidays");
+  const { rules } = useFdgRules();
   return useMemo(() => {
     const sd = scanDayFor("PET_CT_FDG", scanDays);
-    const list = suggestFdgDates({ waiting: appts, appointments: appts, scanDay: sd, holidays, today: Dates.today() });
-    return { list, byId: new Map(list.map((s) => [s.appointmentId, s])), perDay: sd.capacity > 0 ? sd.capacity : FDG_PER_DAY };
-  }, [appts, scanDays, holidays]);
+    const list = suggestFdgDates({ waiting: appts, appointments: appts, scanDay: sd, holidays, today: Dates.today(), rules });
+    return { list, byId: new Map(list.map((s) => [s.appointmentId, s])), rules };
+  }, [appts, scanDays, holidays, rules]);
 }
 
 /** Violet badge: "Suggested Wed, 16 Dec 2026". */
@@ -33,7 +47,8 @@ export function FdgSuggestions({ onDragType }: { onDragType?: (a: Appointment) =
   const { staff, run, busy } = useApp();
   const { rows: appts } = useCollection("appointments");
   const { rows: holidays } = useCollection("holidays");
-  const { list, perDay } = useFdgSuggestions();
+  const { list, rules } = useFdgSuggestions();
+  const DEFAULT_TIME = rules.reportTime.split(":").map(Number) as [number, number];
   const [editing, setEditing] = useState<Appointment | null>(null);
   /** Reporting time staff picked for a patient, "h:m". Default 8:30 AM: every FDG patient comes in the morning. */
   const [timeFor, setTimeFor] = useState<Record<string, string>>({});
@@ -46,20 +61,23 @@ export function FdgSuggestions({ onDragType }: { onDragType?: (a: Appointment) =
   const ok = rows.filter((r) => r.s.day > 0).sort((x, y) => x.s.dateTime - y.s.dateTime);
   const stuck = rows.filter((r) => !r.s.day);
   const days = [...new Set(ok.map((r) => r.s.day))];
-  const cap = poolCapacity(perDay);
+  const cap = { OPD: rules.opdPerDay, WARD: rules.wardPerDay };
+  const perDay = cap.OPD + cap.WARD;
+  const timeWord = Dates.slotLabel(DEFAULT_TIME);
   const confirm = (items: typeof ok) =>
     run(() => staff.confirmSuggestions(items.map(({ a, s }) => ({ a, dateTime: timeOf(a, s) })), holidays),
       items.length === 1 ? `Planned ${items[0].a.patientName} for ${Dates.dateTime(timeOf(items[0].a, items[0].s))}. They have been told.` : `Planned ${items.length} patients. Each has been told.`);
 
   const [openRows, setOpenRows] = useState<Set<string>>(new Set());
   const toggle = (id: string) => setOpenRows((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const howItWorks = `Each FDG day has ${perDay} places: ${cap.OPD} for OPD and ${cap.WARD} for ward / ICU. ICU goes first in its pool, then by category (fresh case, recurrence, interim, follow-up), waiting days and the urgent flag. From the day before, places one pool hasn't used go to the other. Drag a patient onto a calendar day to plan another day. Only the date is suggested: everyone is asked for 8:30 AM unless you pick another time (▸ on the row). Nothing is booked until you confirm.`;
+  const spill = rules.spillOver ? ` From ${rules.spillDaysBefore === 1 ? "the day" : `${rules.spillDaysBefore} days`} before, places one pool hasn't used go to the other.` : "";
+  const howItWorks = `Each FDG day has ${perDay} places: ${cap.OPD} for OPD and ${cap.WARD} for ward / ICU. ${rules.icuFirst ? "ICU goes first in its pool, then" : "Within each pool,"} by category (fresh case, recurrence, interim, follow-up), waiting days and the urgent flag.${spill} Drag a patient onto a calendar day to plan another day. Only the date is suggested: everyone is asked for ${timeWord} unless you pick another time (▸ on the row). Nothing is booked until you confirm. An Admin can change these in Settings → FDG planning.`;
 
   return (
     <Card>
       <div className="board-head">
         <span className="muted board-hint">
-          Each day: {cap.OPD} OPD + {cap.WARD} ward/ICU, all at 8:30 AM. Nothing is booked until you confirm.{" "}
+          Each day: {cap.OPD} OPD + {cap.WARD} ward/ICU, all at {timeWord}. Nothing is booked until you confirm.{" "}
           <span className="info-tip" title={howItWorks} role="img" aria-label={howItWorks} tabIndex={0}><Sym name="info" /></span>
         </span>
         {ok.length > 1 && <button disabled={busy} onClick={() => ask({ title: `Book all ${ok.length} suggested dates?`, text: "Each patient is told their date.", ok: `Book ${ok.length}` }).then((y) => y && confirm(ok))}>Confirm all {ok.length}</button>}
@@ -111,7 +129,7 @@ export function FdgSuggestions({ onDragType }: { onDragType?: (a: Appointment) =
                           {s.day > 0 && (
                             <label className="inline-field">Time
                               <select value={t} onChange={(e) => setTimeFor({ ...timeFor, [a.id]: e.target.value })} aria-label={`Reporting time for ${a.patientName}`}>
-                                {Dates.slots.map((x) => <option key={x.join(":")} value={x.join(":")}>{Dates.slotLabel(x)}</option>)}
+                                {[...(Dates.slots.some((x) => x.join(":") === DEFAULT_TIME.join(":")) ? [] : [DEFAULT_TIME]), ...Dates.slots].map((x) => <option key={x.join(":")} value={x.join(":")}>{Dates.slotLabel(x)}</option>)}
                               </select>
                             </label>
                           )}

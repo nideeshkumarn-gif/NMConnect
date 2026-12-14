@@ -242,7 +242,6 @@ private fun Context.findActivity(): Activity? {
 private fun PatientPhoneSignIn(vm: AppViewModel, step: AppViewModel.PhoneStep, busy: Boolean) {
     val context = LocalContext.current
     val sentTo by vm.phone.collectAsStateWithLifecycle()
-    var countryCode by rememberSaveable { mutableStateOf("+91") }
     var number by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
     var name by rememberSaveable { mutableStateOf("") }
@@ -251,23 +250,19 @@ private fun PatientPhoneSignIn(vm: AppViewModel, step: AppViewModel.PhoneStep, b
 
     when (step) {
         AppViewModel.PhoneStep.PHONE -> {
-            androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(countryCode, { countryCode = it.filter { c -> c == '+' || c.isDigit() }.take(4) },
-                    label = { Text("Code") }, singleLine = true, modifier = Modifier.width(88.dp),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
-                OutlinedTextField(number, { number = it.filter { c -> c.isDigit() }.take(12) },
-                    label = { Text("Your mobile number") }, singleLine = true, modifier = Modifier.weight(1f),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
-            }
+            // 10 digits only; the SMS service needs +91, which is added out of sight.
+            OutlinedTextField(number, { number = com.nmconnect.data.Mobile.typed(it) },
+                label = { Text("Your 10-digit mobile number") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
             Muted("We'll send you a one-time code by SMS. No password to remember.")
             Button(
-                onClick = { context.findActivity()?.let { vm.sendOtp(it, countryCode + number) } },
-                enabled = !busy && number.length >= 10,
+                onClick = { context.findActivity()?.let { vm.sendOtp(it, com.nmconnect.data.Mobile.e164(number)) } },
+                enabled = !busy && com.nmconnect.data.Mobile.isValid(number),
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Send me a code") }
         }
         AppViewModel.PhoneStep.CODE -> {
-            Text("Enter the 6-digit code we sent to $sentTo", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            Text("Enter the 6-digit code we sent to ${com.nmconnect.data.Mobile.ten(sentTo)}", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
             OutlinedTextField(code, { code = it.filter { c -> c.isDigit() }.take(6) },
                 label = { Text("Code") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
@@ -305,8 +300,10 @@ private fun PatientEmailSignIn(vm: AppViewModel, busy: Boolean) {
 
     if (registering) {
         OutlinedTextField(name, { name = it }, label = { Text("Your name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        OutlinedTextField(mobile, { mobile = it.filter { c -> c.isDigit() || c == '+' || c == ' ' }.take(16) }, label = { Text("Mobile number") },
-            modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
+        OutlinedTextField(mobile, { mobile = com.nmconnect.data.Mobile.typed(it) }, label = { Text("Mobile number (10 digits)") },
+            modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            isError = com.nmconnect.data.Mobile.isBad(mobile),
+            supportingText = { if (com.nmconnect.data.Mobile.isBad(mobile)) Text(com.nmconnect.data.Mobile.problem(mobile)) })
         Muted("That's all for now. You can add the patient's details, and family members, after signing in.")
     }
     OutlinedTextField(email, { email = it }, label = { Text("Email") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
@@ -318,8 +315,8 @@ private fun PatientEmailSignIn(vm: AppViewModel, busy: Boolean) {
     if (registering) {
         com.nmconnect.ui.common.PrivacyConsentRow(consent) { consent = it }
         Button(
-            onClick = { vm.register(email.trim(), password, com.nmconnect.data.Person(name = name.trim(), mobile = mobile.trim())) },
-            enabled = !busy && consent && name.isNotBlank() && mobile.count { it.isDigit() } >= 10 && email.isNotBlank() && com.nmconnect.ui.common.Passwords.hint(password, email) == null,
+            onClick = { vm.register(email.trim(), password, com.nmconnect.data.Person(name = name.trim(), mobile = com.nmconnect.data.Mobile.ten(mobile))) },
+            enabled = !busy && consent && name.isNotBlank() && com.nmconnect.data.Mobile.isValid(mobile) && email.isNotBlank() && com.nmconnect.ui.common.Passwords.hint(password, email) == null,
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Create my account") }
         TextButton(onClick = { vm.setRegistering(false) }) { Text("I already have an account") }

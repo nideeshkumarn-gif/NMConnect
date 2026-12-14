@@ -32,7 +32,7 @@ fun personChanges(before: Person, after: Person): List<PersonChange> {
 fun describeChanges(changes: List<PersonChange>): String =
     changes.joinToString("; ") { "${it.label}: ${it.from.ifBlank { "(blank)" }} → ${it.to.ifBlank { "(blank)" }}" }
 
-private fun lastTen(m: String) = m.filter { it.isDigit() }.takeLast(10)
+private fun lastTen(m: String) = Mobile.ten(m)
 
 /** Why staff should check with the patient before saving, or "" when nothing needs a second look. */
 fun editWarning(before: Person, after: Person): String = when {

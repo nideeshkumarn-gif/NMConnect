@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { badMobile, mobile10, mobileProblem, typedMobile } from "../mobile";
 import {
   MOBILITY_LABEL, Mobility, Person, PersonCategory, RELATION_LABEL, Relation, SEX_LABEL, Sex,
 } from "../model";
@@ -22,9 +23,9 @@ export function usePersonForm(initial: Person) {
   const [age, setAge] = useState(initial.age > 0 ? String(initial.age) : "");
   const military = p.category !== "CIVIL";
   const ageN = Number(age);
-  const valid = !!p.name.trim() && age !== "" && ageN >= 0 && ageN <= 120 && (p.mobile.match(/\d/g)?.length ?? 0) >= 10 && (!military || !!p.servingName.trim());
+  const valid = !!p.name.trim() && age !== "" && ageN >= 0 && ageN <= 120 && !mobileProblem(p.mobile) && (!military || !!p.servingName.trim());
   const build = (): Person => ({
-    ...p, name: p.name.trim(), age: ageN || 0, mobile: p.mobile.trim(), hospitalId: p.hospitalId.trim(),
+    ...p, name: p.name.trim(), age: ageN || 0, mobile: mobile10(p.mobile), hospitalId: p.hospitalId.trim(),
     servingName: military ? p.servingName.trim() : "", servingRank: military ? p.servingRank.trim() : "",
     // The service number is no longer asked (round 6), but a value already saved is kept.
     serviceNumber: military ? (p.serviceNumber ?? "").trim() : "", unit: military ? p.unit.trim() : "",
@@ -46,7 +47,8 @@ export function PersonFields({ f, askRelation = true }: { f: ReturnType<typeof u
           <input inputMode="numeric" value={f.age} onChange={(e) => f.setAge(e.target.value.replace(/\D/g, "").slice(0, 3))} />
         </Field>
         <Field label="Mobile number">
-          <input type="tel" inputMode="tel" autoComplete="tel" value={p.mobile} onChange={(e) => set("mobile", e.target.value.replace(/[^\d+ ]/g, "").slice(0, 16))} />
+          <input type="tel" inputMode="numeric" autoComplete="tel-national" placeholder="10 digits" value={p.mobile} onChange={(e) => set("mobile", typedMobile(e.target.value))} />
+          {badMobile(p.mobile) && <small className="warn-text">{mobileProblem(p.mobile)}</small>}
         </Field>
       </div>
       <span className="field-label">Sex</span>

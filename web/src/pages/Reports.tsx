@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { badMobile, mobile10, mobileProblem, typedMobile } from "../mobile";
 import { useApp, useCollection } from "../data";
 import { Dates, Report, SERVICE_TYPES } from "../model";
 import { Card, Empty, Modal, Muted, OpenFileButton , ask } from "../ui";
@@ -79,7 +80,7 @@ function Collect({ report, name, onClose }: { report: Report; name: string; onCl
   const [self, setSelf] = useState(true);
   const [who, setWho] = useState("");
   const [mobile, setMobile] = useState("");
-  const ok = self || (who.trim() && mobile.trim().replace(/\D/g, "").length >= 10);
+  const ok = self || (who.trim() && !mobileProblem(mobile));
   return (
     <Modal title="Hard copy collected" onClose={onClose}>
       <div className="card card-soft"><b>{name}</b><div>{report.title} · ready {Dates.date(report.readyAt)}</div></div>
@@ -92,16 +93,17 @@ function Collect({ report, name, onClose }: { report: Report; name: string; onCl
       {!self && (
         <div className="row">
           <input placeholder="Name (and relation)" value={who} onChange={(e) => setWho(e.target.value)} style={{ flex: 2 }} autoFocus />
-          <input placeholder="Mobile number" inputMode="tel" value={mobile} onChange={(e) => setMobile(e.target.value)} style={{ flex: 1 }} />
+          <input placeholder="10-digit mobile" inputMode="numeric" value={mobile} onChange={(e) => setMobile(typedMobile(e.target.value))} style={{ flex: 1 }} aria-label="Collector's 10-digit mobile" />
         </div>
       )}
+      {!self && badMobile(mobile) && <small className="warn-text">{mobileProblem(mobile)}</small>}
       <Muted>Today's date and time are recorded automatically.</Muted>
       <div className="modal-actions">
         <button className="btn-outline" onClick={onClose}>Cancel</button>
         <button
           disabled={busy || !ok}
           onClick={async () => {
-            if (await run(() => staff.markCollected(report, self ? "Self" : who.trim(), self ? "" : mobile.trim()), "Collection recorded.")) onClose();
+            if (await run(() => staff.markCollected(report, self ? "Self" : who.trim(), self ? "" : mobile10(mobile)), "Collection recorded.")) onClose();
           }}
         >
           Save
