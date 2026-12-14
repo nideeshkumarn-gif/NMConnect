@@ -16,7 +16,7 @@ export function calendarFile(a: Appointment) {
     PrepGuide.whatToExpect(a.type),
     "How to prepare:",
     ...PrepGuide.forType(a.type).map((x) => `• ${x}`),
-    `Need to change it? Open NMConnect, or call ${DepartmentInfo.phone}.`,
+    DepartmentInfo.phone ? `Need to change it? Open NMConnect, or call ${DepartmentInfo.phone}.` : "Need to change it? Open NMConnect.",
   ].filter(Boolean).join("\n");
   const ics = [
     "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//NMConnect//Patient//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
@@ -26,7 +26,7 @@ export function calendarFile(a: Appointment) {
     `DTSTART:${stamp(a.dateTime)}`,
     `DTEND:${stamp(a.dateTime + minutes * 60_000)}`,
     `SUMMARY:${esc(`${serviceLabel(a.type)} · ${DepartmentInfo.name}`)}`,
-    `LOCATION:${esc(`${DepartmentInfo.hospital}, ${DepartmentInfo.address}`)}`,
+    `LOCATION:${esc([DepartmentInfo.name, DepartmentInfo.hospital, DepartmentInfo.address].filter(Boolean).join(", "))}`,
     `DESCRIPTION:${esc(desc)}`,
     "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${esc(`Tomorrow: ${serviceLabel(a.type)} at ${Dates.time(a.dateTime)}`)}`, "TRIGGER:-P1D", "END:VALARM",
     "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${esc(`${serviceLabel(a.type)} at ${Dates.time(a.dateTime)}`)}`, "TRIGGER:-PT2H", "END:VALARM",

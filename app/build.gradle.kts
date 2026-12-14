@@ -11,6 +11,12 @@ if (hasFirebaseConfig) {
     apply(plugin = "com.google.gms.google-services")
 }
 
+// The department's name, address, phone, email and hours: config/department.json (keys starting with "_" are notes).
+@Suppress("UNCHECKED_CAST")
+val departmentInfo: Map<String, String> = (groovy.json.JsonSlurper().parse(rootProject.file("config/department.json")) as Map<String, Any?>)
+    .filterKeys { !it.startsWith("_") }
+    .mapValues { (_, v) -> v?.toString().orEmpty() }
+
 android {
     namespace = "com.nmconnect"
     compileSdk = 35
@@ -26,6 +32,10 @@ android {
         // Patients sign in with email for now. Set to true to switch the patient app to
         // mobile number + SMS code (needs the Phone provider and Blaze plan, see docs/FIREBASE_SETUP.md).
         buildConfigField("boolean", "PATIENT_PHONE_LOGIN", "false")
+        // Department contact details live in one file, config/department.json, shared with the iPhone web app.
+        for ((key, value) in departmentInfo) {
+            buildConfigField("String", "DEPT_" + key.uppercase(), "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"")
+        }
     }
 
     // One codebase, two apps:

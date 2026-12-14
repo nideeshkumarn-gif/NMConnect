@@ -98,7 +98,7 @@ private val titles = mapOf(
     "home" to "NMConnect", "appointments" to "Your visits", "reports" to "Your reports", "more" to "More for you",
     "book" to "Book a visit", "scan" to "Scan request", "opd" to "See a doctor (OPD)", "change" to "Change your visit", "therapy" to "Your therapy",
     "documents" to "Send us documents", "followups" to "Follow-up", "followup" to "Follow-up", "language" to "Language", "doctors" to "Our doctors", "prep" to "Getting ready",
-    "safety" to "Staying safe after", "contact" to "Reach us", "notifications" to "Messages for you", "appearance" to "Appearance",
+    "safety" to "Staying safe after", "contact" to "Reach us", "notifications" to "Messages for you", "appearance" to "Appearance", "privacy" to "Your privacy",
     "family" to "Patients on this account", "person" to "Patient details", "otherdoctor" to "See another doctor",
     "consults" to "Teleconsultation", "newconsult" to "Ask a doctor", "consult" to "Teleconsultation",
 )
@@ -116,6 +116,7 @@ fun PatientApp(vm: AppViewModel) {
         ) askPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         else vm.checkReminders(context)
     }
+    PrivacyGate(vm)
     AppFrame(vm, nav, tabs, titles, notifications.count { !it.read }, onNotifications = { nav.navigate("notifications") }) { padding ->
         NavHost(nav, startDestination = "home") {
             composable("home") { HomeScreen(vm, nav, padding) }
@@ -139,6 +140,7 @@ fun PatientApp(vm: AppViewModel) {
             composable("contact") { ContactScreen(padding) }
             composable("notifications") { NotificationsScreen(vm, padding) }
             composable("appearance") { com.nmconnect.ui.AppearanceScreen(padding) }
+            composable("privacy") { PrivacyScreen(padding) }
             composable("language") { LanguageScreen(padding) }
             composable("followups") { FollowUpsListScreen(vm, nav, padding) }
             composable("followup/{id}") { e -> com.nmconnect.ui.common.FollowUpThread(vm, padding, e.arguments?.getString("id").orEmpty(), asStaff = false) }
@@ -738,6 +740,7 @@ private fun MoreScreen(nav: NavHostController, padding: PaddingValues) {
         "followups" to ("Follow-up" to "Questions from your doctors after a scan"),
         "language" to ("Settings: language" to "English and Indian languages"),
         "appearance" to ("Settings: appearance" to "Light or dark, colour theme"),
+        "privacy" to ("Settings: privacy" to "What we keep, who sees it, your rights"),
     )
     Screen(padding) {
         items(entries) { (route, text) ->
@@ -837,7 +840,7 @@ private fun DoctorsScreen(vm: AppViewModel, padding: PaddingValues) {
         val upcoming = holidays.filter { it.date >= Dates.startOfDay(System.currentTimeMillis()) }
         emptyState(upcoming.isEmpty(), "No upcoming holidays listed.")
         items(upcoming, key = { it.id }) { h -> InfoCard { Text(h.name); Muted(Dates.date(h.date)) } }
-        item { Muted(DepartmentInfo.hours) }
+        if (DepartmentInfo.hours.isNotBlank()) item { Muted(DepartmentInfo.hours) }
     }
 }
 
@@ -871,22 +874,55 @@ private fun ContactScreen(padding: PaddingValues) {
             InfoCard {
                 Text(DepartmentInfo.name, style = MaterialTheme.typography.titleMedium)
                 Text(DepartmentInfo.hospital)
-                Muted(DepartmentInfo.address)
-                Muted(DepartmentInfo.hours)
+                if (DepartmentInfo.address.isNotBlank()) Muted(DepartmentInfo.address)
+                if (DepartmentInfo.hours.isNotBlank()) Muted(DepartmentInfo.hours)
+                if (DepartmentInfo.phone.isNotBlank()) Muted(DepartmentInfo.phone)
             }
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { openUrl(context, "tel:${DepartmentInfo.phone}") }, modifier = Modifier.fillMaxWidth()) { Text("Call the department") }
-                OutlinedButton(onClick = { openUrl(context, "mailto:${DepartmentInfo.email}") }, modifier = Modifier.fillMaxWidth()) { Text("Email") }
+                // Empty values in config/department.json are hidden, so a patient is never sent to a wrong number.
+                if (DepartmentInfo.phone.isNotBlank()) {
+                    Button(onClick = { openUrl(context, "tel:${DepartmentInfo.phone.filter { it.isDigit() || it == '+' }}") }, modifier = Modifier.fillMaxWidth()) { Text("Call the department") }
+                } else Muted(DepartmentInfo.phoneMissing)
+                if (DepartmentInfo.email.isNotBlank()) {
+                    OutlinedButton(onClick = { openUrl(context, "mailto:${DepartmentInfo.email}") }, modifier = Modifier.fillMaxWidth()) { Text("Email") }
+                }
                 OutlinedButton(
-                    onClick = { openUrl(context, "https://www.google.com/maps/search/?api=1&query=" + android.net.Uri.encode(DepartmentInfo.mapsQuery)) },
+                    onClick = { openUrl(context, DepartmentInfo.mapsUrl.ifBlank { "https://www.google.com/maps/search/?api=1&query=" + android.net.Uri.encode(DepartmentInfo.mapsQuery) }) },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Directions") }
             }
         }
         item { Muted(DepartmentInfo.emergency) }
     }
+}
+
+// ---------------- Privacy ----------------
+
+/** More > Settings: privacy. The same note patients agreed to at sign-up. */
+@Composable
+private fun PrivacyScreen(padding: PaddingValues) {
+    Screen(padding) {
+        item { InfoCard { com.nmconnect.ui.common.PrivacyNoteBody() } }
+        item { Muted("To ask for a correction or deletion, speak to the department staff or use Contact & directions. ${DepartmentInfo.fullName}.") }
+    }
+}
+
+/**
+ * Patients who had an account before the privacy note existed (or before its wording changed) see it once
+ * and agree before carrying on. New patients agreed when they created their account.
+ */
+@Composable
+private fun PrivacyGate(vm: AppViewModel) {
+    val user by vm.user.collectAsStateWithLifecycle()
+    val uid = user?.uid ?: return
+    if (com.nmconnect.ui.common.PrivacySettings.hasAccepted(uid)) return
+    if (vm.agreedAtSignUp) {
+        androidx.compose.runtime.LaunchedEffect(uid) { vm.acceptPrivacyNote() }
+        return
+    }
+    com.nmconnect.ui.common.PrivacyNoteDialog(onDismiss = {}, onAccept = { vm.acceptPrivacyNote() })
 }
 
 // ---------------- Confirm visit, family ----------------

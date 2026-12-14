@@ -5,6 +5,8 @@ import { emptyPerson } from "../PersonForm";
 import { friendly } from "../store";
 import { passwordHint } from "../../password";
 import { Card, CareIllustration, Field, Muted, Sheet } from "../ui";
+import { acceptPrivacy } from "../privacy";
+import { PrivacyConsent } from "./Privacy";
 
 export function AuthScreen({ driver, onSignedIn }: { driver: PatientDriver; onSignedIn: (u: UserProfile) => void }) {
   const [registering, setRegistering] = useState(false);
@@ -57,7 +59,11 @@ export function AuthScreen({ driver, onSignedIn }: { driver: PatientDriver; onSi
           if (canCreate) {
             // Simple sign-up (round 6): only name and mobile now; the patient completes the details after signing in.
             const { id: _i, accountId: _a, createdAt: _c, ...person } = emptyPerson({ name: name.trim(), mobile: mobile.trim(), relation: "SELF", age: 0 });
-            void go(() => driver.register(email, password, person));
+            void go(async () => {
+              const u = await driver.register(email, password, person);
+              acceptPrivacy(driver, u.uid); // they ticked "I have read the privacy note and I agree"
+              return u;
+            });
           }
         } else if (email.trim()) void go(() => driver.signIn(email.trim(), password));
       }}>
@@ -81,10 +87,7 @@ export function AuthScreen({ driver, onSignedIn }: { driver: PatientDriver; onSi
         {pwHint && <Muted>{pwHint}</Muted>}
         {registering ? (
           <>
-            <label className="check">
-              <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-              <span>I'm happy for the care team to keep my appointments, reports and documents here, only to look after me.</span>
-            </label>
+            <PrivacyConsent checked={consent} onChange={setConsent} />
             <button className="btn btn-wide" disabled={busy || !canCreate}>
               {busy ? "Creating your account…" : "Create my account"}
             </button>

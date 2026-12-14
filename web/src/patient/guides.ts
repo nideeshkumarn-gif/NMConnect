@@ -1,3 +1,4 @@
+import department from "../../../config/department.json";
 // Ported from app/src/main/java/com/nmconnect/data/Guides.kt (keep the two in step).
 // General sample text: the department must review it and replace it with its own approved protocols.
 import type { ServiceType } from "../model";
@@ -246,14 +247,49 @@ export const RadiationSafety = {
 ] as string[],
 };
 
-/** Department details. Replace with the real department's information (same as DepartmentInfo in the app). */
+/**
+ * Department details. The values come from ONE file, config/department.json at the top of the repository,
+ * shared with the Android app. Edit that file, not this object. An empty value means "not given yet":
+ * screens hide that line or button instead of showing a wrong one.
+ */
+const dept = department as Record<string, string>;
 export const DepartmentInfo = {
-  "name": "Department of Nuclear Medicine",
-  "hospital": "Your Hospital Name",
-  "address": "Block C, Ground Floor, Your Hospital, City – PIN",
-  "phone": "+910000000000",
-  "email": "nuclearmedicine@example.org",
-  "hours": "Mon–Sat, 8:00 AM – 4:00 PM. Closed on Sundays and listed holidays.",
-  "mapsQuery": "Nuclear Medicine Department, Your Hospital",
-  "emergency": "For medical emergencies go to the hospital Emergency Department or call your local emergency number."
+  name: dept.name ?? "",
+  hospital: dept.hospital ?? "",
+  address: dept.address ?? "",
+  phone: dept.phone ?? "",
+  email: dept.email ?? "",
+  hours: dept.hours ?? "",
+  mapsQuery: dept.mapsQuery ?? "",
+  mapsUrl: dept.mapsUrl ?? "",
+  latLng: dept.latLng ?? "",
+  emergency: dept.emergency ?? "",
+  /** Shown where the phone number would be until the real one is in config/department.json. */
+  phoneMissing: "Our phone number will be added here soon. Until then, please ask at the Nuclear Medicine reception.",
+  /** e.g. "Department of Nuclear Medicine, Command Hospital (Eastern Command), Kolkata" */
+  fullName: [dept.name, dept.hospital].filter(Boolean).join(", "),
+};
+
+/**
+ * The consent and privacy note patients read and accept when they create an account, and can read again
+ * from More > Settings: privacy. Same text as PrivacyNote in the Android app's Guides.kt. DRAFT: the wording
+ * must be reviewed by the hospital authorities. Raise VERSION when the wording changes in substance, so every
+ * patient sees and accepts it once more.
+ */
+export const PrivacyNote = {
+  VERSION: "2026-12-draft1",
+  title: "Your information and your privacy",
+  intro: "Before you begin, here is how we look after your information. It only takes a minute to read.",
+  sections: [
+    ["What we keep", "Your name and contact details, the details of the patients you add, your scan and visit requests and dates, your reports, the documents and photos you send us, and your messages with the care team."],
+    ["Why we keep it", "Only to look after you: to plan your scans and treatment, remind you about visits, share your reports and stay in touch about your care. We never use it for advertising and we never sell it."],
+    ["Who can see it", "Only the staff of the Department of Nuclear Medicine who look after you. You see only your own account and the patients you have added."],
+    ["How we keep it safe", "Your information is stored securely on servers in India, travels over encrypted connections, and staff must sign in to see it. When staff open a report or document, it is recorded."],
+    ["Correcting or deleting", "If something is wrong, tell us and we will correct it. You can ask us at any time to delete your account and what you have sent through the app. Speak to the department staff or use Contact & directions. The hospital may still need to keep its own medical records, as the law requires."],
+    ["Your rights", "This note follows India's Digital Personal Data Protection Act, 2023. You may withdraw your consent at any time; we will stop using the app for you and your care will simply continue in person. If you are not satisfied with how we handle a request, you may complain to the Data Protection Board of India."],
+    ["Adding family members", "Please add a family member only with their agreement. For a child under 18, a parent or legal guardian should look after the account."],
+  ] as [string, string][],
+  agree: "I have read the privacy note and I agree.",
+  readLink: "Read the privacy note",
+  acceptButton: "I understand and agree",
 };

@@ -216,15 +216,50 @@ object RadiationSafety {
     )
 }
 
-/** Department details. Replace with the real department's information. */
+/**
+ * Department details. The values come from ONE file, config/department.json, shared with the iPhone
+ * web app (app/build.gradle.kts copies them into BuildConfig). Edit that file, not this object.
+ * An empty value means "not given yet": screens hide that line or button instead of showing a wrong one.
+ */
 object DepartmentInfo {
-    const val name = "Department of Nuclear Medicine"
-    const val hospital = "Your Hospital Name"
-    const val address = "Block C, Ground Floor, Your Hospital, City – PIN"
-    const val phone = "+910000000000"
-    const val email = "nuclearmedicine@example.org"
-    const val hours = "Mon–Sat, 8:00 AM – 4:00 PM. Closed on Sundays and listed holidays."
-    /** Opens directions in Google Maps. */
-    const val mapsQuery = "Nuclear Medicine Department, Your Hospital"
-    const val emergency = "For medical emergencies go to the hospital Emergency Department or call your local emergency number."
+    val name: String = com.nmconnect.BuildConfig.DEPT_NAME
+    val hospital: String = com.nmconnect.BuildConfig.DEPT_HOSPITAL
+    val address: String = com.nmconnect.BuildConfig.DEPT_ADDRESS
+    val phone: String = com.nmconnect.BuildConfig.DEPT_PHONE
+    val email: String = com.nmconnect.BuildConfig.DEPT_EMAIL
+    val hours: String = com.nmconnect.BuildConfig.DEPT_HOURS
+    /** Directions: the department's Google Maps link, else a search for [mapsQuery]. */
+    val mapsUrl: String = com.nmconnect.BuildConfig.DEPT_MAPSURL
+    val mapsQuery: String = com.nmconnect.BuildConfig.DEPT_MAPSQUERY
+    val emergency: String = com.nmconnect.BuildConfig.DEPT_EMERGENCY
+
+    /** Shown where the phone number would be until the real one is in config/department.json. */
+    const val phoneMissing = "Our phone number will be added here soon. Until then, please ask at the Nuclear Medicine reception."
+
+    /** e.g. "Department of Nuclear Medicine, Command Hospital (Eastern Command), Kolkata" */
+    val fullName: String get() = listOf(name, hospital).filter { it.isNotBlank() }.joinToString(", ")
+}
+
+/**
+ * The consent and privacy note patients read and accept when they create an account, and can read again
+ * from More > Settings: privacy. DRAFT: the wording must be reviewed by the hospital authorities before it
+ * is relied on. When the wording changes in substance, raise [VERSION] so every patient sees and accepts
+ * it once more. Keep web/src/patient/guides.ts (PrivacyNote) and assets/i18n/<code>.json in step.
+ */
+object PrivacyNote {
+    const val VERSION = "2026-12-draft1"
+    const val title = "Your information and your privacy"
+    const val intro = "Before you begin, here is how we look after your information. It only takes a minute to read."
+    val sections: List<Pair<String, String>> = listOf(
+        "What we keep" to "Your name and contact details, the details of the patients you add, your scan and visit requests and dates, your reports, the documents and photos you send us, and your messages with the care team.",
+        "Why we keep it" to "Only to look after you: to plan your scans and treatment, remind you about visits, share your reports and stay in touch about your care. We never use it for advertising and we never sell it.",
+        "Who can see it" to "Only the staff of the Department of Nuclear Medicine who look after you. You see only your own account and the patients you have added.",
+        "How we keep it safe" to "Your information is stored securely on servers in India, travels over encrypted connections, and staff must sign in to see it. When staff open a report or document, it is recorded.",
+        "Correcting or deleting" to "If something is wrong, tell us and we will correct it. You can ask us at any time to delete your account and what you have sent through the app. Speak to the department staff or use Contact & directions. The hospital may still need to keep its own medical records, as the law requires.",
+        "Your rights" to "This note follows India's Digital Personal Data Protection Act, 2023. You may withdraw your consent at any time; we will stop using the app for you and your care will simply continue in person. If you are not satisfied with how we handle a request, you may complain to the Data Protection Board of India.",
+        "Adding family members" to "Please add a family member only with their agreement. For a child under 18, a parent or legal guardian should look after the account.",
+    )
+    const val agree = "I have read the privacy note and I agree."
+    const val readLink = "Read the privacy note"
+    const val acceptButton = "I understand and agree"
 }

@@ -27,7 +27,7 @@ import com.nmconnect.BuildConfig
  * (for a patient or family) or the staff app (for a colleague).
  */
 object ShareApp {
-    private const val DEPT = "Department of Nuclear Medicine, Command Hospital (EC), Kolkata"
+    private const val DEPT = "Department of Nuclear Medicine, Command Hospital (Eastern Command), Kolkata"
     const val PATIENT_ANDROID = "https://github.com/nideeshkumarn-gif/NMConnect/releases/latest/download/NMConnect.apk"
     const val PATIENT_IPHONE = "https://nmconnect-a2726.web.app/patient/"
     /** Always the newest staff build (publish.yml keeps the "staff-latest" pre-release up to date). */

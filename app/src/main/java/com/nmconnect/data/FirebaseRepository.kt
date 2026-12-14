@@ -385,6 +385,13 @@ class FirebaseRepository : Repository {
         runCatching { col("notifications").document(id).update("read", true).await() }
     }
 
+    override suspend fun recordPrivacyAccepted(version: String) {
+        val uid = auth.currentUser?.uid ?: return
+        runCatching {
+            col("users").document(uid).set(mapOf("privacyNoteVersion" to version, "privacyAcceptedAt" to now()), SetOptions.merge()).await()
+        }
+    }
+
     // ---------- Staff actions ----------
     private suspend fun notify(userId: String, title: String, body: String) {
         if (userId.isBlank()) return // patient added by staff, without the app

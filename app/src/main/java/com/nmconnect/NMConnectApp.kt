@@ -11,6 +11,7 @@ class NMConnectApp : Application() {
         com.nmconnect.ui.common.ThemeSettings.init(this)
         // Language choice is for the patient app only; the staff app stays in English.
         if (BuildConfig.AUDIENCE != "STAFF") com.nmconnect.ui.common.LangSettings.init(this)
+        com.nmconnect.ui.common.PrivacySettings.init(this)
         com.nmconnect.ui.common.SecuritySettings.init(this)
         if (BuildConfig.USE_FIREBASE) setUpDatabasePrivacy()
         repository = if (BuildConfig.USE_FIREBASE) FirebaseRepository() else DemoRepository()

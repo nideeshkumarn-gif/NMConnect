@@ -287,6 +287,8 @@ class DemoRepository : Repository {
 
     override fun storage(): Flow<List<StorageTally>> = storageTally
 
+    override suspend fun recordPrivacyAccepted(version: String) = Unit
+
     override suspend fun markNotificationRead(id: String) {
         notifications.update { l -> l.map { if (it.id == id) it.copy(read = true) else it } }
     }
