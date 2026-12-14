@@ -1,6 +1,7 @@
 package com.nmconnect.ui.staff
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,6 +58,25 @@ object PlanColors {
     val planned = Color(0xFF3F8F5A)
     val unplannedSoft = Color(0x33E8A33D)
     val plannedSoft = Color(0x333F8F5A)
+    // Scan kind, same as the web: blue = PET, magenta = gamma. Distinct from amber, green and violet (suggested).
+    val pet = Color(0xFF2F6FD0)
+    val gamma = Color(0xFFC2418F)
+    val petSoft = Color(0x2E2F6FD0)
+    val gammaSoft = Color(0x2EC2418F)
+}
+
+/** Small "PET" (blue) or "Gamma" (magenta) tag in front of a scan. */
+@Composable
+fun ScanKindTag(type: com.nmconnect.data.ServiceType) {
+    val pet = type.category == com.nmconnect.data.ServiceCategory.PET
+    if (!pet && type.category != com.nmconnect.data.ServiceCategory.GAMMA) return
+    val c = if (pet) PlanColors.pet else PlanColors.gamma
+    Text(
+        if (pet) "PET" else "Gamma",
+        style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.padding(end = 6.dp).clip(RoundedCornerShape(6.dp)).background(if (pet) PlanColors.petSoft else PlanColors.gammaSoft)
+            .border(1.dp, c, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
+    )
 }
 
 enum class PlanState { UNPLANNED, PLANNED }
@@ -95,7 +115,11 @@ fun PlanBadge(a: Appointment, withScan: Boolean = true) {
 
 /** Light shade for every other row, so each patient is easy to pick out. */
 @Composable
-fun ZebraShade(): Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.045f)
+fun ZebraShade(): Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.03f)
+
+/** The patient you last tapped: a clear tint plus outline in the theme colour, never grey like the alternate rows. */
+@Composable
+fun SelectedShade(): Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
 
 /** A coloured bar down the left side of a row. */
 @Composable
@@ -120,6 +144,7 @@ fun PatientBoard(
     // One line per patient; tap a line to open it.
     var compact by rememberSaveable { mutableStateOf(false) }
     var openIds by remember { mutableStateOf(setOf<String>()) }
+    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     val unplanned = planningOrder(appts.filter { planState(it) == PlanState.UNPLANNED })
     val planned = appts.filter { planState(it) == PlanState.PLANNED }.sortedBy { it.dateTime }
     val list = if (show == PlanState.UNPLANNED) unplanned else planned
@@ -133,18 +158,30 @@ fun PatientBoard(
                 label = { Row(verticalAlignment = Alignment.CenterVertically) { PlanDot(PlanColors.planned); Text("Planned ${planned.size}") } })
         }
         FilterChip(compact, { compact = !compact; openIds = emptySet() }, label = { Text("One line each") })
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ScanKindTag(com.nmconnect.data.ServiceType.PET_CT_FDG); Muted("PET-CT   ")
+            ScanKindTag(com.nmconnect.data.ServiceType.BONE_SCAN); Muted("Gamma camera")
+        }
         Muted(if (show == PlanState.UNPLANNED) "Tap “Give a date”, then tap a day in the calendar below." else "Tap “Move”, then tap the new day below. “Unplan” puts the patient back on the unplanned list.")
         if (list.isEmpty()) Muted(if (show == PlanState.UNPLANNED) "Nobody waiting for a date." else "No upcoming planned scans.")
         shown.forEachIndexed { i, a ->
             val p = people.firstOrNull { it.id.isNotEmpty() && it.id == a.personId }
             val planned = planState(a) == PlanState.PLANNED
             val short = compact && a.id !in openIds && a.id != pickingId
-            Box(Modifier.fillMaxWidth().background(if (i % 2 == 1) ZebraShade() else Color.Transparent).padding(vertical = 2.dp)) {
+            val sel = a.id == (pickingId ?: selectedId)
+            val shape = RoundedCornerShape(6.dp)
+            Box(
+                Modifier.fillMaxWidth()
+                    .then(if (sel) Modifier.clip(shape).background(SelectedShade()).border(2.dp, MaterialTheme.colorScheme.primary, shape)
+                    else Modifier.background(if (i % 2 == 1) ZebraShade() else Color.Transparent))
+                    .padding(vertical = 2.dp),
+            ) {
             PlanStripe(if (planned) PlanColors.planned else PlanColors.unplanned) {
                 if (short) Row(
-                    Modifier.fillMaxWidth().clickable { openIds = openIds + a.id }.padding(vertical = 6.dp),
+                    Modifier.fillMaxWidth().clickable { openIds = openIds + a.id; selectedId = a.id }.padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    ScanKindTag(a.type)
                     Text(
                         listOfNotNull(a.patientName, p?.takeIf { it.age > 0 }?.let { "${it.age}/${it.sex.label.first()}" }, a.type.label).joinToString(" · "),
                         fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
@@ -156,13 +193,14 @@ fun PatientBoard(
                     if (a.id == pickingId) Text("Choosing a day…", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
                     PlanPatientRow(vm, a, p) { nav.navigate("details/${a.id}") }
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        ScanKindTag(a.type)
                         PlanBadge(a)
                         if (planned) Muted("  " + Dates.time(a.dateTime))
                     }
                     Row {
-                        if (!planned) Button(onClick = { onPick(a) }, enabled = !busy) { Text("Give a date") }
+                        if (!planned) Button(onClick = { selectedId = a.id; onPick(a) }, enabled = !busy) { Text("Give a date") }
                         if (canMove(a)) {
-                            OutlinedButton(onClick = { onPick(a) }, enabled = !busy) { Text("Move") }
+                            OutlinedButton(onClick = { selectedId = a.id; onPick(a) }, enabled = !busy) { Text("Move") }
                             if (a.source == com.nmconnect.data.PatientSource.OPD) TimeButton(vm, a, busy)
                             UnplanButton(vm, a, busy)
                         }

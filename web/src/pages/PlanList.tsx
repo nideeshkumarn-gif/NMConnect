@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { useCollection } from "../data";
 import {
-  Appointment, Dates, PET_CATEGORY_LABEL, RELATION_LABEL, Person, SERVICE_TYPES, SEX_LABEL, byPriority, isScan, serviceLabel,
+  Appointment, Dates, PET_CATEGORY_LABEL, RELATION_LABEL, Person, SERVICE_TYPES, SEX_LABEL, byPriority, isScan,
 } from "../model";
-import { Card, Empty, Muted, OpenFileButton, PriorityTag, StatusChip } from "../ui";
+import { Card, Empty, Muted, OpenFileButton, PriorityTag, ScanName, StatusChip } from "../ui";
 import { UnplanDialog, dragAppt } from "./Calendar";
 import { PlanState, isFor, planState, usePeople } from "./Patients";
 import { DetailsDialog, MissingTag } from "./ScanDetails";
@@ -34,6 +34,8 @@ export function PatientBoard({ onDragType }: { onDragType: (a: Appointment) => v
   // Compact: one line per patient. Remembered on this computer. A row can be opened on its own.
   const [compact, setCompactState] = useState(() => localStorage.getItem("nm.planCompact") === "1");
   const setCompact = (v: boolean) => { setCompactState(v); localStorage.setItem("nm.planCompact", v ? "1" : "0"); setOpenRows(new Set()); };
+  // The row staff last clicked stays highlighted (accent tint + outline), so it never looks like the grey alternate rows.
+  const [selected, setSelected] = useState<string | null>(null);
   const [openRows, setOpenRows] = useState<Set<string>>(new Set());
   const toggleRow = (id: string) => setOpenRows((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const scans = appts.filter((a) => isScan(a.type) && planState(a) && (filter === "ALL" || SERVICE_TYPES[a.type].category === filter));
@@ -74,7 +76,8 @@ export function PatientBoard({ onDragType }: { onDragType: (a: Appointment) => v
                 const canDrag = st === "unplanned" || (st === "planned" && a.status !== "CHECKED_IN");
                 const short = compact && !openRows.has(a.id);
                 return (
-                  <tr key={a.id} draggable={canDrag} className={`pl-row-${st} ${canDrag ? "draggable" : ""}`} onDragStart={(e) => { dragAppt(e, a); onDragType(a); }}>
+                  <tr key={a.id} draggable={canDrag} className={`pl-row-${st} ${canDrag ? "draggable" : ""} ${selected === a.id ? "row-sel" : ""}`} aria-selected={selected === a.id}
+                    onClick={() => setSelected(a.id)} onDragStart={(e) => { setSelected(a.id); dragAppt(e, a); onDragType(a); }}>
                     <td className="drag-handle" aria-hidden>{canDrag ? "⠿" : ""}</td>
                     <td>
                       {compact && <button className="btn-text row-fold" onClick={() => toggleRow(a.id)} aria-label={short ? "Show details" : "Hide details"}>{short ? "▸" : "▾"}</button>}
@@ -84,7 +87,7 @@ export function PatientBoard({ onDragType }: { onDragType: (a: Appointment) => v
                     </td>
                     <td className="nowrap">{ageSex(p) || <Muted>—</Muted>}</td>
                     <td>{short ? <span className="one-line" title={a.diagnosis}>{a.diagnosis || "—"}</span> : a.diagnosis || <Muted>—</Muted>}</td>
-                    <td>{serviceLabel(a.type)}</td>
+                    <td><ScanName type={a.type} /></td>
                     <td>{pet ? (a.petCategory ? <span className="cat-tag">{PET_CATEGORY_LABEL[a.petCategory]}</span> : <span className="muted">Not set</span>) : <span className="muted">—</span>}</td>
                     <td className="nowrap">
                       {st === "unplanned"

@@ -1,11 +1,23 @@
 import { ReactNode, useEffect, useState } from "react";
 import { useApp } from "./data";
 import type { AppointmentStatus, LocalFile, Source } from "./model";
-import { MAX_FILE_BYTES, SOURCE_LABEL, STATUS_LABEL, serviceGroup, serviceLabel, serviceMatches } from "./model";
+import { MAX_FILE_BYTES, SERVICE_TYPES, SOURCE_LABEL, STATUS_LABEL, serviceGroup, serviceLabel, serviceMatches } from "./model";
 import type { ServiceType } from "./model";
 
 export function StatusChip({ status }: { status: AppointmentStatus }) {
   return <span className={`chip chip-${status.toLowerCase()}`}>{STATUS_LABEL[status]}</span>;
+}
+
+/** Small coloured tag for the scan kind: blue = PET, magenta = gamma. Nothing for OPD, therapy etc. */
+export function ScanKindTag({ type }: { type: ServiceType }) {
+  const c = SERVICE_TYPES[type]?.category;
+  if (c !== "PET" && c !== "GAMMA") return null;
+  return <span className={`kind-tag kind-${c.toLowerCase()}`}>{c === "PET" ? "PET" : "Gamma"}</span>;
+}
+
+/** The scan name with its PET / Gamma tag in front. */
+export function ScanName({ type }: { type: ServiceType }) {
+  return <span className="scan-name"><ScanKindTag type={type} />{serviceLabel(type)}</span>;
 }
 
 export function Card({ children, highlight, className = "" }: { children: ReactNode; highlight?: boolean; className?: string }) {

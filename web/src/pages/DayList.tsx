@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useApp, useCollection } from "../data";
 import { Appointment, Dates, serviceLabel } from "../model";
-import { Card, Empty, Muted, PriorityTag, Section, StatusChip } from "../ui";
+import { Card, Empty, Muted, PriorityTag, ScanName, Section, StatusChip } from "../ui";
 import { MobilityChip, usePeople } from "./Patients";
 import { PublishReport } from "./PublishReport";
 import { NotesButton } from "./Team";
@@ -87,7 +87,7 @@ export function DayList() {
                     {a.status === "CONFIRMED" && a.patientConfirmedAt > 0 && <> <span className="chip chip-completed">Patient confirmed</span></>}
                     {a.notes && <Muted>{a.notes}</Muted>}
                   </td>
-                  <td>{serviceLabel(a.type)}</td>
+                  <td><ScanName type={a.type} /></td>
                   <td>{a.doctorName}</td>
                   <td><StatusChip status={a.status} />{byWhom(a) && <Muted>{byWhom(a)}</Muted>}</td>
                   <td className="actions">{actions(a)} <NotesButton a={a} /></td>
@@ -107,7 +107,7 @@ export function DayList() {
                   <tr key={a.id}>
                     <td className="nowrap">{Dates.date(a.dateTime)}</td>
                     <td><b>{a.patientName}</b></td>
-                    <td>{serviceLabel(a.type)}</td>
+                    <td><ScanName type={a.type} /></td>
                     <td className="actions"><button onClick={() => setReportFor(a)}>Publish report</button></td>
                   </tr>
                 ))}

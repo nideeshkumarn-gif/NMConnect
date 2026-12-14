@@ -51,6 +51,11 @@ export function Planning() {
         <span><i className="pl-dot pl-dot-planned" />Planned: has a date</span>
         <span><i className="pl-dot pl-dot-suggested" />Suggested: FDG date worked out for you, not booked until you confirm</span>
       </div>
+      <div className="pl-legend">
+        <span><i className="kind-tag kind-pet">PET</i>PET-CT scans</span>
+        <span><i className="kind-tag kind-gamma">Gamma</i>Gamma camera scans</span>
+        <span><i className="sel-swatch" />Selected patient (the one you last clicked)</span>
+      </div>
 
       <Section title="Patients" count={waiting.length}>
         <PatientBoard onDragType={(a) => setCalType(a.type)} />
