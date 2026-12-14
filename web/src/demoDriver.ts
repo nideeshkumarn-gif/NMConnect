@@ -1,6 +1,7 @@
 import type { AuditAction, AuditEntry, AuditInfo, Collection, Driver, Row } from "./backend";
 import { Dates, LocalFile, UserProfile } from "./model";
 import type { FileMeta } from "./storage";
+import { addBusyDemo } from "./demoBusy";
 
 /**
  * Sample data in memory, used when no Firebase config is built in. Same sample data as the
@@ -15,7 +16,8 @@ export class DemoDriver implements Driver {
   protected data: Record<Collection, Row[]>;
   protected seq = 0;
 
-  constructor() {
+  /** busy: add about 50 more patients (?demo&busy), to see how full pages look. */
+  constructor(busy = false) {
     const t0 = Date.now();
     this.messages.set("c1", [
       { id: "m1", fromUid: "p2", fromName: "Rahul Menon", fromDoctor: false, kind: "TEXT", text: "Namaste doctor. My PSA was 4.2 before cycle 2 and now it is 6.8. Attaching the report.", fileUrl: "", fileName: "", mime: "", durationSec: 0, advice: null, createdAt: t0 - 7_000_000 },
@@ -203,6 +205,7 @@ export class DemoDriver implements Driver {
         { id: "s2", type: "BONE_SCAN", dateTime: at(4, 10, 30), doctorName: "Dr. S. Iyer", sourceAppointmentId: "y", status: "NEW", claimedBy: "", claimedByName: "", claimedAppointmentId: "", createdAt: now - 1_800_000, notifiedBy: "", notifiedByName: "", notifiedAt: 0, notifiedCount: 0 },
       ],
     };
+    if (busy) addBusyDemo(this.data);
   }
 
   protected emit(col: Collection) {

@@ -97,7 +97,7 @@ export function DayList() {
                     {a.notes && <Muted>{a.notes}</Muted>}
                   </td>
                   <td><ScanName type={a.type} /></td>
-                  <td>{a.doctorName}</td>
+                  <td className="nowrap">{a.doctorName}</td>
                   <td><StatusChip status={a.status} />{byWhom(a) && <Muted>{byWhom(a)}</Muted>}</td>
                   <td className="actions">{actions(a)} <NotesButton a={a} icon /></td>
                 </tr>

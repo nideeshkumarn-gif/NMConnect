@@ -4,7 +4,7 @@ import { awaitingReply } from "./Teleconsult";
 import {
   Appointment, Dates, SERVICE_TYPES, ServiceType, byPriority, dayKind, isScan, isUnplanned, isUrgent, scanDayFor, serviceLabel,
 } from "../model";
-import { Card, Empty, Muted, PriorityTag, Section, StatusChip } from "../ui";
+import { Card, Empty, Muted, PriorityTag, Section, StatusChip, shortDate } from "../ui";
 import { useFollowUpsDue } from "./FollowUps";
 import { MobilityChip, usePeople } from "./Patients";
 import { StorageHomeCard } from "./Storage";
@@ -125,16 +125,15 @@ export function Home() {
           <Section title="Still to come today" count={toCome.length}>
             <Card>
               {toCome.length === 0 ? <Empty>Everyone booked for today has arrived.</Empty> : (
-                <table className="table">
+                <table className="table dense">
                   <tbody>
                     {toCome.slice(0, 8).map((a) => {
                       const p = personOf(a);
                       return (
                         <tr key={a.id}>
                           <td className="nowrap">{Dates.time(a.dateTime)}</td>
-                          <td><b>{a.patientName}</b><PriorityTag a={a} /></td>
-                          <td>{serviceLabel(a.type)}</td>
-                          <td>{p && p.mobility !== "WALKING" ? <MobilityChip m={p.mobility} /> : <StatusChip status={a.status} />}</td>
+                          <td><span className="name-line"><b>{a.patientName}</b><PriorityTag a={a} icons />{p && <MobilityChip m={p.mobility} icon />}</span><span className="muted clip" title={serviceLabel(a.type)}>{serviceLabel(a.type)}</span></td>
+                          <td><StatusChip status={a.status} /></td>
                         </tr>
                       );
                     })}
@@ -148,19 +147,19 @@ export function Home() {
           <Section title="Not yet confirmed by patient" count={soon.length}>
             <Card>
               {soon.length === 0 ? <Empty>Everyone due in the next two days has confirmed.</Empty> : (
-                <table className="table">
+                <table className="table dense">
                   <tbody>
-                    {soon.map((a) => (
+                    {soon.slice(0, 10).map((a) => (
                       <tr key={a.id}>
-                        <td className="nowrap">{Dates.dateTime(a.dateTime)}</td>
-                        <td><b>{a.patientName}</b></td>
-                        <td>{serviceLabel(a.type)}</td>
+                        <td className="nowrap">{shortDate(a.dateTime)} · {Dates.time(a.dateTime)}</td>
+                        <td><b className="nowrap">{a.patientName}</b><span className="muted clip" title={serviceLabel(a.type)}>{serviceLabel(a.type)}</span></td>
                         <td className="nowrap">{personOf(a)?.mobile}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               )}
+              {soon.length > 10 && <Muted>and {soon.length - 10} more. Call them, or see the Planned list in <a href="#planning">Scan planning</a>.</Muted>}
             </Card>
           </Section>
         </div>
@@ -187,13 +186,13 @@ export function Home() {
           <Section title="Ward, ICU and priority requests" count={urgent.length}>
             <Card>
               {urgent.length === 0 ? <Empty>No urgent scan requests waiting.</Empty> : (
-                <table className="table">
+                <table className="table dense">
                   <tbody>
                     {urgent.slice(0, 8).map((a) => (
                       <tr key={a.id}>
-                        <td><b>{a.patientName}</b><PriorityTag a={a} /></td>
-                        <td>{serviceLabel(a.type)}</td>
-                        <td className="nowrap muted">{Dates.date(a.createdAt)}</td>
+                        <td><span className="name-line"><b>{a.patientName}</b><PriorityTag a={a} icons /></span>{a.priorityReason && <span className="muted clip prio-line" title={a.priorityReason}>{a.priorityReason}</span>}</td>
+                        <td><span className="clip" title={serviceLabel(a.type)}>{serviceLabel(a.type)}</span></td>
+                        <td className="nowrap muted" title={`Asked ${Dates.date(a.createdAt)}`}>{shortDate(a.createdAt)}</td>
                       </tr>
                     ))}
                   </tbody>

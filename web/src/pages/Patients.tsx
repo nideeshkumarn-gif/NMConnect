@@ -2,9 +2,10 @@ import { useState } from "react";
 import { useApp, useCollection } from "../data";
 import {
   Appointment, CATEGORY_LABEL, isScan, isUnplanned, Dates, MOBILITY_LABEL, PERSON_CATEGORY_LABEL, Person, RELATION_LABEL, Rules, SERVICE_TYPES,
-  SEX_LABEL, ServiceCategory, ServiceType, Source, serviceLabel,
+  ServiceCategory, ServiceType, Source, serviceLabel,
 } from "../model";
-import { Badge, Card, Chips, Empty, Modal, Muted, PriorityFields, ScanChips, StatusChip } from "../ui";
+import { Badge, Card, Chips, IconButton, Sym, Empty, Modal, Muted, PriorityFields, ScanChips, StatusChip, shortDate } from "../ui";
+import { ageSex } from "./PlanList";
 import { ReceptionAddDialog } from "./ScanDetails";
 import { LinkBanner, LinkDialog, LinkedNote } from "./Linking";
 
@@ -57,8 +58,8 @@ export function PlanBadge({ a }: { a: Appointment }) {
   const st = planState(a);
   if (!st) return null;
   return st === "unplanned"
-    ? <span className="pl-badge pl-unplanned" title={serviceLabel(a.type)}>Unplanned · {serviceLabel(a.type)}</span>
-    : <span className="pl-badge pl-planned" title={serviceLabel(a.type)}>{Dates.date(a.dateTime)} · {serviceLabel(a.type)}</span>;
+    ? <span className="pl-badge pl-unplanned" title={`Not planned yet · ${serviceLabel(a.type)}`}>Unplanned · {serviceLabel(a.type)}</span>
+    : <span className="pl-badge pl-planned" title={`${Dates.dateTime(a.dateTime)} · ${serviceLabel(a.type)}`}>{shortDate(a.dateTime)} · {serviceLabel(a.type)}</span>;
 }
 
 export function Patients() {
@@ -96,42 +97,52 @@ export function Patients() {
           <button className={filter === "planned" ? "on" : ""} onClick={() => setFilter("planned")}><span className="pl-dot pl-dot-planned" />Planned {count("planned")}</button>
         </div>
       </div>
+      <div className="pl-legend pt-legend" aria-label="Key to symbols">
+        <span><Badge sym="wheelchair" tone="warn" label="Wheelchair" />Wheelchair</span>
+        <span><Badge sym="bed" tone="bad" label="Bed-ridden" />Bed-ridden</span>
+        <span><Badge sym="reception" tone="info" label="Added at reception, no app yet" />Added at reception, no app yet</span>
+        <span><i className="legend-sym"><Sym name="link" /></i>Link to app</span>
+      </div>
       <Card>
         {loading ? <Empty>Loading…</Empty> : shown.length === 0 ? <Empty>No patients found.</Empty> : (
-          <div className="table-scroll"><table className="table">
-            <thead><tr><th>Name</th><th>Sex / age</th><th>Mobility</th><th>Category</th><th>Mobile</th><th>Hospital ID</th><th>Scan</th><th>Visits</th><th /></tr></thead>
+          <div className="table-scroll"><table className="table dense">
+            <thead><tr><th>Name</th><th>Age</th><th>Category</th><th>Mobile / ID</th><th>Scan</th><th>Visits</th><th /></tr></thead>
             <tbody>
               {shown.map((p) => {
                 const k = personKey(p);
                 const history = appts.filter((a) => isFor(a, p)).sort((a, b) => (b.dateTime || Infinity) - (a.dateTime || Infinity));
                 const scans = scansOf(p);
                 const tone = scans.some((a) => planState(a) === "unplanned") ? "pl-row-unplanned" : scans.length ? "pl-row-planned" : "";
+                const reception = p.addedByStaff && !p.accountId;
+                const service = p.category !== "CIVIL" ? [p.servingRank, p.relation === "SELF" ? "" : p.servingName].filter(Boolean).join(" ") : "";
+                const unit = [p.serviceNumber && `No. ${p.serviceNumber}`, p.unit].filter(Boolean).join(" · ");
                 return [
                   <tr key={k} className={tone}>
-                    <td className="pt-name"><b>{p.name}</b>{p.relation !== "SELF" && <Muted>{RELATION_LABEL[p.relation]} of {p.servingName || "account holder"}</Muted>}{p.addedByStaff && !p.accountId && (
-                      <div className="muted">Added at reception · no app yet <button className="btn-text" onClick={() => setLinkFor(p)} title="The patient has the app now: add these records to it">Link to app</button></div>
-                    )}
-                    {p.linkedAccountId && <LinkedNote rec={p} />}
-                    {mergedOf(p).map((r) => <LinkedNote key={r.id} rec={r} label={`Reception record "${r.name}" joined`} />)}</td>
-                    <td className="nowrap">{p.sex !== "OTHER" ? SEX_LABEL[p.sex] : ""}{p.age ? ` · ${p.age}` : ""}</td>
-                    <td><MobilityChip m={p.mobility} /></td>
-                    <td className="pt-cat">
-                      {PERSON_CATEGORY_LABEL[p.category]}{(p.servingRank || p.servingName) && p.category !== "CIVIL" && <Muted>{[p.servingRank, p.servingName].filter(Boolean).join(" ")}</Muted>}
-                      {(p.serviceNumber || p.unit) && <Muted>{[p.serviceNumber && `No. ${p.serviceNumber}`, p.unit].filter(Boolean).join(" · ")}</Muted>}
+                    <td className="pt-name">
+                      <span className="name-line"><b>{p.name}</b><MobilityChip m={p.mobility} icon />{reception && <Badge sym="reception" tone="info" label="Added at reception, no app yet" />}</span>
+                      {p.relation !== "SELF" && <span className="muted clip">{RELATION_LABEL[p.relation]} of {p.servingName || "account holder"}</span>}
+                      {p.linkedAccountId && <LinkedNote rec={p} />}
+                      {mergedOf(p).map((r) => <LinkedNote key={r.id} rec={r} label={`Reception record "${r.name}" joined`} />)}</td>
+                    <td className="nowrap">{ageSex(p)}</td>
+                    <td className="pt-cat" title={[PERSON_CATEGORY_LABEL[p.category], service, unit].filter(Boolean).join(" · ")}>
+                      <span className="clip">{PERSON_CATEGORY_LABEL[p.category]}{service && <span className="muted"> · {service}</span>}</span>
+                      {unit && <span className="muted clip">{unit}</span>}
                     </td>
-                    <td className="nowrap">{p.mobile}</td>
-                    <td className="nowrap">{p.hospitalId}</td>
+                    <td className="nowrap">{p.mobile}{p.hospitalId && <span className="muted clip">{p.hospitalId}</span>}</td>
                     <td className="pt-scan">{scans.map((a) => <div key={a.id}><PlanBadge a={a} /></div>)}</td>
                     <td>
                       <button className="btn-text" onClick={() => setOpen(open === k ? null : k)}>
                         {history.length} {open === k ? "▴" : "▾"}
                       </button>
                     </td>
-                    <td className="actions"><button onClick={() => setScheduleFor(p)}>Schedule</button></td>
+                    <td className="actions">
+                      {reception && <IconButton sym="link" label="Link to app: the patient has the app now, add these records to it" onClick={() => setLinkFor(p)} />}
+                      <button className="btn-sm" onClick={() => setScheduleFor(p)}>Schedule</button>
+                    </td>
                   </tr>,
                   open === k && (
                     <tr key={k + "h"} className="row-sub">
-                      <td colSpan={9}>
+                      <td colSpan={7}>
                         {history.length === 0 ? <Muted>No appointments yet.</Muted> : history.map((a) => (
                           <div key={a.id} className="hist">
                             <span className="nowrap">{a.dateTime ? Dates.dateTime(a.dateTime) : "Date not planned yet"}</span>

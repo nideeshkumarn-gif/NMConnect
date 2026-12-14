@@ -126,14 +126,14 @@ function SlotRow({ slot, waiting, appts }: { slot: OpenSlot; waiting: Appointmen
   const isNew = slot.status === "NEW";
   return (
     <tr className={slot.status === "CLAIMED" ? "row-hl" : ""}>
-      <td className="nowrap">{Dates.dateTime(slot.dateTime)}</td>
-      <td>{serviceLabel(slot.type)}</td>
+      <td className="nowrap" title={Dates.dateTime(slot.dateTime)}>{shortDate(slot.dateTime)} · {Dates.time(slot.dateTime)}</td>
+      <td style={{ minWidth: 130 }}>{serviceLabel(slot.type)}</td>
       <td>
         {slot.status === "CLAIMED"
           ? <><b>{slot.claimedByName}</b> would like this time</>
           : isNew
-            ? <span className="chip chip-requested">Free · not notified yet · {waiting.length} waiting</span>
-            : <span className="chip chip-confirmed">Open · {waiting.length} waiting</span>}
+            ? <><span className="chip chip-requested">Free · not notified yet</span> <span className="muted nowrap">{waiting.length} waiting</span></>
+            : <><span className="chip chip-confirmed">Open</span> <span className="muted nowrap">{waiting.length} waiting</span></>}
         {slot.notifiedAt > 0 && <div><Muted>Notified by {slot.notifiedByName || "staff"} at {Dates.time(slot.notifiedAt)}, {Dates.date(slot.notifiedAt)} · {slot.notifiedCount} told</Muted></div>}
       </td>
       <td className="actions">

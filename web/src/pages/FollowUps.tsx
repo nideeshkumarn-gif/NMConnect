@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useApp, useCollection, useReplies } from "../data";
 import { Appointment, Dates, FollowUp, FollowUpRequest, Messages, isScan, serviceLabel } from "../model";
-import { Card, Chips, Empty, Modal, Muted, OpenFileButton, readFile } from "../ui";
+import { Card, Chips, Empty, Modal, Muted, OpenFileButton, readFile, shortDate } from "../ui";
 
 /** Scans done this long ago without any follow-up record are suggested for a first follow-up. */
 const FIRST_AFTER_DAYS = 7;
@@ -54,7 +54,7 @@ export function FollowUps() {
       </p>
       <Card>
         {rows.length === 0 ? <Empty>{tab === "due" ? "Nothing due. Well done." : "None."}</Empty> : (
-          <table className="table">
+          <div className="table-scroll"><table className="table dense fu-table">
             <thead><tr><th>Patient</th><th>Scan</th><th>Histopathology</th><th>Investigations</th><th>Present condition</th><th>Next</th><th /></tr></thead>
             <tbody>
               {rows.map((r) => {
@@ -62,23 +62,23 @@ export function FollowUps() {
                 const type = r.f?.type || r.a?.type;
                 return (
                   <tr key={r.key}>
-                    <td><b>{name}</b>{r.f?.reason && <Muted>{r.f.source === "REPORTER" ? "From reporting: " : ""}{r.f.reason}</Muted>}{r.f && <Muted>Updated {Dates.date(r.f.updatedAt)}{r.f.updatedBy ? ` by ${r.f.updatedBy}` : ""}</Muted>}</td>
-                    <td>{type ? serviceLabel(type) : ""}{r.a?.dateTime ? <Muted>{Dates.date(r.a.dateTime)}</Muted> : null}</td>
+                    <td><b className="nowrap">{name}</b>{r.f?.reason && <span className="muted clip" title={r.f.reason}>{r.f.source === "REPORTER" ? "From reporting: " : ""}{r.f.reason}</span>}{r.f && <span className="muted clip" title={`Updated ${Dates.dateTime(r.f.updatedAt)}${r.f.updatedBy ? ` by ${r.f.updatedBy}` : ""}`}>Updated {shortDate(r.f.updatedAt)}{r.f.updatedBy ? ` · ${r.f.updatedBy}` : ""}</span>}</td>
+                    <td style={{ minWidth: 120 }}>{type ? serviceLabel(type) : ""}{r.a?.dateTime ? <span className="muted clip nowrap">Scan {shortDate(r.a.dateTime)}</span> : null}</td>
                     <td>{r.f?.histopathStatus || <Muted>—</Muted>}</td>
                     <td>{r.f?.investigations || <Muted>—</Muted>}</td>
                     <td>{r.f?.presentCondition || <Muted>—</Muted>}</td>
-                    <td className="nowrap">{r.f?.nextDate ? Dates.date(r.f.nextDate) : r.f ? "" : <span className="chip chip-requested">First follow-up</span>}</td>
+                    <td className="nowrap">{r.f?.nextDate ? shortDate(r.f.nextDate) : r.f ? "" : <span className="chip chip-requested">First follow-up</span>}</td>
                     <td className="actions">
                       {r.a && (
-                        <button className="btn-outline" disabled={busy} onClick={() => setAsking(r.a!)}>Ask patient</button>
+                        <button className="btn-sm btn-outline" disabled={busy} onClick={() => setAsking(r.a!)}>Ask patient</button>
                       )}
-                      <button onClick={() => setEditing(r)}>Update</button>
+                      <button className="btn-sm" onClick={() => setEditing(r)}>Update</button>
                     </td>
                   </tr>
                 );
               })}
             </tbody>
-          </table>
+          </table></div>
         )}
       </Card>
       </>}

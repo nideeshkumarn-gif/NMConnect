@@ -186,7 +186,7 @@ label.check { display: flex; gap: 8px; align-items: center; font-size: 0.9rem; c
 .empty { color: var(--muted); padding: 22px 4px; text-align: center; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
 .grid .card { margin: 0; display: flex; flex-direction: column; gap: 3px; }
-.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; align-items: start; }
+.two-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 26px; align-items: start; }
 .two-col .section { margin-top: 0; }
 @media (max-width: 1000px) { .two-col { grid-template-columns: 1fr; } }
 
@@ -533,7 +533,7 @@ button.team-post:disabled { opacity: 1; cursor: default; }
 }
 @media print { html, body, .shell { background: #fff !important; } }
 .pt-scan { min-width: 170px; }
-.pt-scan .pl-badge { white-space: normal; margin: 1px 0; }
+.pt-scan .pl-badge { margin: 1px 0; max-width: 260px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 .cat-tag { display: inline-block; border-radius: 6px; padding: 1px 8px; font-size: 0.8rem; font-weight: 600; background: var(--second-soft); color: var(--second); white-space: nowrap; }
 .time-edit { width: 140px; padding: 4px 8px; font-weight: 600; }
 .notes-btn { padding: 4px 10px; font-size: 0.82rem; }
@@ -636,3 +636,40 @@ label.check input { margin-top: 3px; }
 .link-check { display: flex; gap: 10px; align-items: flex-start; margin: 14px 0 6px; }
 .link-check input { margin-top: 4px; width: auto; }
 .link-note { margin-top: 2px; }
+
+/* Compact tables for long lists (OPD & requests, Patients, Follow-ups): one short line per row, so a full day fits on screen. */
+.table.dense td { padding: 7px 8px; font-size: 0.92rem; }
+.table.dense th { padding: 2px 8px 8px; }
+.table.dense td .muted { font-size: 0.84rem; }
+.table .wrap-cell { min-width: 160px; max-width: 340px; }
+.table .note-cell { width: 22%; }
+.table .note-cell input { min-width: 110px; width: 100%; padding: 5px 8px; font-size: 0.88rem; }
+.table .clip { display: block; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.table .name-line { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.table .prio-line { max-width: 220px; }
+.req-what { margin-top: 3px; font-size: 0.88rem; }
+.table .name-line .badge { margin-left: 0; }
+.pt-legend { margin: 10px 0 12px; }
+.pt-scan .pl-badge { max-width: 210px; }
+.pt-cat .clip { max-width: 210px; }
+.pt-name .clip { max-width: 190px; }
+.pt-scan .pl-badge { max-width: 190px; }
+.pt-name .clip { max-width: 170px; }
+.fu-table .clip { max-width: 180px; }
+/* On a phone, dense tables become one small block per row (no sideways scrolling to reach the buttons). */
+@media (max-width: 700px) {
+  .table.dense thead { display: none; }
+  .table.dense, .table.dense tbody, .table.dense tr, .table.dense td { display: block; width: auto; }
+  .table.dense tr { border-bottom: 1px solid var(--line); padding: 8px 0 8px 8px; }
+  .table.dense tr:last-child { border-bottom: none; }
+  .table.dense td { border: none; padding: 1px 4px; white-space: normal; }
+  .table.dense td.actions { text-align: left; padding-top: 6px; }
+  .table.dense td:empty { display: none; }
+  .table.dense .clip, .table.dense .wrap-cell { max-width: none; min-width: 0; }
+  .table.dense tr.pl-row-unplanned { box-shadow: inset 4px 0 0 var(--pl-unplanned); }
+  .table.dense tr.pl-row-planned { box-shadow: inset 4px 0 0 var(--pl-planned); }
+  .table.dense tr > td:first-child { box-shadow: none; }
+}
+.table .name-line .prio { flex-wrap: nowrap; margin-left: 2px; }
+.two-col .table .clip { max-width: 200px; }
+@media (max-width: 1320px) { .two-col .table .clip { max-width: 150px; } }
