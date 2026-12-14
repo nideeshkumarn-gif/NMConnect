@@ -261,10 +261,12 @@ export const DepartmentInfo = {
   email: dept.email ?? "",
   hours: dept.hours ?? "",
   mapsQuery: dept.mapsQuery ?? "",
+  mapsUrl: dept.mapsUrl ?? "",
+  latLng: dept.latLng ?? "",
   emergency: dept.emergency ?? "",
   /** Shown where the phone number would be until the real one is in config/department.json. */
   phoneMissing: "Our phone number will be added here soon. Until then, please ask at the Nuclear Medicine reception.",
-  /** "Department of Nuclear Medicine, Command Hospital (EC), Kolkata" */
+  /** e.g. "Department of Nuclear Medicine, Command Hospital (Eastern Command), Kolkata" */
   fullName: [dept.name, dept.hospital].filter(Boolean).join(", "),
 };
 

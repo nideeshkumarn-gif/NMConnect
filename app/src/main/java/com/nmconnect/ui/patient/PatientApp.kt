@@ -889,7 +889,7 @@ private fun ContactScreen(padding: PaddingValues) {
                     OutlinedButton(onClick = { openUrl(context, "mailto:${DepartmentInfo.email}") }, modifier = Modifier.fillMaxWidth()) { Text("Email") }
                 }
                 OutlinedButton(
-                    onClick = { openUrl(context, "https://www.google.com/maps/search/?api=1&query=" + android.net.Uri.encode(DepartmentInfo.mapsQuery)) },
+                    onClick = { openUrl(context, DepartmentInfo.mapsUrl.ifBlank { "https://www.google.com/maps/search/?api=1&query=" + android.net.Uri.encode(DepartmentInfo.mapsQuery) }) },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Directions") }
             }

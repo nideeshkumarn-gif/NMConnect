@@ -228,14 +228,15 @@ object DepartmentInfo {
     val phone: String = com.nmconnect.BuildConfig.DEPT_PHONE
     val email: String = com.nmconnect.BuildConfig.DEPT_EMAIL
     val hours: String = com.nmconnect.BuildConfig.DEPT_HOURS
-    /** Opens directions in Google Maps. */
+    /** Directions: the department's Google Maps link, else a search for [mapsQuery]. */
+    val mapsUrl: String = com.nmconnect.BuildConfig.DEPT_MAPSURL
     val mapsQuery: String = com.nmconnect.BuildConfig.DEPT_MAPSQUERY
     val emergency: String = com.nmconnect.BuildConfig.DEPT_EMERGENCY
 
     /** Shown where the phone number would be until the real one is in config/department.json. */
     const val phoneMissing = "Our phone number will be added here soon. Until then, please ask at the Nuclear Medicine reception."
 
-    /** "Department of Nuclear Medicine, Command Hospital (EC), Kolkata" */
+    /** e.g. "Department of Nuclear Medicine, Command Hospital (Eastern Command), Kolkata" */
     val fullName: String get() = listOf(name, hospital).filter { it.isNotBlank() }.joinToString(", ")
 }
 

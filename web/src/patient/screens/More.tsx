@@ -149,7 +149,9 @@ export function ContactScreen() {
         ? <a className="btn btn-wide" href={`tel:${DepartmentInfo.phone.replace(/[^\d+]/g, "")}`}>Call the department</a>
         : <Muted>{DepartmentInfo.phoneMissing}</Muted>}
       {DepartmentInfo.email && <a className="btn-outline btn-wide" href={`mailto:${DepartmentInfo.email}`}>Email</a>}
-      <a className="btn-outline btn-wide" target="_blank" rel="noopener" href={`https://maps.apple.com/?q=${encodeURIComponent(DepartmentInfo.mapsQuery)}`}>Directions</a>
+      <a className="btn-outline btn-wide" target="_blank" rel="noopener" href={DepartmentInfo.latLng
+        ? `https://maps.apple.com/?ll=${DepartmentInfo.latLng}&q=${encodeURIComponent(DepartmentInfo.name)}`
+        : `https://maps.apple.com/?q=${encodeURIComponent(DepartmentInfo.mapsQuery)}`}>Directions</a>
       <Muted>{DepartmentInfo.emergency}</Muted>
     </div>
   );

@@ -15,7 +15,7 @@ describe("privacy note", () => {
 
 describe("department details", () => {
   it("come from config/department.json and never show the old made-up contacts", () => {
-    expect(DepartmentInfo.fullName).toBe("Department of Nuclear Medicine, Command Hospital (EC), Kolkata");
+    expect(DepartmentInfo.fullName).toBe("Department of Nuclear Medicine, Command Hospital (Eastern Command), Kolkata");
     expect(DepartmentInfo.phone).not.toContain("0000000000");
     expect(DepartmentInfo.email).not.toContain("example.org");
   });
