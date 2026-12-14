@@ -87,33 +87,9 @@ enum class PlanState { UNPLANNED, PLANNED }
 
 private val shortDateFmt = java.time.format.DateTimeFormatter.ofPattern("EEE d MMM")
 
-/**
- * Short symbols for the one-line rows: ICU / Ward pill, ⚑ priority reason, ⚠ count of missing details.
- * Screen readers hear the words; the full text shows when the row is opened.
- */
+/** Short symbols for the one-line rows (ICU, Ward, priority, wheelchair / bed-ridden, missing details). See Symbols.kt. */
 @Composable
-fun FlagSymbols(a: Appointment, p: Person?) {
-    val src = a.source
-    if (src != com.nmconnect.data.PatientSource.OPD) {
-        val icu = src == com.nmconnect.data.PatientSource.ICU
-        Text(
-            if (icu) "ICU" else "Ward", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
-            color = if (icu) MaterialTheme.colorScheme.error else PlanColors.unplannedInk,
-            modifier = Modifier.padding(start = 4.dp).clip(RoundedCornerShape(50))
-                .background(if (icu) MaterialTheme.colorScheme.errorContainer else PlanColors.unplannedSoft).padding(horizontal = 6.dp, vertical = 1.dp)
-                .semantics { contentDescription = if (icu) "ICU patient" else "Ward patient" },
-        )
-    }
-    if (a.priorityReason.isNotBlank()) Text(
-        "⚑", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(start = 4.dp).semantics { contentDescription = "Priority: ${a.priorityReason}" },
-    )
-    val miss = missingDetails(a, p)
-    if (miss.isNotEmpty()) Text(
-        "⚠${miss.size}", style = MaterialTheme.typography.labelMedium, color = PlanColors.unplannedInk, fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(start = 4.dp).semantics { contentDescription = "Missing: ${miss.joinToString()}" },
-    )
-}
+fun FlagSymbols(a: Appointment, p: Person?) = PatientSymbols(a, p)
 
 /** Unplanned = scan request with no date yet; planned = scan with a date today or later, not yet done. */
 fun planState(a: Appointment): PlanState? {
@@ -205,12 +181,14 @@ fun PatientBoard(
                 label = { Row(verticalAlignment = Alignment.CenterVertically) { PlanDot(PlanColors.planned); Text("Planned ${planned.size}") } })
         }
         FilterChip(!compact, { compact = !compact; openIds = emptySet() }, label = { Text("Show all details") })
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ScanKindTag(com.nmconnect.data.ServiceType.PET_CT_FDG)
-            ScanKindTag(com.nmconnect.data.ServiceType.BONE_SCAN)
-            Muted("  ⚑ priority   ⚠ missing details")
-        }
-        Muted(if (show == PlanState.UNPLANNED) "Tap “Give a date”, then tap a day in the calendar below." else "Tap “Move”, then tap the new day below. “Unplan” puts the patient back on the unplanned list.")
+        SymbolKey(
+            listOf(
+                KeyItem("PET", custom = { ScanKindTag(com.nmconnect.data.ServiceType.PET_CT_FDG) }),
+                KeyItem("Gamma", custom = { ScanKindTag(com.nmconnect.data.ServiceType.BONE_SCAN) }),
+            ) + patientKey + KeyItem("Missing details", Syms.missing, SymTone.WARN),
+            help = if (show == PlanState.UNPLANNED) "Tap a line to open it. Tap “Give a date”, then tap a day in the calendar below."
+            else "Tap a line to open it. Tap “Move”, then tap the new day below. “Unplan” puts the patient back on the unplanned list.",
+        )
         if (list.isEmpty()) Muted(if (show == PlanState.UNPLANNED) "Nobody waiting for a date." else "No upcoming planned scans.")
         shown.forEachIndexed { i, a ->
             val p = people.firstOrNull { it.id.isNotEmpty() && it.id == a.personId }
