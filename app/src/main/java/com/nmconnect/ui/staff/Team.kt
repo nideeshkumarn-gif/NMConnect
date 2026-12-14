@@ -152,11 +152,19 @@ val LocalStaffNav = staticCompositionLocalOf<NavHostController?> { null }
 
 /** "Staff notes (2)" button for any appointment card (planned or still waiting). */
 @Composable
-fun NotesButton(a: Appointment) {
+fun NotesButton(a: Appointment, icon: Boolean = false, hideIfNone: Boolean = false) {
     val team = LocalTeam.current ?: return
     val nav = LocalStaffNav.current ?: return
     val notes by team.notes.collectAsStateWithLifecycle()
     val n = notes.count { it.appointmentId == a.id }
+    if (hideIfNone && n == 0) return
+    if (icon) {
+        val last = notes.filter { it.appointmentId == a.id }.maxByOrNull { it.createdAt }
+        SymButton(Syms.note, if (last == null) "Add a staff note" else "$n staff note${if (n == 1) "" else "s"}. Last: ${last.authorName}: ${last.text}", n) {
+            nav.navigate("notes/${a.id}")
+        }
+        return
+    }
     TextButton(onClick = { nav.navigate("notes/${a.id}") }) {
         Text(if (n == 0) "Add staff note" else "Staff notes ($n)")
     }
