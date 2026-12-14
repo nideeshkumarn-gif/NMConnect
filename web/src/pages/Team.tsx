@@ -278,7 +278,7 @@ export function TeamBoard() {
   );
 }
 
-const PATIENT_TEXT = `NMConnect, from the Department of Nuclear Medicine, Command Hospital (EC), Kolkata.
+const PATIENT_TEXT = `NMConnect, from the Department of Nuclear Medicine, Command Hospital (Eastern Command), Kolkata.
 Ask for scans, see your visit dates, get gentle reminders and your reports, all on your phone.
 
 Android phone: https://github.com/nideeshkumarn-gif/NMConnect/releases/latest/download/NMConnect.apk
@@ -287,7 +287,7 @@ Android phone: https://github.com/nideeshkumarn-gif/NMConnect/releases/latest/do
 iPhone: https://nmconnect-a2726.web.app/patient/
 (open in Safari, tap Share, then "Add to Home Screen")`;
 
-const STAFF_TEXT = `NMConnect Staff, for the team at the Department of Nuclear Medicine, Command Hospital (EC), Kolkata.
+const STAFF_TEXT = `NMConnect Staff, for the team at the Department of Nuclear Medicine, Command Hospital (Eastern Command), Kolkata.
 
 Android app: https://github.com/nideeshkumarn-gif/NMConnect/releases/download/staff-latest/NMConnect-Staff.apk
 On a computer: https://nmconnect-a2726.web.app/
