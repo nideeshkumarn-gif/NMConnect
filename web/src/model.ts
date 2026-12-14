@@ -12,6 +12,10 @@ export interface UserProfile {
   role: Role;
   /** Hospital registration number (MRN / UHID). */
   hospitalId: string;
+  /** Staff job title key (see staffRoles.ts), e.g. "DOCTOR". Staff only. */
+  staffRole?: string;
+  /** Admin rights: manage staff, read the access log, archive reports. Staff only. */
+  admin?: boolean;
 }
 
 export type ServiceCategory = "PET" | "GAMMA" | "THERAPY" | "OPD";
@@ -120,6 +124,8 @@ export interface Appointment {
   priorityReason: string;
   /** When the patient confirmed from the 2-day reminder, 0 = not yet. */
   patientConfirmedAt: number;
+  /** uid of the staff member who last changed the status (check-in, done…). "" if unknown. */
+  statusBy?: string;
   /** Scan details staff fill in for the reporting worklist (round 5). */
   diagnosis: string;
   indication: string;

@@ -10,6 +10,10 @@ data class UserProfile(
     val role: Role = Role.PATIENT,
     /** Hospital registration number (MRN / UHID). */
     val hospitalId: String = "",
+    /** Staff job title key (StaffRoles), e.g. "DOCTOR". Staff only. */
+    val staffRole: String = "",
+    /** Admin rights: manage staff. Staff only; set by another Admin or in the Firebase console. */
+    val admin: Boolean = false,
 )
 
 enum class ServiceCategory(val label: String) {
@@ -130,6 +134,8 @@ data class Appointment(
     val notBefore: Long = 0L,
     /** Days the patient can't come, local midnight each. */
     val unavailableDates: List<Long> = emptyList(),
+    /** uid of the staff member who last changed the status (check-in, done…). "" if unknown. */
+    val statusBy: String = "",
 ) {
     /** True for a patient added by staff who has no app account (no notifications). */
     val hasAccount: Boolean get() = patientId.isNotBlank()

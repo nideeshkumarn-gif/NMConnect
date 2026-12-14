@@ -158,11 +158,12 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   EXPORT_WORKLIST: "Exported a worklist",
   PRINT_SCHEDULE: "Printed a schedule",
   EXPORT_LIST: "Exported a list",
+  STAFF_CHANGE: "Changed staff access",
 };
 
 /** Who on the staff opened patients' files or took lists out of the app. Nobody can edit or delete entries. */
 function AccessLog() {
-  const { driver } = useApp();
+  const { driver, user } = useApp();
   const { rows: patients } = useCollection("users");
   const nameOf = (uid?: string) => (uid && patients.find((p) => p.uid === uid)?.name) || "";
   const [rows, setRows] = useState<AuditEntry[] | null>(null);
@@ -177,10 +178,12 @@ function AccessLog() {
     <Section title="Access log">
       <Card>
         <Muted>
-          Every time someone on the staff opens a patient's report or document, exports a worklist or prints a schedule,
-          it is written here with their name and the time. Entries can't be changed or deleted.
+          Every time someone on the staff opens a patient's report or document, exports a worklist, prints a schedule
+          or changes who is on the staff, it is written here with their name and the time. Entries can't be changed or deleted.
         </Muted>
-        {!open ? (
+        {!user.admin ? (
+          <Muted>Only an Admin can read the access log.</Muted>
+        ) : !open ? (
           <div className="row"><button className="btn-outline" onClick={() => setOpen(true)}>Show the latest 200</button></div>
         ) : error ? (
           <Empty>The access log isn't switched on yet. Publish the new database rules (see the update notes) and it will start filling in.</Empty>

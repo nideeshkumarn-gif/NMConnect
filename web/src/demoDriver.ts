@@ -52,6 +52,14 @@ export class DemoDriver implements Driver {
         { id: "p1", uid: "p1", name: p1, email: "patient@demo", phone: "+919000000001", role: "PATIENT", hospitalId: "NM-2026-0142" },
         { id: "p3", uid: "p3", name: "Lakshmi Nair", email: "lakshmi@demo", phone: "+91 90000 00003", role: "PATIENT", hospitalId: "NM-2026-0203" },
         { id: "p2", uid: "p2", name: p2, email: "rahul@demo", phone: "+91 90000 00002", role: "PATIENT", hospitalId: "NM-2026-0188" },
+        // Staff logins (job titles: staffRoles.ts). staff@demo is the Admin.
+        { id: "s1", uid: "s1", name: "Dept. Front Desk", email: "staff@demo", role: "STAFF", staffRole: "RECEPTION", admin: true },
+        { id: "s2", uid: "s2", name: "Dr. S. Iyer", email: "iyer@demo", role: "STAFF", staffRole: "DOCTOR", admin: true },
+        { id: "s3", uid: "s3", name: "Sr. Mary Thomas", email: "mary@demo", role: "STAFF", staffRole: "NURSING_OFFICER" },
+        { id: "s4", uid: "s4", name: "Arun Kumar", email: "arun@demo", role: "STAFF", staffRole: "TECHNOLOGIST" },
+        { id: "s5", uid: "s5", name: "Dr. K. Rao", email: "rao@demo", role: "STAFF", staffRole: "DOCTOR" },
+        { id: "s6", uid: "s6", name: "Priya Das", email: "priya@demo", role: "FORMER_STAFF", staffRole: "TECHNOLOGIST" },
+        { id: "s7", uid: "s7", name: "Ravi Menon", email: "ravi@demo", phone: "+91 90000 00007", role: "PATIENT", hospitalId: "" },
       ],
       appointments: [
         { id: "a1", personId: "pp1", patientConfirmedAt: now, patientId: "p1", patientName: p1, type: "PET_CT_FDG", dateTime: at(3, 9, 30), doctorName: "Dr. K. Rao", status: "CONFIRMED", notes: "Bring previous CT CD", queueNumber: 0, createdAt: now },
@@ -60,7 +68,7 @@ export class DemoDriver implements Driver {
         { id: "a4", personId: "pp2", patientConfirmedAt: now, patientId: "p2", patientName: p2, type: "THYROID_SCAN", dateTime: at(0, 10, 30), doctorName: "Dr. S. Iyer", status: "CONFIRMED", notes: "", queueNumber: 0, createdAt: now },
         { id: "a5", personId: "pp2", patientId: "p2", patientName: p2, type: "OPD_CONSULT", dateTime: at(2, 11, 30), doctorName: "", status: "REQUESTED", notes: "Follow-up after Lu-177 cycle 2", queueNumber: 0, createdAt: now },
         { id: "a6", personId: "pp1", patientId: "p1", patientName: p1, type: "RENAL_DTPA", dateTime: at(1, 11, 30), doctorName: "", status: "CANCELLED", notes: "Gamma camera under maintenance", queueNumber: 0, createdAt: now },
-        { id: "a7", personId: "pp1", patientId: "p1", patientName: p1, type: "PET_CT_PSMA", dateTime: at(0, 8, 30), doctorName: "Dr. K. Rao", status: "CHECKED_IN", notes: "", queueNumber: 1, createdAt: now },
+        { id: "a7", personId: "pp1", patientId: "p1", patientName: p1, type: "PET_CT_PSMA", dateTime: at(0, 8, 30), doctorName: "Dr. K. Rao", status: "CHECKED_IN", statusBy: "s4", notes: "", queueNumber: 1, createdAt: now },
         { id: "a9", personId: "pp1b", patientId: "p1", patientName: "Suresh Sharma", source: "OPD", type: "BONE_SCAN", dateTime: 0, doctorName: "", status: "REQUESTED", notes: "Known Ca breast, staging", queueNumber: 0, createdAt: now - 3 * 86_400_000, requisitionUrl: "fs://demo-form", requisitionName: "Requisition_bone.pdf" },
         { id: "a10", personId: "pp2", source: "WARD", priorityReason: "Pre-surgery staging, surgery on Monday", patientId: "p2", patientName: p2, type: "BONE_SCAN", dateTime: 0, doctorName: "", status: "REQUESTED", notes: "", queueNumber: 0, createdAt: now - 86_400_000, requisitionUrl: "fs://demo-form", requisitionName: "Bone scan form.jpg" },
         { id: "a11", personId: "pp3", patientId: "p3", patientName: "Lakshmi Nair", type: "BONE_SCAN", dateTime: 0, doctorName: "", status: "REQUESTED", notes: "Prostate Ca, PSA rising", queueNumber: 0, createdAt: now - 3_600_000, requisitionUrl: "fs://demo-form", requisitionName: "IMG_2041.jpg" },
@@ -124,13 +132,13 @@ export class DemoDriver implements Driver {
       notifications: [],
       staffNotes: [
         { id: "sn1", appointmentId: "a10", personId: "pp2", patientName: p2, about: "Bone scan (whole body) · not planned yet",
-          text: "Surgery is on Monday. @Arun Kumar (technologist) can we fit him in on Friday morning?", authorUid: "s2", authorName: "Dr. S. Iyer", mentions: ["s4"], createdAt: now - 3 * 3_600_000 },
+          text: "Surgery is on Monday. @Arun Kumar can we fit him in on Friday morning?", authorUid: "s2", authorName: "Dr. S. Iyer", mentions: ["s4"], createdAt: now - 3 * 3_600_000 },
       ],
       teamPosts: [
         { id: "tp1", kind: "ANNOUNCEMENT", text: "Gamma camera service visit on Thursday, 9 to 11 AM. Please don't plan gamma scans in that window.",
           authorUid: "s2", authorName: "Dr. S. Iyer", mentions: [], createdAt: now - 26 * 3_600_000, lastActivityAt: now - 20 * 3_600_000, commentCount: 1, answered: false },
         { id: "tp2", kind: "QUESTION", text: "Has the new Tc-99m generator arrived? @Sr. Mary Thomas",
-          authorUid: "s4", authorName: "Arun Kumar (technologist)", mentions: ["s3"], createdAt: now - 5 * 3_600_000, lastActivityAt: now - 5 * 3_600_000, commentCount: 0, answered: false },
+          authorUid: "s4", authorName: "Arun Kumar", mentions: ["s3"], createdAt: now - 5 * 3_600_000, lastActivityAt: now - 5 * 3_600_000, commentCount: 0, answered: false },
       ],
       people: [
         xp("x101", "Vikram Singh", "MALE", 61, "VETERAN", "Hav (Retd)", "Vikram Singh", "SELF", "+91 90000 01101", "4 Sikh"),
@@ -202,7 +210,7 @@ export class DemoDriver implements Driver {
 
   async signIn(email: string) {
     if (email.trim().toLowerCase() !== "staff@demo") throw new Error("Demo mode: sign in as staff@demo with any password.");
-    this.user = { uid: "s1", name: "Dept. Front Desk", email: "staff@demo", phone: "", role: "STAFF", hospitalId: "" };
+    this.user = { uid: "s1", name: "Dept. Front Desk", email: "staff@demo", phone: "", role: "STAFF", hospitalId: "", staffRole: "RECEPTION", admin: true };
     this.authCbs.forEach((cb) => cb(this.user));
     return this.user;
   }
@@ -217,7 +225,9 @@ export class DemoDriver implements Driver {
   }
 
   listen(col: Collection, cb: (rows: Row[]) => void, _onError?: (e: Error) => void, filter?: [string, string]) {
-    const wrapped = (rows: Row[]) => cb(filter ? rows.filter((r) => r[filter[0]] === filter[1]) : rows);
+    // Like the live database: "users" lists patients only (staff come from listenStaff).
+    const own = (rows: Row[]) => (col === "users" ? rows.filter((r) => r.role === "PATIENT") : rows);
+    const wrapped = (rows: Row[]) => cb(own(filter ? rows.filter((r) => r[filter[0]] === filter[1]) : rows));
     if (!this.listeners.has(col)) this.listeners.set(col, new Set());
     this.listeners.get(col)!.add(wrapped);
     queueMicrotask(() => wrapped(this.data[col].map((r) => ({ ...r }))));
@@ -268,13 +278,22 @@ export class DemoDriver implements Driver {
     await this.update(col, id, { ...extra, [field]: Number(row?.[field] ?? 0) + by });
   }
 
-  listenStaff(cb: (rows: Row[]) => void) {
-    queueMicrotask(() => cb([
-      { id: "s1", uid: "s1", name: "Dept. Front Desk" }, { id: "s2", uid: "s2", name: "Dr. S. Iyer" },
-      { id: "s3", uid: "s3", name: "Sr. Mary Thomas" }, { id: "s4", uid: "s4", name: "Arun Kumar (technologist)" },
-      { id: "s5", uid: "s5", name: "Dr. K. Rao" },
-    ]));
-    return () => {};
+  listenStaff(cb: (rows: Row[]) => void, _onError?: (e: Error) => void, includeFormer = false) {
+    const keep = includeFormer ? ["STAFF", "FORMER_STAFF"] : ["STAFF"];
+    const wrapped = (rows: Row[]) => cb(rows.filter((r) => keep.includes(String(r.role))));
+    if (!this.listeners.has("users")) this.listeners.set("users", new Set());
+    this.listeners.get("users")!.add(wrapped);
+    queueMicrotask(() => wrapped(this.data.users.map((r) => ({ ...r }))));
+    return () => void this.listeners.get("users")!.delete(wrapped);
+  }
+
+  async findUserByEmail(email: string) {
+    const r = this.data.users.find((u) => String(u.email).toLowerCase() === email.trim().toLowerCase());
+    return r ? { ...r } : null;
+  }
+
+  currentUser() {
+    return this.user;
   }
 
   async get(col: Collection, id: string) {
@@ -289,6 +308,11 @@ export class DemoDriver implements Driver {
   async update(col: Collection, id: string, patch: Record<string, unknown>) {
     this.data[col] = this.data[col].map((r) => (r.id === id ? { ...r, ...patch } : r));
     this.emit(col);
+    if (col === "users" && this.user && id === this.user.uid) {
+      const u = this.user;
+      this.user = { ...u, staffRole: String(patch.staffRole ?? u.staffRole ?? ""), admin: patch.admin === undefined ? u.admin : patch.admin === true };
+      this.authCbs.forEach((cb) => cb(this.user));
+    }
   }
 
   async set(col: Collection, id: string | null, data: Record<string, unknown>) {

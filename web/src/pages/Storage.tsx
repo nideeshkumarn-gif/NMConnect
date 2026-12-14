@@ -226,7 +226,7 @@ export function Storage() {
               </div>
               <div className="row">
                 <button
-                  disabled={busy || days.seen < 30 || days.unseen < days.seen || (days.seen === tally.archiveAfterDays && days.unseen === tally.archiveUnopenedAfterDays)}
+                  disabled={!user.admin || busy || days.seen < 30 || days.unseen < days.seen || (days.seen === tally.archiveAfterDays && days.unseen === tally.archiveUnopenedAfterDays)}
                   onClick={() => {
                     const patch = { archiveAfterDays: days.seen, archiveUnopenedAfterDays: days.unseen };
                     run(() => (exists ? driver.update("appMeta", META, patch) : driver.set("appMeta", META, { ...tally, ...patch })), "Saved.");
@@ -235,7 +235,8 @@ export function Storage() {
                   Save
                 </button>
               </div>
-              <Muted>Nothing is ever removed by itself. Staff download the archive, save it, and then confirm.</Muted>
+              <Muted>Nothing is ever removed by itself. An Admin downloads the archive, saves it, and then confirms.</Muted>
+              {!user.admin && <Muted>Only an Admin can change these or archive reports.</Muted>}
             </Card>
           </Section>
         </div>
@@ -287,7 +288,9 @@ export function Storage() {
                   ))}
                 </tbody>
               </table>
-              <div className="archive-steps">
+              {!user.admin ? (
+                <Muted>Only an Admin can archive reports. Any staff member can still send an archived report back when a patient asks.</Muted>
+              ) : <div className="archive-steps">
                 <div className={`archive-step ${packed ? "done" : ""}`}>
                   <b>Step 1. Download the archive</b>
                   <Muted>One .zip file with the {chosen.length} PDF{chosen.length === 1 ? "" : "s"} and an index.csv (patient, hospital ID, scan, dates). Uses about {chosen.length * 3} reads.</Muted>
@@ -313,7 +316,7 @@ export function Storage() {
                   </div>
                 )}
                 {progress && <Muted>{progress}</Muted>}
-              </div>
+              </div>}
             </>
           )}
         </Card>

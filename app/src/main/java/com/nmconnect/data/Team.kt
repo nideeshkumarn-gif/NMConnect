@@ -19,8 +19,21 @@ import kotlinx.coroutines.tasks.await
  * Schema: /mnt/project-files/schema/firestore-schema-round7.md
  */
 
-data class StaffMember(val uid: String, val name: String) {
+/**
+ * A staff login. [staffRole] is the job title key (StaffRoles); [role] is "STAFF", or "FORMER_STAFF" when an Admin
+ * removed the access (only in [TeamStore.allStaff]).
+ */
+data class StaffMember(
+    val uid: String,
+    val name: String,
+    val staffRole: String = "",
+    val email: String = "",
+    val role: String = "STAFF",
+    val admin: Boolean = false,
+    val updatedBy: String = "",
+) {
     val first: String get() = name.trim().ifBlank { "Colleague" }
+    val title: String get() = StaffRoles.label(staffRole)
 }
 
 /** A staff note on one appointment. */
@@ -85,6 +98,14 @@ interface TeamStore {
     suspend fun setAnswered(post: TeamPost, answered: Boolean): Result<Unit>
     suspend fun deletePost(post: TeamPost): Result<Unit>
 
+    // Staff management (Admin only; the database rules refuse anyone else).
+    /** Staff and former staff (access removed), for the Admin's Staff & roles screen. */
+    fun allStaff(): Flow<List<StaffMember>>
+    /** The account with this email (any role), or null. */
+    suspend fun findByEmail(email: String): Result<StaffMember?>
+    /** Changes role ("STAFF" / "FORMER_STAFF"), job title or admin rights, and writes it in the access log. */
+    suspend fun changeStaff(me: UserProfile, target: StaffMember, role: String? = null, staffRole: String? = null, admin: Boolean? = null, detail: String): Result<Unit>
+
     companion object {
         val instance: TeamStore by lazy {
             if (com.nmconnect.BuildConfig.USE_FIREBASE) FirebaseTeamStore() else DemoTeamStore()
@@ -115,9 +136,38 @@ class FirebaseTeamStore : TeamStore {
         awaitClose { reg.remove() }
     }
 
-    override fun staff() = listen(col("users").whereEqualTo("role", Role.STAFF.name)) {
-        StaffMember(it.id, it.getString("name").orEmpty().ifBlank { it.getString("email").orEmpty().substringBefore("@") })
-    }.map { l -> l.sortedBy { it.name.lowercase() } }
+    private fun DocumentSnapshot.toMember() = StaffMember(
+        id, getString("name").orEmpty().ifBlank { getString("email").orEmpty().substringBefore("@") }, getString("staffRole").orEmpty(),
+        getString("email").orEmpty(), getString("role").orEmpty(), getBoolean("admin") == true, getString("staffUpdatedBy").orEmpty(),
+    )
+
+    override fun staff() = listen(col("users").whereEqualTo("role", Role.STAFF.name)) { it.toMember() }
+        .map { l -> l.sortedBy { it.name.lowercase() } }
+
+    override fun allStaff() = listen(col("users").whereIn("role", listOf("STAFF", "FORMER_STAFF"))) { it.toMember() }
+        .map { l -> l.sortedBy { it.name.lowercase() } }
+
+    override suspend fun findByEmail(email: String) = runCatching {
+        val e = email.trim()
+        listOf(e, e.lowercase()).distinct().firstNotNullOfOrNull { v ->
+            col("users").whereEqualTo("email", v).limit(1).get().await().documents.firstOrNull()?.toMember()
+        }
+    }
+
+    override suspend fun changeStaff(me: UserProfile, target: StaffMember, role: String?, staffRole: String?, admin: Boolean?, detail: String) = runCatching {
+        val data = mutableMapOf<String, Any>("staffUpdatedAt" to now(), "staffUpdatedBy" to me.name)
+        role?.let { data["role"] = it }
+        staffRole?.let { data["staffRole"] = it }
+        admin?.let { data["admin"] = it }
+        if (role == "FORMER_STAFF") data["admin"] = false
+        col("users").document(target.uid).update(data).await()
+        runCatching {
+            col("auditLog").add(
+                mapOf("action" to "STAFF_CHANGE", "byUid" to me.uid, "byName" to me.name, "at" to FieldValue.serverTimestamp(), "detail" to "${target.name}: $detail")
+            ).await()
+        }
+        Unit
+    }
 
     override fun notes() = listen(col("staffNotes")) { it.toNote() }.map { l -> l.sortedByDescending { it.createdAt } }
 
@@ -206,14 +256,15 @@ class DemoTeamStore : TeamStore {
     private val hour = 3_600_000L
     private val staffList = MutableStateFlow(
         listOf(
-            StaffMember("s1", "Dr. K. Rao"), StaffMember("s2", "Dr. S. Iyer"), StaffMember("s3", "Sr. Mary Thomas"),
-            StaffMember("s4", "Arun Kumar (technologist)"), StaffMember("s5", "Priya (front desk)"),
+            StaffMember("s1", "Dr. K. Rao", "DOCTOR", "staff@demo", admin = true), StaffMember("s2", "Dr. S. Iyer", "DOCTOR", "iyer@demo"),
+            StaffMember("s3", "Sr. Mary Thomas", "NURSING_OFFICER", "mary@demo"), StaffMember("s4", "Arun Kumar", "TECHNOLOGIST", "arun@demo"),
+            StaffMember("s5", "Priya", "RECEPTION", "priya@demo"), StaffMember("s6", "Ravi Menon", "TECHNOLOGIST", "ravi@demo", role = "FORMER_STAFF"),
         )
     )
     private val noteList = MutableStateFlow(
         listOf(
             StaffNote("n1", "a10", "pp2", "Rahul Menon", "Bone scan (whole body) · not planned yet",
-                "Surgery is on Monday. @Arun Kumar (technologist) can we fit him in on Friday morning?", "s2", "Dr. S. Iyer", listOf("s4"), now - 3 * hour),
+                "Surgery is on Monday. @Arun Kumar can we fit him in on Friday morning?", "s2", "Dr. S. Iyer", listOf("s4"), now - 3 * hour),
         )
     )
     private val postList = MutableStateFlow(
@@ -221,16 +272,33 @@ class DemoTeamStore : TeamStore {
             TeamPost("t1", PostKind.ANNOUNCEMENT, "Gamma camera service visit on Thursday, 9 to 11 AM. Please don't plan gamma scans in that window.",
                 "s1", "Dr. K. Rao", emptyList(), now - 26 * hour, now - 20 * hour, 1),
             TeamPost("t2", PostKind.QUESTION, "Has the new batch of Tc-99m generator arrived? @Sr. Mary Thomas",
-                "s4", "Arun Kumar (technologist)", listOf("s3"), now - 5 * hour, now - 5 * hour, 0),
+                "s4", "Arun Kumar", listOf("s3"), now - 5 * hour, now - 5 * hour, 0),
         )
     )
     private val commentMap = MutableStateFlow(
-        mapOf("t1" to listOf(TeamComment("c1", "Noted. I'll move Thursday's thyroid scans to Friday.", "s5", "Priya (front desk)", emptyList(), now - 20 * hour)))
+        mapOf("t1" to listOf(TeamComment("c1", "Noted. I'll move Thursday's thyroid scans to Friday.", "s5", "Priya", emptyList(), now - 20 * hour)))
     )
     private var seq = 0
     private fun id() = "demo${++seq}"
 
-    override fun staff(): Flow<List<StaffMember>> = staffList
+    override fun staff(): Flow<List<StaffMember>> = staffList.map { l -> l.filter { it.role == "STAFF" } }
+    override fun allStaff(): Flow<List<StaffMember>> = staffList
+
+    override suspend fun findByEmail(email: String) = runCatching {
+        staffList.value.firstOrNull { it.email.equals(email.trim(), ignoreCase = true) }
+            ?: if (email.trim().equals("patient@demo", ignoreCase = true)) StaffMember("p1", "Anita Sharma", email = "patient@demo", role = "PATIENT") else null
+    }
+
+    override suspend fun changeStaff(me: UserProfile, target: StaffMember, role: String?, staffRole: String?, admin: Boolean?, detail: String) = runCatching {
+        val known = staffList.value.any { it.uid == target.uid }
+        val base = if (known) staffList.value else staffList.value + target
+        staffList.value = base.map {
+            if (it.uid != target.uid) it else it.copy(
+                role = role ?: it.role, staffRole = staffRole ?: it.staffRole,
+                admin = if (role == "FORMER_STAFF") false else admin ?: it.admin, updatedBy = me.name,
+            )
+        }.sortedBy { it.name.lowercase() }
+    }
     override fun notes(): Flow<List<StaffNote>> = noteList.map { l -> l.sortedByDescending { it.createdAt } }
 
     override suspend fun addNote(me: UserProfile, appointment: Appointment, text: String, tagged: List<StaffMember>) = runCatching {

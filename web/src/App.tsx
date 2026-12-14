@@ -13,6 +13,8 @@ import { Home } from "./pages/Home";
 import { Planning } from "./pages/Planning";
 import { Reports } from "./pages/Reports";
 import { Storage } from "./pages/Storage";
+import { StaffAdmin } from "./pages/StaffAdmin";
+import { staffRoleLabel } from "./staffRoles";
 import { Teleconsult, awaitingReply } from "./pages/Teleconsult";
 import { Therapy } from "./pages/Therapy";
 import { Requests } from "./pages/Requests";
@@ -32,6 +34,7 @@ const PAGES = {
   team: { label: "Team board", Page: TeamBoard },
   documents: { label: "Documents", Page: Documents },
   storage: { label: "Storage & archive", Page: Storage },
+  staff: { label: "Staff & roles", Page: StaffAdmin },
   manage: { label: "Settings", Page: Manage },
 } as const;
 type PageKey = keyof typeof PAGES;
@@ -210,7 +213,7 @@ function Shell({ driver, user }: { driver: Driver; user: UserProfile }) {
           </div>
           <Nav page={page} />
           <div className="side-foot">
-            <div className="who"><b>{user.name || user.email}</b><small>{user.email}</small></div>
+            <div className="who"><b>{user.name || user.email}</b>{(user.staffRole || user.admin) && <small>{[staffRoleLabel(user.staffRole), user.admin ? "Admin" : ""].filter(Boolean).join(" · ")}</small>}<small>{user.email}</small></div>
             <ShareAppButton />
             <button className="btn-outline" onClick={() => driver.signOut()}>Sign out</button>
           </div>
@@ -244,7 +247,7 @@ function Nav({ page }: { page: PageKey }) {
   };
   return (
     <nav>
-      {(Object.keys(PAGES) as PageKey[]).map((k) => (
+      {(Object.keys(PAGES) as PageKey[]).filter((k) => k !== "staff" || user.admin).map((k) => (
         <a key={k} href={`#${k}`} className={k === page ? "on" : ""} title={PAGES[k].label}>
           <Icon name={k} />
           <span className="nav-label">{PAGES[k].label}</span>

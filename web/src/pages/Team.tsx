@@ -3,7 +3,7 @@ import { useApp, useCollection } from "../data";
 import type { Appointment } from "../model";
 import { Dates } from "../model";
 import {
-  KIND_LABEL, PostKind, Seen, StaffMember, Team, TeamPost, activity, keptMentions, useComments, useNotes, usePosts, useStaffList,
+  KIND_LABEL, PostKind, Seen, StaffMember, Team, TeamPost, activity, keptMentions, titleOf, useComments, useNotes, usePosts, useStaffList,
 } from "../team";
 import { Card, Empty, Modal, Muted } from "../ui";
 
@@ -22,6 +22,12 @@ export function MentionText({ text, staff }: { text: string; staff: StaffMember[
 }
 
 /** A text box where typing "@" suggests colleagues to tag. */
+/** "Arun Kumar · Technologist": a name with the colleague's job title, quieter. */
+export function Who({ uid, name, staff, you }: { uid: string; name: string; staff: StaffMember[]; you?: boolean }) {
+  const t = titleOf(staff, uid);
+  return <><b>{you ? "You" : name}</b>{t && !you && <span className="job"> · {t}</span>}</>;
+}
+
 function MentionBox({ placeholder, button, onSend }: {
   placeholder: string; button: string; onSend: (text: string, tagged: StaffMember[]) => Promise<boolean>;
 }) {
@@ -59,7 +65,7 @@ function MentionBox({ placeholder, button, onSend }: {
       {suggestions.length > 0 && (
         <div className="chips">
           <Muted>Tag:</Muted>
-          {suggestions.map((m) => <button type="button" key={m.uid} className="choice" onClick={() => pick(m)}>{m.name}</button>)}
+          {suggestions.map((m) => <button type="button" key={m.uid} className="choice" onClick={() => pick(m)}>{m.name}{titleOf(staff, m.uid) && <span className="job"> · {titleOf(staff, m.uid)}</span>}</button>)}
         </div>
       )}
       <div className="row between" style={{ marginTop: 8 }}>
@@ -81,7 +87,7 @@ export function StaffNotes({ a }: { a: Appointment }) {
       <Muted>Only staff can see these. Type @ to tag a colleague; they get a notification in the staff app.</Muted>
       {notes.map((x) => (
         <div key={x.id} className={`bubble ${x.authorUid === user.uid ? "mine" : ""}`}>
-          <b>{x.authorUid === user.uid ? "You" : x.authorName}</b>
+          <div><Who uid={x.authorUid} name={x.authorName} staff={staff} you={x.authorUid === user.uid} /></div>
           <MentionText text={x.text} staff={staff} />
           <div className="row between" style={{ marginTop: 2 }}>
             <Muted>{Dates.dateTime(x.createdAt)}</Muted>
@@ -99,9 +105,10 @@ export function NotesButton({ a }: { a: Appointment }) {
   const [open, setOpen] = useState(false);
   const notes = useNotes().filter((x) => x.appointmentId === a.id);
   const last = notes[0];
+  const staff = useStaffList();
   return (
     <>
-      <button className="btn-outline notes-btn" onClick={() => setOpen(true)} title={last ? `${last.authorName}: ${last.text}` : "Add a staff note"}>
+      <button className="btn-outline notes-btn" onClick={() => setOpen(true)} title={last ? `${[last.authorName, titleOf(staff, last.authorUid)].filter(Boolean).join(" · ")}: ${last.text}` : "Add a staff note"}>
         💬 {notes.length ? `Notes (${notes.length})` : "Note"}
       </button>
       {open && <Modal title={`Staff notes: ${a.patientName}`} onClose={() => setOpen(false)}><StaffNotes a={a} /></Modal>}
@@ -116,7 +123,7 @@ function PostCard({ p, staff, isNew, onOpen }: { p: TeamPost; staff: StaffMember
         <span className={`chip ${p.kind === "QUESTION" ? (p.answered ? "chip-completed" : "chip-requested") : "chip-confirmed"}`}>
           {p.kind === "QUESTION" && p.answered ? "Answered ✓" : KIND_LABEL[p.kind]}
         </span>
-        <b>{p.authorName}</b>
+        <span><Who uid={p.authorUid} name={p.authorName} staff={staff} /></span>
       </div>
       <MentionText text={p.text} staff={staff} />
       <Muted>{Dates.dateTime(p.createdAt)} · {p.commentCount === 0 ? "no comments yet" : p.commentCount === 1 ? "1 comment" : `${p.commentCount} comments`}</Muted>
@@ -145,7 +152,7 @@ function PostDialog({ p, onClose }: { p: TeamPost; onClose: () => void }) {
       {comments.length === 0 && <Muted>{p.kind === "QUESTION" ? "No answers yet." : "No comments yet."}</Muted>}
       {comments.map((c) => (
         <div key={c.id} className={`bubble ${c.authorUid === user.uid ? "mine" : ""}`}>
-          <b>{c.authorUid === user.uid ? "You" : c.authorName}</b>
+          <div><Who uid={c.authorUid} name={c.authorName} staff={staff} you={c.authorUid === user.uid} /></div>
           <MentionText text={c.text} staff={staff} />
           <Muted>{Dates.dateTime(c.createdAt)}</Muted>
         </div>
@@ -254,7 +261,7 @@ export function TeamBoard() {
                 <button type="button" key={x.id} className="card team-post" onClick={() => a && setNotesFor(a)} disabled={!a}>
                   <div className="row" style={{ marginTop: 0 }}><b>{x.patientName}</b><Muted>{x.about}</Muted></div>
                   <MentionText text={x.text} staff={staff} />
-                  <Muted>{x.authorName} · {Dates.dateTime(x.createdAt)}</Muted>
+                  <Muted>{[x.authorName, titleOf(staff, x.authorUid), Dates.dateTime(x.createdAt)].filter(Boolean).join(" · ")}</Muted>
                 </button>
               );
             })}

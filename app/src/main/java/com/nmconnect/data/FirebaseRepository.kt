@@ -401,7 +401,10 @@ class FirebaseRepository : Repository {
 
     override suspend fun updateAppointmentStatus(appointment: Appointment, status: AppointmentStatus, queueNumber: Int): Result<Unit> = runCatching {
         if (status == AppointmentStatus.CANCELLED) openSlotFor(appointment)
-        col("appointments").document(appointment.id).update(mapOf("status" to status.name, "queueNumber" to queueNumber)).await()
+        col("appointments").document(appointment.id).update(
+            // statusBy: who made the change, so the day list can show "Checked in by Arun · Technologist".
+            mapOf("status" to status.name, "queueNumber" to queueNumber, "statusBy" to (_currentUser.value?.uid ?: ""), "statusAt" to now())
+        ).await()
         Messages.statusMessage(appointment.copy(queueNumber = queueNumber), status)?.let { (t, b) -> notify(appointment.patientId, t, b) }
         if (status == AppointmentStatus.CONFIRMED && appointment.isPlanned) Messages.wardNote(appointment)?.let { (t, b) -> notify(appointment.patientId, t, b) }
     }
@@ -679,6 +682,7 @@ private fun UserProfile.toMap() = mapOf(
 )
 private fun DocumentSnapshot.toUser() = UserProfile(
     id, str("name"), str("email"), str("phone"), enumOr(getString("role"), Role.PATIENT), str("hospitalId"),
+    str("staffRole"), getBoolean("admin") == true,
 )
 
 private fun Appointment.toMap() = mapOf(
@@ -698,6 +702,7 @@ private fun DocumentSnapshot.toAppointment() = Appointment(
     str("diagnosis"), str("indication"), str("referrerName"), str("referrerRank"), str("referrerSpeciality"), str("previousScanId"),
     str("petCategory"), long("dischargeBy"), long("notBefore"),
     (get("unavailableDates") as? List<*>).orEmpty().mapNotNull { (it as? Number)?.toLong() },
+    str("statusBy"),
 )
 
 private fun OpenSlot.toMap() = mapOf(

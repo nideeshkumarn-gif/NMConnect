@@ -45,19 +45,33 @@ export class FirebaseDriver implements Driver {
     return {
       uid, name: String(d.name ?? ""), email: String(d.email ?? ""), phone: String(d.phone ?? ""),
       role: d.role === "STAFF" ? "STAFF" : "PATIENT", hospitalId: String(d.hospitalId ?? ""),
+      staffRole: String(d.staffRole ?? ""), admin: d.admin === true,
     };
   }
 
   onAuth(cb: (user: UserProfile | null) => void) {
-    return onAuthStateChanged(this.auth, async (u) => {
+    let stopOwn = () => {};
+    const stopAuth = onAuthStateChanged(this.auth, async (u) => {
+      stopOwn();
       if (!u) return cb(null);
       const p = await this.profile(u.uid).catch(() => null);
-      if (p?.role === "STAFF") { this.me = p; cb(p); }
-      else {
+      if (p?.role === "STAFF") {
+        this.me = p; cb(p);
+        // Follow the own profile, so a new job title or admin rights show at once, and a removed staff
+        // member is signed out straight away (the database already refuses them).
+        stopOwn = onSnapshot(doc(this.db, "users", u.uid), (snap) => {
+          if (!snap.exists() || snap.metadata.hasPendingWrites) return;
+          const d = snap.data();
+          if (d.role !== "STAFF") { this.signOut(); return; }
+          const next = { ...p, ...this.me, name: String(d.name ?? ""), staffRole: String(d.staffRole ?? ""), admin: d.admin === true };
+          if (next.staffRole !== this.me?.staffRole || next.admin !== this.me?.admin || next.name !== this.me?.name) { this.me = next; cb(next); }
+        }, () => undefined);
+      } else {
         await signOut(this.auth);
         cb(null);
       }
     });
+    return () => { stopOwn(); stopAuth(); };
   }
 
   async signIn(email: string, password: string) {
@@ -157,12 +171,26 @@ export class FirebaseDriver implements Driver {
     return updateDoc(doc(this.db, col, id), { ...extra, [field]: increment(by) });
   }
 
-  listenStaff(cb: (rows: Row[]) => void, onError: (e: Error) => void) {
+  listenStaff(cb: (rows: Row[]) => void, onError: (e: Error) => void, includeFormer = false) {
     return onSnapshot(
-      query(collection(this.db, "users"), where("role", "==", "STAFF")),
+      query(collection(this.db, "users"), includeFormer ? where("role", "in", ["STAFF", "FORMER_STAFF"]) : where("role", "==", "STAFF")),
       (snap) => cb(snap.docs.map((d) => ({ ...d.data(), id: d.id, uid: d.id }))),
       onError,
     );
+  }
+
+  async findUserByEmail(email: string) {
+    const e = email.trim();
+    // Emails are saved as typed at sign-up, so try it as typed and in small letters.
+    for (const v of [...new Set([e, e.toLowerCase()])]) {
+      const snap = await getDocs(query(collection(this.db, "users"), where("email", "==", v), limit(1)));
+      if (!snap.empty) return { ...snap.docs[0].data(), id: snap.docs[0].id, uid: snap.docs[0].id };
+    }
+    return null;
+  }
+
+  currentUser() {
+    return this.me;
   }
 
   async get(col: Collection, id: string) {

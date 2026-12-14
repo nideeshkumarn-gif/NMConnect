@@ -8,14 +8,35 @@ service cloud.firestore {
       return signedIn() &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'STAFF';
     }
+    // Admin rights (users/{uid}.admin == true on a STAFF account): manage staff, read the access log.
+    // The first Admin is set by hand in the Firebase console (see docs/FIREBASE_SETUP.md).
+    function isAdmin() {
+      return isStaff() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('admin', false) == true;
+    }
     function ownsExisting() { return signedIn() && resource.data.patientId == request.auth.uid; }
     function ownsNew() { return signedIn() && request.resource.data.patientId == request.auth.uid; }
 
     match /users/{uid} {
+      // An Admin gives or removes staff access, sets job titles and admin rights. Only those fields, and an
+      // Admin can't take away their own staff access or admin rights (so the department is never locked out).
+      function adminChangesStaff(target) {
+        let after = request.resource.data;
+        return isAdmin() &&
+          after.diff(resource.data).affectedKeys().hasOnly(['role', 'staffRole', 'admin', 'staffUpdatedAt', 'staffUpdatedBy']) &&
+          after.role in ['STAFF', 'FORMER_STAFF'] &&
+          after.get('staffRole', '') is string && after.get('admin', false) is bool &&
+          (after.role == 'STAFF' || after.get('admin', false) == false) &&
+          (target != request.auth.uid || (after.role == 'STAFF' && after.get('admin', false) == true));
+      }
+
       allow read: if signedIn() && (request.auth.uid == uid || isStaff());
       // Patients register themselves; nobody can make themselves staff from the app.
       allow create: if signedIn() && request.auth.uid == uid && request.resource.data.role == 'PATIENT';
-      allow update: if signedIn() && request.auth.uid == uid && request.resource.data.role == resource.data.role;
+      // Own profile: never the staff fields (role, job title, admin rights).
+      allow update: if (signedIn() && request.auth.uid == uid &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'staffRole', 'admin'])) ||
+        adminChangesStaff(uid);
       allow delete: if false;
     }
 
@@ -202,10 +223,10 @@ service cloud.firestore {
     // Audit log: who on the staff opened or exported patient files and lists. Append-only:
     // staff add entries in their own name with the server's time; nobody can change or delete them.
     match /auditLog/{id} {
-      allow read: if isStaff();
+      allow read: if isAdmin();
       allow create: if isStaff() && request.resource.data.byUid == request.auth.uid &&
         request.resource.data.at == request.time &&
-        request.resource.data.action in ['VIEW_FILE', 'EXPORT_WORKLIST', 'PRINT_SCHEDULE', 'EXPORT_LIST'] &&
+        request.resource.data.action in ['VIEW_FILE', 'EXPORT_WORKLIST', 'PRINT_SCHEDULE', 'EXPORT_LIST', 'STAFF_CHANGE'] &&
         request.resource.data.keys().hasOnly(['action', 'byUid', 'byName', 'at', 'fileRef', 'fileName', 'patientId', 'detail']);
       allow update, delete: if false;
     }

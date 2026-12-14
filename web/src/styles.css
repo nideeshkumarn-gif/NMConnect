@@ -533,3 +533,4 @@ label.check { display: flex; gap: 8px; align-items: flex-start; font-weight: 600
 label.check input { margin-top: 3px; }
 .btn-danger { background: var(--bad); color: #fff; }
 .btn-danger:hover:not(:disabled) { background: var(--bad); filter: brightness(1.1); }
+.job { color: var(--muted); font-weight: 400; font-size: .92em; }

@@ -7,7 +7,7 @@ import {
 } from "firebase/firestore";
 
 let env;
-const STAFF = "staff1", P1 = "patient1", P2 = "patient2";
+const STAFF = "staff1", ADMIN = "admin1", P1 = "patient1", P2 = "patient2";
 
 before(async () => {
   env = await initializeTestEnvironment({
@@ -21,7 +21,8 @@ beforeEach(async () => {
   await env.clearFirestore();
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
-    await setDoc(doc(db, "users", STAFF), { name: "Dr Staff", role: "STAFF" });
+    await setDoc(doc(db, "users", STAFF), { name: "Dr Staff", role: "STAFF", staffRole: "DOCTOR" });
+    await setDoc(doc(db, "users", ADMIN), { name: "Head", role: "STAFF", staffRole: "DOCTOR", admin: true });
     await setDoc(doc(db, "users", P1), { name: "Patient One", role: "PATIENT" });
     await setDoc(doc(db, "users", P2), { name: "Patient Two", role: "PATIENT" });
     await setDoc(doc(db, "appointments", "a1"), { patientId: P1, type: "PET_CT_FDG", dateTime: 0, status: "REQUESTED" });
@@ -97,6 +98,42 @@ describe("no self-made staff", () => {
     await assertFails(updateDoc(doc(as(P1), "users", P1), { role: "STAFF" }));
     await assertSucceeds(updateDoc(doc(as(P1), "users", P1), { name: "New name" }));
     await assertFails(updateDoc(doc(as(P1), "users", P2), { name: "x" }));
+    await assertFails(updateDoc(doc(as(P1), "users", P1), { admin: true }));
+    await assertFails(updateDoc(doc(as(P1), "users", P1), { staffRole: "DOCTOR" }));
+  });
+});
+
+describe("staff management (Admin only)", () => {
+  test("Admin makes a patient account staff, sets the job title, removes access", async () => {
+    const db = as(ADMIN);
+    await assertSucceeds(updateDoc(doc(db, "users", P1), { role: "STAFF", staffRole: "TECHNOLOGIST", staffUpdatedAt: 1, staffUpdatedBy: "Head" }));
+    await assertSucceeds(updateDoc(doc(db, "users", P1), { staffRole: "NURSING_OFFICER" }));
+    await assertSucceeds(updateDoc(doc(db, "users", P1), { admin: true }));
+    await assertSucceeds(updateDoc(doc(db, "users", P1), { role: "FORMER_STAFF", admin: false }));
+    await assertFails(updateDoc(doc(db, "users", P2), { role: "STAFF", name: "Renamed" })); // only staff fields
+    await assertFails(updateDoc(doc(db, "users", P2), { role: "SUPERUSER" }));
+    await assertFails(updateDoc(doc(db, "users", P2), { role: "FORMER_STAFF", admin: true }));
+  });
+  test("Admin can change own job title but not drop own access or admin rights", async () => {
+    const db = as(ADMIN);
+    await assertSucceeds(updateDoc(doc(db, "users", ADMIN), { staffRole: "OFFICE" }));
+    await assertFails(updateDoc(doc(db, "users", ADMIN), { admin: false }));
+    await assertFails(updateDoc(doc(db, "users", ADMIN), { role: "FORMER_STAFF", admin: false }));
+  });
+  test("staff without admin rights cannot manage staff or give themselves rights", async () => {
+    const db = as(STAFF);
+    await assertFails(updateDoc(doc(db, "users", P1), { role: "STAFF" }));
+    await assertFails(updateDoc(doc(db, "users", STAFF), { admin: true }));
+    await assertFails(updateDoc(doc(db, "users", STAFF), { staffRole: "RECEPTION" }));
+    await assertSucceeds(updateDoc(doc(db, "users", STAFF), { phone: "123" }));
+  });
+  test("removed staff lose staff access", async () => {
+    await env.withSecurityRulesDisabled((ctx) => updateDoc(doc(ctx.firestore(), "users", STAFF), { role: "FORMER_STAFF" }));
+    await assertFails(getDocs(collection(as(STAFF), "appointments")));
+    await assertFails(getDoc(doc(as(STAFF), "users", P1)));
+  });
+  test("staff change goes in the access log", async () => {
+    await assertSucceeds(addDoc(collection(as(ADMIN), "auditLog"), { action: "STAFF_CHANGE", byUid: ADMIN, byName: "Head", at: serverTimestamp(), detail: "x" }));
   });
 });
 
@@ -158,7 +195,8 @@ describe("staff", () => {
     await assertFails(addDoc(collection(db, "auditLog"), { action: "ANYTHING", byUid: STAFF, at: serverTimestamp() }));
     await assertFails(updateDoc(doc(db, "auditLog", "l1"), { action: "EXPORT_LIST" }));
     await assertFails(deleteDoc(doc(db, "auditLog", "l1")));
-    await assertSucceeds(getDocs(collection(db, "auditLog")));
+    await assertFails(getDocs(collection(db, "auditLog"))); // only an Admin reads the log
+    await assertSucceeds(getDocs(collection(as(ADMIN), "auditLog")));
     await assertFails(addDoc(collection(as(P1), "auditLog"), { action: "VIEW_FILE", byUid: P1, at: serverTimestamp() }));
   });
 });
