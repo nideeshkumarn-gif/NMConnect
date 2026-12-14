@@ -7,8 +7,8 @@ import { passwordHint, startingPassword } from "../password";
 
 /*
  * Staff & roles (Admin only). Adds a new colleague (login + staff access in one step, with a starting password they
- * change at first sign-in), lists everyone with a staff login, sets their job title and admin rights, gives an
- * existing NMConnect account staff access by email, and removes or restores access. The database rules allow these
+ * change at first sign-in), lists everyone with a staff login, sets their job title and admin rights, and removes or
+ * restores access. Staff logins are always made here; a patient account never becomes a staff one. The database rules allow these
  * changes only for an Admin (users/{uid}.admin == true), so this page is a convenience, not the lock.
  */
 
@@ -147,7 +147,7 @@ function AddStaff() {
   const [title, setTitle] = useState("");
   const [password, setPassword] = useState(() => startingPassword());
   const [show, setShow] = useState(true);
-  const [exists, setExists] = useState<{ email: string; title: string } | null>(null);
+  const [inUse, setInUse] = useState("");
   const [made, setMade] = useState<{ name: string; email: string; password: string; title: string } | null>(null);
 
   const emailOk = /^[^\s@]+@[^\s@]+$/.test(email.trim());
@@ -157,7 +157,7 @@ function AddStaff() {
   const add = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!ready) return;
-    setExists(null);
+    setInUse("");
     const f = { name: name.trim(), email: email.trim().toLowerCase(), staffRole: title, password };
     let already = false;
     const ok = await run(async () => {
@@ -166,7 +166,7 @@ function AddStaff() {
         throw err;
       }
     }, undefined);
-    if (already) { setExists({ email: f.email, title: f.staffRole }); return; }
+    if (already) { setInUse(f.email); return; }
     if (ok) {
       setMade({ ...f, title: staffRoleLabel(title) });
       setName(""); setEmail(""); setTitle(""); setPassword(startingPassword()); setShow(true);
@@ -182,7 +182,7 @@ function AddStaff() {
               <input value={name} onChange={(e) => { setName(e.target.value); setMade(null); }} placeholder="e.g. Arun Kumar" autoComplete="off" />
             </label>
             <label className="field"><span>Email (they sign in with this)</span>
-              <input type="email" value={email} onChange={(e) => { setEmail(e.target.value); setExists(null); setMade(null); }} placeholder="name@example.com" autoComplete="off" spellCheck={false} />
+              <input type="email" value={email} onChange={(e) => { setEmail(e.target.value); setInUse(""); setMade(null); }} placeholder="name@example.com" autoComplete="off" spellCheck={false} />
             </label>
             <label className="field"><span>Job title</span>
               <RoleSelect value={title} onChange={setTitle} label="Job title" />
@@ -216,72 +216,13 @@ function AddStaff() {
             </div>
           </div>
         )}
-        {exists && (
+        {inUse && (
           <div className="notice">
-            <b>{exists.email}</b> already has an NMConnect login (perhaps they signed up as a patient). Their password stays theirs:
-            give them staff access below instead.
+            <b>{inUse}</b> is already in use by another NMConnect account, so it can't be used for a staff login.
+            Please use a different work email for this colleague.
           </div>
         )}
-        <ExistingAccount preset={exists} />
       </Card>
     </Section>
-  );
-}
-
-/** Gives staff access to an account that already exists (for example someone who signed up in the patient app). */
-function ExistingAccount({ preset }: { preset: { email: string; title: string } | null }) {
-  const { driver, staff, run, busy } = useApp();
-  const [open, setOpen] = useState(false);
-  const [email, setEmail] = useState("");
-  const [found, setFound] = useState<Member | null | "none">(null);
-  const [title, setTitle] = useState("");
-  const [looking, setLooking] = useState(false);
-
-  const lookUp = async (value: string, fallbackTitle = "") => {
-    if (!value.trim()) return;
-    setLooking(true);
-    try {
-      const r = await driver.findUserByEmail(value);
-      setFound(r ? toMember(r) : "none");
-      setTitle(r ? String(r.staffRole || fallbackTitle) : "");
-    } catch { setFound("none"); } finally { setLooking(false); }
-  };
-  useEffect(() => {
-    if (preset) { setOpen(true); setEmail(preset.email); lookUp(preset.email, preset.title); }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [preset]);
-
-  if (!open) {
-    return <div className="row"><button type="button" className="btn-text" onClick={() => setOpen(true)}>They already have an NMConnect login? Give it staff access</button></div>;
-  }
-  return (
-    <div style={{ marginTop: 14 }}>
-      <b>Give staff access to an existing login</b>
-      <form className="row" onSubmit={(e) => { e.preventDefault(); lookUp(email); }}>
-        <input type="email" placeholder="Their email" value={email} onChange={(e) => { setEmail(e.target.value); setFound(null); }} style={{ flex: 1 }} aria-label="Email of existing login" />
-        <button type="submit" className="btn-outline" disabled={looking || !email.trim()}>{looking ? "Looking…" : "Find"}</button>
-      </form>
-      {found === "none" && <Empty>No login with that email. Use the Add staff member form above instead.</Empty>}
-      {found && found !== "none" && (
-        found.role === "STAFF" ? (
-          <Muted>{found.name || found.email} is already on the staff{found.staffRole ? ` (${staffRoleLabel(found.staffRole)})` : ""}. Change the job title in the list below.</Muted>
-        ) : (
-          <div className="row">
-            <span><b>{found.name || found.email}</b> <Muted>{found.email}{found.role === "FORMER_STAFF" ? " · staff access removed earlier" : " · patient account"}</Muted></span>
-            <RoleSelect value={title} onChange={setTitle} label="Job title" />
-            <button
-              disabled={busy || !title}
-              onClick={async () => {
-                const ok = await run(() => staff.changeStaff(found, { role: "STAFF", staffRole: title }, `staff access given as ${staffRoleLabel(title)}`),
-                  `${found.name || found.email} is now on the staff as ${staffRoleLabel(title)}. They sign in with their own password.`);
-                if (ok) { setEmail(""); setFound(null); setTitle(""); }
-              }}
-            >
-              Give staff access
-            </button>
-          </div>
-        )
-      )}
-    </div>
   );
 }

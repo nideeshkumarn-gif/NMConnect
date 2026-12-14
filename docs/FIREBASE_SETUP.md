@@ -61,7 +61,7 @@ An Admin can add staff, set job titles and admin rights from the app (web dashbo
 Staff app **Manage → Staff & roles**) and is the only one who can read the access log and archive old reports.
 The first Admin is set by hand:
 1. **Firestore Database → Data → `users`** → open the document of the person (usually the head of department;
-   it must already have `role` = `STAFF`).
+   it must already have `role` = `STAFF`; if they have no staff login yet, make one first as in 7c).
 2. **Add field**: `admin`, type **boolean**, value **true**. Optionally also `staffRole` (string), e.g. `DOCTOR`.
 3. They sign out and in again. **Staff & roles** now appears for them.
 That Admin can then give admin rights to others from the app. An Admin can't remove their own rights, so the
@@ -78,8 +78,9 @@ department always keeps at least one.
    choose their own password (`users/{uid}.mustChangePassword`). Later they can change it in
    **Settings → Your password** (web) or **Manage & settings → Change password** (app), or use **Forgot password?**.
 
-If the email already has a login (for example they once signed up as a patient), the page says so and offers
-**Give staff access** to that login instead; they keep their own password.
+Staff and patient accounts are never mixed: if the email is already used by any NMConnect account (for example a
+patient account), the page says it is in use and a different work email is needed. A patient account can't be
+turned into a staff one, not even by an Admin (firestore.rules).
 **Remove access** signs a person out of the staff side at once (their `role` becomes `FORMER_STAFF`);
 **Restore access** gives it back. Every add, change and removal is written in **Settings → Access log**.
 

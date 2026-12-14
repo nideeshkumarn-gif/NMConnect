@@ -101,8 +101,6 @@ interface TeamStore {
     // Staff management (Admin only; the database rules refuse anyone else).
     /** Staff and former staff (access removed), for the Admin's Staff & roles screen. */
     fun allStaff(): Flow<List<StaffMember>>
-    /** The account with this email (any role), or null. */
-    suspend fun findByEmail(email: String): Result<StaffMember?>
     /** Changes role ("STAFF" / "FORMER_STAFF"), job title or admin rights, and writes it in the access log. */
     suspend fun changeStaff(me: UserProfile, target: StaffMember, role: String? = null, staffRole: String? = null, admin: Boolean? = null, detail: String): Result<Unit>
     /**
@@ -112,7 +110,7 @@ interface TeamStore {
      */
     suspend fun createStaff(me: UserProfile, name: String, email: String, staffRole: String, password: String): Result<StaffMember>
 
-    /** The email already has an NMConnect login: give that login staff access instead. */
+    /** The email is already used by another NMConnect account (patient or staff): a different work email is needed. */
     class EmailInUse(val email: String) : Exception("$email already has an NMConnect login.")
 
     companion object {
@@ -155,13 +153,6 @@ class FirebaseTeamStore : TeamStore {
 
     override fun allStaff() = listen(col("users").whereIn("role", listOf("STAFF", "FORMER_STAFF"))) { it.toMember() }
         .map { l -> l.sortedBy { it.name.lowercase() } }
-
-    override suspend fun findByEmail(email: String) = runCatching {
-        val e = email.trim()
-        listOf(e, e.lowercase()).distinct().firstNotNullOfOrNull { v ->
-            col("users").whereEqualTo("email", v).limit(1).get().await().documents.firstOrNull()?.toMember()
-        }
-    }
 
     override suspend fun changeStaff(me: UserProfile, target: StaffMember, role: String?, staffRole: String?, admin: Boolean?, detail: String) = runCatching {
         val data = mutableMapOf<String, Any>("staffUpdatedAt" to now(), "staffUpdatedBy" to me.name)
@@ -330,11 +321,6 @@ class DemoTeamStore : TeamStore {
 
     override fun staff(): Flow<List<StaffMember>> = staffList.map { l -> l.filter { it.role == "STAFF" } }
     override fun allStaff(): Flow<List<StaffMember>> = staffList
-
-    override suspend fun findByEmail(email: String) = runCatching {
-        staffList.value.firstOrNull { it.email.equals(email.trim(), ignoreCase = true) }
-            ?: if (email.trim().equals("patient@demo", ignoreCase = true)) StaffMember("p1", "Anita Sharma", email = "patient@demo", role = "PATIENT") else null
-    }
 
     override suspend fun changeStaff(me: UserProfile, target: StaffMember, role: String?, staffRole: String?, admin: Boolean?, detail: String) = runCatching {
         val known = staffList.value.any { it.uid == target.uid }

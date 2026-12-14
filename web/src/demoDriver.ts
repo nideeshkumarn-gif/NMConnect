@@ -322,11 +322,6 @@ export class DemoDriver implements Driver {
     return () => void this.listeners.get("users")!.delete(wrapped);
   }
 
-  async findUserByEmail(email: string) {
-    const r = this.data.users.find((u) => String(u.email).toLowerCase() === email.trim().toLowerCase());
-    return r ? { ...r } : null;
-  }
-
   currentUser() {
     return this.user;
   }

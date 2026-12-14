@@ -133,10 +133,9 @@ class TeamViewModel(app: Application) : AndroidViewModel(app) {
 
     // Staff & roles (Admin only).
     val allStaff = staffOnly { store.allStaff() }
-    fun findByEmail(email: String, onFound: (StaffMember?) -> Unit) = act { store.findByEmail(email).onSuccess(onFound) }
     fun changeStaff(target: StaffMember, role: String? = null, staffRole: String? = null, admin: Boolean? = null, detail: String, onDone: () -> Unit = {}) =
         me()?.let { u -> act(onDone) { store.changeStaff(u, target, role, staffRole, admin, detail) } }
-    /** [onDone] gets the new colleague, or null when the email already has a login (then [onExists] runs). */
+    /** [onDone] gets the new colleague; when the email is already used by any account, [onExists] runs instead. */
     fun createStaff(name: String, email: String, staffRole: String, password: String, onExists: (String) -> Unit, onDone: (StaffMember) -> Unit) =
         me()?.let { u ->
             act {

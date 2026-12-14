@@ -43,8 +43,6 @@ export interface Driver {
   /** Everyone with a staff login, for @tagging: rows with uid, name, staffRole, admin. With `includeFormer`, also
    *  accounts whose staff access was removed (role FORMER_STAFF), for the Admin's staff page. */
   listenStaff(cb: (rows: Row[]) => void, onError: (e: Error) => void, includeFormer?: boolean): () => void;
-  /** The users/{uid} record with this email (any role), or null. */
-  findUserByEmail(email: string): Promise<Row | null>;
   /**
    * Admin only: makes a new login (email + starting password) without signing the Admin out, then writes its
    * users/{uid} record (`record`). Returns the new uid. Fails with auth/email-already-in-use if the email has a login.

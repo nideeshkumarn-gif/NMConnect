@@ -42,7 +42,7 @@ import com.nmconnect.ui.common.SectionTitle
 
 /*
  * Staff & roles (Admin only), same as the web dashboard's page: add new staff with a starting password, job titles,
- * admin rights, give staff access to an existing account by email, remove or restore access. The database rules allow these changes only for an Admin.
+ * admin rights, remove or restore access. The database rules allow these changes only for an Admin.
  */
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -139,7 +139,7 @@ private fun AddStaffCard(team: TeamViewModel, busy: Boolean) {
     var email by remember { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
     var password by remember { mutableStateOf(Passwords.starting()) }
-    var exists by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var inUse by remember { mutableStateOf("") }
     var made by remember { mutableStateOf<Triple<StaffMember, String, String>?>(null) }
     val clipboard = LocalClipboardManager.current
     val hint = Passwords.hint(password, email)
@@ -148,7 +148,7 @@ private fun AddStaffCard(team: TeamViewModel, busy: Boolean) {
         Text("Add new staff", style = MaterialTheme.typography.titleMedium)
         OutlinedTextField(name, { name = it; made = null }, label = { Text("Full name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(
-            email, { email = it; exists = null; made = null }, label = { Text("Email (they sign in with this)") },
+            email, { email = it; inUse = ""; made = null }, label = { Text("Email (they sign in with this)") },
             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth(),
         )
         Text("Job title", style = MaterialTheme.typography.labelLarge)
@@ -161,7 +161,7 @@ private fun AddStaffCard(team: TeamViewModel, busy: Boolean) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(enabled = !busy && name.isNotBlank() && emailOk && title.isNotBlank() && hint == null, onClick = {
                 val n = name.trim(); val e = email.trim().lowercase(); val t = title; val pw = password
-                team.createStaff(n, e, t, pw, onExists = { exists = it to t }) { m ->
+                team.createStaff(n, e, t, pw, onExists = { inUse = it }) { m ->
                     made = Triple(m, e, pw)
                     name = ""; email = ""; title = ""; password = Passwords.starting()
                 }
@@ -183,54 +183,9 @@ private fun AddStaffCard(team: TeamViewModel, busy: Boolean) {
                 }
             }
         }
-        exists?.let { (e, _) ->
-            Muted("$e already has an NMConnect login (perhaps they signed up as a patient). Their password stays theirs: give it staff access below.")
-        }
-        ExistingAccount(team, busy, exists)
-    }
-}
-
-/** Gives staff access to a login that already exists (for example someone who signed up in the patient app). */
-@Composable
-private fun ExistingAccount(team: TeamViewModel, busy: Boolean, preset: Pair<String, String>?) {
-    var open by remember { mutableStateOf(false) }
-    var email by remember { mutableStateOf("") }
-    var searched by remember { mutableStateOf(false) }
-    var found by remember { mutableStateOf<StaffMember?>(null) }
-    var title by remember { mutableStateOf("") }
-    androidx.compose.runtime.LaunchedEffect(preset) {
-        preset?.let { (e, t) ->
-            open = true; email = e
-            team.findByEmail(e) { found = it; searched = true; title = it?.staffRole?.ifBlank { t } ?: t }
-        }
-    }
-    if (!open) {
-        TextButton(onClick = { open = true }) { Text("They already have an NMConnect login? Give it staff access") }
-        return
-    }
-    Text("Give staff access to an existing login", fontWeight = FontWeight.SemiBold)
-    OutlinedTextField(
-        email, { email = it; searched = false; found = null }, label = { Text("Their email") },
-        singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth(),
-    )
-    OutlinedButton(enabled = !busy && email.isNotBlank(), onClick = {
-        team.findByEmail(email) { found = it; searched = true; title = it?.staffRole.orEmpty() }
-    }) { Text("Find") }
-    val f = found
-    when {
-        !searched -> {}
-        f == null -> Muted("No login with that email. Use the Add staff member form above instead.")
-        f.role == "STAFF" -> Muted("${f.name} is already on the staff${if (f.title.isNotBlank()) " (${f.title})" else ""}.")
-        else -> {
-            Text(f.name.ifBlank { f.email }, fontWeight = FontWeight.SemiBold)
-            Muted(if (f.role == "FORMER_STAFF") "Staff access was removed earlier" else "Patient account")
-            Text("Job title", style = MaterialTheme.typography.labelLarge)
-            TitleChips(title) { title = it }
-            Button(enabled = !busy && title.isNotBlank(), onClick = {
-                team.changeStaff(f, role = "STAFF", staffRole = title, detail = "staff access given as ${StaffRoles.label(title)}") {
-                    email = ""; searched = false; found = null; title = ""
-                }
-            }) { Text("Give staff access") }
+        if (inUse.isNotBlank()) {
+            Text("$inUse is already in use by another NMConnect account, so it can't be used for a staff login. Please use a different work email for this colleague.",
+                color = MaterialTheme.colorScheme.error)
         }
     }
 }

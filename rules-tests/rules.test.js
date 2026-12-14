@@ -104,15 +104,21 @@ describe("no self-made staff", () => {
 });
 
 describe("staff management (Admin only)", () => {
-  test("Admin makes a patient account staff, sets the job title, removes access", async () => {
+  test("Admin sets job title and admin rights, removes and restores access of staff", async () => {
     const db = as(ADMIN);
-    await assertSucceeds(updateDoc(doc(db, "users", P1), { role: "STAFF", staffRole: "TECHNOLOGIST", staffUpdatedAt: 1, staffUpdatedBy: "Head" }));
-    await assertSucceeds(updateDoc(doc(db, "users", P1), { staffRole: "NURSING_OFFICER" }));
-    await assertSucceeds(updateDoc(doc(db, "users", P1), { admin: true }));
-    await assertSucceeds(updateDoc(doc(db, "users", P1), { role: "FORMER_STAFF", admin: false }));
-    await assertFails(updateDoc(doc(db, "users", P2), { role: "STAFF", name: "Renamed" })); // only staff fields
-    await assertFails(updateDoc(doc(db, "users", P2), { role: "SUPERUSER" }));
-    await assertFails(updateDoc(doc(db, "users", P2), { role: "FORMER_STAFF", admin: true }));
+    await assertSucceeds(updateDoc(doc(db, "users", STAFF), { staffRole: "TECHNOLOGIST", staffUpdatedAt: 1, staffUpdatedBy: "Head" }));
+    await assertSucceeds(updateDoc(doc(db, "users", STAFF), { admin: true }));
+    await assertSucceeds(updateDoc(doc(db, "users", STAFF), { role: "FORMER_STAFF", admin: false }));
+    await assertSucceeds(updateDoc(doc(db, "users", STAFF), { role: "STAFF" }));
+    await assertFails(updateDoc(doc(db, "users", STAFF), { role: "STAFF", name: "Renamed" })); // only staff fields
+    await assertFails(updateDoc(doc(db, "users", STAFF), { role: "SUPERUSER" }));
+    await assertFails(updateDoc(doc(db, "users", STAFF), { role: "FORMER_STAFF", admin: true }));
+  });
+  test("a patient account never becomes staff, not even by an Admin", async () => {
+    const db = as(ADMIN);
+    await assertFails(updateDoc(doc(db, "users", P1), { role: "STAFF", staffRole: "TECHNOLOGIST", staffUpdatedAt: 1, staffUpdatedBy: "Head" }));
+    await assertFails(updateDoc(doc(db, "users", P1), { role: "FORMER_STAFF" }));
+    await assertFails(updateDoc(doc(db, "users", P1), { staffRole: "DOCTOR" }));
   });
   test("Admin adds a new staff account (made on the Staff & roles page) that must change its password", async () => {
     const db = as(ADMIN);

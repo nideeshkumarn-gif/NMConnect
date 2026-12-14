@@ -18,11 +18,12 @@ service cloud.firestore {
     function ownsNew() { return signedIn() && request.resource.data.patientId == request.auth.uid; }
 
     match /users/{uid} {
-      // An Admin gives or removes staff access, sets job titles and admin rights. Only those fields, and an
-      // Admin can't take away their own staff access or admin rights (so the department is never locked out).
+      // An Admin removes or restores staff access, sets job titles and admin rights of STAFF / FORMER_STAFF accounts
+      // only (a patient account never becomes staff: staff logins are made on Staff & roles). Only those fields, and
+      // an Admin can't take away their own staff access or admin rights (so the department is never locked out).
       function adminChangesStaff(target) {
         let after = request.resource.data;
-        return isAdmin() &&
+        return isAdmin() && resource.data.role in ['STAFF', 'FORMER_STAFF'] &&
           after.diff(resource.data).affectedKeys().hasOnly(['role', 'staffRole', 'admin', 'staffUpdatedAt', 'staffUpdatedBy']) &&
           after.role in ['STAFF', 'FORMER_STAFF'] &&
           after.get('staffRole', '') is string && after.get('admin', false) is bool &&

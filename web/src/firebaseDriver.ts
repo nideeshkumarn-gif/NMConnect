@@ -211,16 +211,6 @@ export class FirebaseDriver implements Driver {
     );
   }
 
-  async findUserByEmail(email: string) {
-    const e = email.trim();
-    // Emails are saved as typed at sign-up, so try it as typed and in small letters.
-    for (const v of [...new Set([e, e.toLowerCase()])]) {
-      const snap = await getDocs(query(collection(this.db, "users"), where("email", "==", v), limit(1)));
-      if (!snap.empty) return { ...snap.docs[0].data(), id: snap.docs[0].id, uid: snap.docs[0].id };
-    }
-    return null;
-  }
-
   currentUser() {
     return this.me;
   }
