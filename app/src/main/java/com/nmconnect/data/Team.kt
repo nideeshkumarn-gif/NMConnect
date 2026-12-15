@@ -110,6 +110,12 @@ interface TeamStore {
      */
     suspend fun createStaff(me: UserProfile, name: String, email: String, staffRole: String, password: String): Result<StaffMember>
 
+    /**
+     * Emails a current staff member (role STAFF, never a patient) a Firebase link to choose a new password, for when they
+     * forgot it, and writes it in the access log. Their old password keeps working until they use the link.
+     */
+    suspend fun resetStaffPassword(me: UserProfile, target: StaffMember): Result<Unit>
+
     /** The email is already used by another NMConnect account (patient or staff): a different work email is needed. */
     class EmailInUse(val email: String) : Exception("$email already has an NMConnect login.")
 
@@ -205,6 +211,19 @@ class FirebaseTeamStore : TeamStore {
         } finally {
             runCatching { helper.delete() }
         }
+    }
+
+    override suspend fun resetStaffPassword(me: UserProfile, target: StaffMember) = runCatching {
+        val e = target.email.trim().lowercase()
+        require(target.role == "STAFF" && e.isNotBlank()) { "A reset email can only be sent to a current staff login." }
+        com.google.firebase.auth.FirebaseAuth.getInstance().sendPasswordResetEmail(e).await()
+        runCatching {
+            col("auditLog").add(
+                mapOf("action" to "STAFF_CHANGE", "byUid" to me.uid, "byName" to me.name, "at" to FieldValue.serverTimestamp(),
+                    "detail" to "${target.name}: password reset email sent ($e)")
+            ).await()
+        }
+        Unit
     }
 
     override fun notes() = listen(col("staffNotes")) { it.toNote() }.map { l -> l.sortedByDescending { it.createdAt } }
@@ -338,6 +357,10 @@ class DemoTeamStore : TeamStore {
         val m = StaffMember(id(), name.trim(), staffRole, e, updatedBy = me.name)
         staffList.value = (staffList.value + m).sortedBy { it.name.lowercase() }
         m
+    }
+
+    override suspend fun resetStaffPassword(me: UserProfile, target: StaffMember) = runCatching {
+        require(target.role == "STAFF" && target.email.isNotBlank()) { "A reset email can only be sent to a current staff login." }
     }
 
     override fun notes(): Flow<List<StaffNote>> = noteList.map { l -> l.sortedByDescending { it.createdAt } }

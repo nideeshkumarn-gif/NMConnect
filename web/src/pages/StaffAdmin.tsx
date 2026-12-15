@@ -64,6 +64,7 @@ export function StaffAdmin() {
           <Muted>
             Admins can manage staff, see the access log and archive old reports. Everyone else on the staff keeps every
             other ability they have today. You can't remove your own admin rights or access, so the department always has an Admin.
+            If a colleague forgot their password, press Reset password to email them a link to choose a new one.
           </Muted>
         </Card>
       </Section>
@@ -107,6 +108,18 @@ function StaffRow({ m }: { m: Member }) {
         </label>
       </td>
       <td className="actions">
+        {m.email && (
+          <button
+            className="btn-text" disabled={busy} title="Emails them a link to choose a new password"
+            onClick={() => ask({
+              title: `Send ${m.name} a password reset email?`,
+              text: `We'll email ${m.email} a link to choose a new password. Their current password keeps working until they use the link. If it doesn't arrive, ask them to check spam.`,
+              ok: "Send reset email",
+            }).then((y) => y && run(() => staff.resetStaffPassword(m), `Password reset email sent to ${m.email}.`))}
+          >
+            Reset password
+          </button>
+        )}
         {!me && (
           <button
             className="btn-text" disabled={busy}

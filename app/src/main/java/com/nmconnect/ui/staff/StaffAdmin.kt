@@ -87,7 +87,7 @@ fun StaffAdminScreen(team: TeamViewModel, padding: PaddingValues) {
                 if (m.admin) SymBadge(Icons.Filled.Shield, SymTone.INFO, "Admin: can manage staff and see the access log")
             }
         }
-        item { Muted("Tap a name to change the job title or admin rights. Admins can manage staff and see the access log; everyone keeps every other ability.") }
+        item { Muted("Tap a name to change the job title or admin rights, or to email a password reset link. Admins can manage staff and see the access log; everyone keeps every other ability.") }
         if (former.isNotEmpty()) {
             item { SectionTitle("Access removed (${former.size})") }
             items(former, key = { it.uid }) { m ->
@@ -105,6 +105,8 @@ fun StaffAdminScreen(team: TeamViewModel, padding: PaddingValues) {
         val m = all.firstOrNull { it.uid == m0.uid } ?: m0
         val self = m.uid == me?.uid
         var confirmRemove by remember(m.uid) { mutableStateOf(false) }
+        var confirmReset by remember(m.uid) { mutableStateOf(false) }
+        var resetSent by remember(m.uid) { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { editing = null },
             title = { Text(m.name) },
@@ -120,6 +122,18 @@ fun StaffAdminScreen(team: TeamViewModel, padding: PaddingValues) {
                         Switch(checked = m.admin, enabled = !self && !busy, onCheckedChange = { on ->
                             team.changeStaff(m, admin = on, detail = if (on) "admin rights given" else "admin rights removed")
                         })
+                    }
+                    if (m.email.isNotBlank()) {
+                        when {
+                            resetSent -> Muted("Password reset email sent to ${m.email}. Their current password keeps working until they use the link.")
+                            !confirmReset -> TextButton(onClick = { confirmReset = true }) { Text("Reset password") }
+                            else -> {
+                                Muted("We'll email ${m.email} a link to choose a new password. If it doesn't arrive, ask them to check spam.")
+                                Button(enabled = !busy, onClick = {
+                                    team.resetStaffPassword(m) { resetSent = true; confirmReset = false }
+                                }) { Text("Send reset email") }
+                            }
+                        }
                     }
                     if (!self) {
                         if (!confirmRemove) TextButton(onClick = { confirmRemove = true }) { Text("Remove staff access") }
