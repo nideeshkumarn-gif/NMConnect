@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { badMobile, callLink, isMobile, mobile10, mobileProblem, sameMobile, showPhone, telLink, typedMobile, whatsAppLink } from "./mobile";
+import { badMobile, callLink, isMobile, mobile10, mobileProblem, sameMobile, showPhone, telLink, typedMobile } from "./mobile";
 
 // Same cases as app/src/test/java/com/nmconnect/data/MobileTest.kt.
 describe("mobile numbers: 10 digits, no +91", () => {
@@ -38,9 +38,8 @@ describe("mobile numbers: 10 digits, no +91", () => {
     expect(sameMobile("98450", "98450")).toBe(false);
   });
 
-  it("adds +91 only inside call and WhatsApp links", () => {
+  it("adds +91 only inside call links", () => {
     expect(telLink("98450 12345")).toBe("tel:+919845012345");
-    expect(whatsAppLink("+91 98450 12345")).toBe("https://wa.me/919845012345");
     expect(showPhone("+91 74496 60070")).toBe("7449660070");
     expect(showPhone("033 2222 3333")).toBe("033 2222 3333");
     expect(callLink("7449660070")).toBe("tel:+917449660070");

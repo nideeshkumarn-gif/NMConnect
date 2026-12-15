@@ -44,17 +44,9 @@ class MobileTest {
 
     @Test fun plus91OnlyInsideLinks() {
         assertEquals("tel:+919845012345", Mobile.telLink("98450 12345"))
-        assertEquals("https://wa.me/919845012345", Mobile.whatsAppLink("+91 98450 12345"))
         assertEquals("7449660070", Mobile.show("+91 74496 60070"))
         assertEquals("033 2222 3333", Mobile.show("033 2222 3333"))
         assertEquals("tel:+917449660070", Mobile.callLink("7449660070"))
         assertEquals("tel:03322223333", Mobile.callLink("033 2222 3333"))
-    }
-
-    @Test fun reportReadyLinkTypesTheMessage() {
-        val link = Mobile.reportReadyLink("+91 98450 12345", " Anita Sharma ", true, "Nuclear Medicine")
-        org.junit.Assert.assertTrue(link.startsWith("https://wa.me/919845012345?text=Dear%20Anita%20Sharma%2C%20your%20report%20is%20ready."))
-        org.junit.Assert.assertTrue("NMConnect" in link)
-        org.junit.Assert.assertFalse("NMConnect" in Mobile.reportReadyLink("9845012345", "A", false, "NM"))
     }
 }

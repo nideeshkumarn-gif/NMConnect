@@ -1,7 +1,6 @@
 package com.nmconnect.ui.staff
 
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -713,7 +712,6 @@ fun CollectionScreen(vm: AppViewModel, padding: PaddingValues) {
     var query by rememberSaveable { mutableStateOf("") }
     var marking by remember { mutableStateOf<Report?>(null) }
     val match = { r: Report -> query.isBlank() || r.patientName.contains(query, true) || r.title.contains(query, true) }
-    val whatsApp = rememberReportWhatsApp(vm)
     val (waiting, collected) = reports.filter(match).partition { it.collectedAt == 0L }
     Screen(padding) {
         item { OutlinedTextField(query, { query = it }, label = { Text("Search patient or scan") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
@@ -722,9 +720,6 @@ fun CollectionScreen(vm: AppViewModel, padding: PaddingValues) {
         if (waiting.any { it.isGamma }) item { SymbolKey(listOf(KeyItem("Hand over with the images", Icons.Filled.Image, SymTone.WARN))) }
         itemsIndexed(waiting, key = { _, r -> r.id }) { i, r ->
             ListLine(index = i, open = false, onToggle = null, selected = false, trailing = {
-                whatsApp(r.personId, r.patientId, r.patientName)?.let { send ->
-                    SymButton(Icons.AutoMirrored.Filled.Send, "Send \"report ready\" on WhatsApp") { send() }
-                }
                 SmallAction("Collected") { marking = r }
             }) {
                 Text(shortDate(r.readyAt), style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(84.dp))
@@ -990,28 +985,5 @@ private fun AskPatientCard(vm: AppViewModel, nav: NavHostController, a: Appointm
             Text("Send to the patient's app")
         }
         Muted("They can reply and send reports or photos under Follow-up. You'll see the replies here and in Follow-ups → Asked patients.")
-    }
-}
-
-/**
- * For a patient with a usable mobile, returns an action that opens WhatsApp with "your report is ready" typed;
- * null otherwise. The profile's mobile is used, or the app account's if the profile has none.
- */
-@Composable
-internal fun rememberReportWhatsApp(vm: AppViewModel): (personId: String, patientId: String, name: String) -> (() -> Unit)? {
-    val people by vm.people.collectAsStateWithLifecycle()
-    val accounts by vm.patients.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    return { personId, patientId, name ->
-        val mobile = people.firstOrNull { it.id.isNotEmpty() && it.id == personId }?.mobile.orEmpty()
-            .ifBlank { accounts.firstOrNull { it.uid == patientId }?.phone.orEmpty() }
-        if (!com.nmconnect.data.Mobile.isValid(mobile)) null else {
-            {
-                val from = listOf(com.nmconnect.BuildConfig.DEPT_NAME, com.nmconnect.BuildConfig.DEPT_HOSPITAL).filter { it.isNotBlank() }.joinToString(", ")
-                    .ifBlank { "the Nuclear Medicine department" }
-                val link = com.nmconnect.data.Mobile.reportReadyLink(mobile, name, patientId.isNotBlank(), from)
-                runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link))) }
-            }
-        }
     }
 }

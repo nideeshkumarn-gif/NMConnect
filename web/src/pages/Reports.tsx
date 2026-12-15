@@ -3,15 +3,12 @@ import { badMobile, mobile10, mobileProblem, typedMobile } from "../mobile";
 import { useApp, useCollection } from "../data";
 import { Dates, Report, SERVICE_TYPES } from "../model";
 import { Card, Empty, Modal, Muted, OpenFileButton , ask } from "../ui";
-import { reportReadyLink } from "../reportMessage";
-import { usePeople } from "./Patients";
 
 /** Reports published in the app, and whether the ink-signed hard copy has been collected. */
 export function Reports() {
   const { staff, run, busy } = useApp();
   const { rows: reports, loading } = useCollection("reports");
   const { rows: appts } = useCollection("appointments");
-  const { people } = usePeople();
   const [tab, setTab] = useState<"waiting" | "collected">("waiting");
   const [query, setQuery] = useState("");
   const [collecting, setCollecting] = useState<Report | null>(null);
@@ -62,9 +59,6 @@ export function Reports() {
                     <td className="actions">
                       {r.fileUrl && <OpenFileButton fileRef={r.fileUrl} label="PDF" />}
                       {!r.fileUrl && r.archivedAt > 0 && <a className="muted" href="#storage" title={r.archivedIn}>PDF archived</a>}
-                      {tab === "waiting" && reportReadyLink(people, r, nameOf(r)) && (
-                        <a className="btn-link" target="_blank" rel="noreferrer" href={reportReadyLink(people, r, nameOf(r))!} title="Send &quot;report ready&quot; on WhatsApp">WhatsApp</a>
-                      )}
                       {tab === "waiting"
                         ? <button disabled={busy} onClick={() => setCollecting(r)}>Mark collected</button>
                         : <button className="btn-text" disabled={busy} onClick={() => ask({ title: "Mark as not collected?", ok: "Undo collection" }).then((y) => y && run(() => staff.undoCollected(r), "Collection undone."))}>Undo</button>}

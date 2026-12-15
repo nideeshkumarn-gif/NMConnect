@@ -3,7 +3,7 @@ package com.nmconnect.data
 /**
  * Mobile numbers (round 18): asked, saved, shown and exported as plain 10-digit Indian numbers, without +91.
  * Older records may still hold "+91 90000 01101" or "09000001101"; every reader passes them through [ten], so
- * they show and match as 10 digits too. +91 is added only inside a call / WhatsApp link or an SMS sign-in, never shown.
+ * they show and match as 10 digits too. +91 is added only inside a call link or an SMS sign-in, never shown.
  * Same rules on the web: web/src/mobile.ts (both have tests with the same cases).
  */
 object Mobile {
@@ -47,17 +47,6 @@ object Mobile {
     /** The phone app and SMS sign-in need the country code, so +91 is added here only. */
     fun e164(m: String) = "+91" + ten(m)
     fun telLink(m: String) = "tel:" + e164(m)
-    fun whatsAppLink(m: String) = "https://wa.me/91" + ten(m)
-
-    /**
-     * WhatsApp chat with "your report is ready" already typed; the staff member presses send. No scan name or
-     * result in the text. [hasApp]: the patient can also see it in NMConnect.
-     */
-    fun reportReadyLink(m: String, name: String, hasApp: Boolean, from: String): String {
-        val text = "Dear ${name.trim()}, your report is ready." + (if (hasApp) " You can see it in the NMConnect app." else "") +
-            " The signed copy can be collected from $from."
-        return whatsAppLink(m) + "?text=" + java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20")
-    }
 
     /** Department or other contact: a mobile shows as 10 digits; anything else (a landline) as written. */
     fun show(raw: String) = if (isValid(raw)) ten(raw) else raw.trim()
