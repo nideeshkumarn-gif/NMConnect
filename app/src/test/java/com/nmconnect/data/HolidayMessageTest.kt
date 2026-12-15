@@ -22,4 +22,21 @@ class HolidayMessageTest {
         for (month in listOf("Sep", "Sept"))
             assertEquals(1, listOf(note("n", "We're closed on Fri, 4 $month 2026 (Adm day).")).withoutRemovedHolidays(listOf(h)).size)
     }
+
+    @Test fun openAgainOnlyForAComingWeekday() {
+        val today = LocalDate.of(2026, 12, 15)
+        fun day(d: Int) = Holiday("x", Dates.millis(LocalDate.of(2026, 12, d)), "Adm day")
+        assertEquals(true, HolidayNews.shouldSayOpen(day(21), emptyList(), today))
+        assertEquals(false, HolidayNews.shouldSayOpen(day(21), listOf(day(21)), today))
+        assertEquals(false, HolidayNews.shouldSayOpen(day(14), emptyList(), today))
+        assertEquals(false, HolidayNews.shouldSayOpen(day(20), emptyList(), today))
+    }
+
+    @Test fun openAgainIsHiddenOnceClosedAgain() {
+        val h = Holiday("x", Dates.millis(LocalDate.of(2026, 12, 21)), "Adm day")
+        val (title, body) = HolidayNews.open(h)
+        val list = listOf(AppNotification("o", "", title, body))
+        assertEquals(1, list.withoutRemovedHolidays(emptyList()).size)
+        assertEquals(0, list.withoutRemovedHolidays(listOf(h)).size)
+    }
 }

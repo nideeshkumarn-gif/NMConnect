@@ -54,7 +54,7 @@ export function Manage() {
                       <td className="nowrap">{Dates.date(h.date)}</td>
                       <td>{h.name}</td>
                       <td className="actions">
-                        <button className="btn-text" disabled={busy} onClick={() => ask({ title: `Remove the holiday ${h.name}?`, ok: "Remove", danger: true }).then((y) => y && run(() => staff.removeHoliday(h.id), "Holiday removed."))}>Remove</button>
+                        <button className="btn-text" disabled={busy} onClick={() => ask({ title: `Remove the holiday ${h.name}?`, ok: "Remove", danger: true }).then((y) => y && run(() => staff.removeHoliday(h.id, holidays), "Holiday removed."))}>Remove</button>
                       </td>
                     </tr>
                   ))}

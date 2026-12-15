@@ -652,17 +652,23 @@ class DemoRepository : Repository {
     }
 
     override suspend fun addHoliday(date: Long, name: String): Result<Unit> {
-        holidays.update { it + Holiday(id(), Dates.startOfDay(date), name) }
-        notify("", "A small heads-up", "We're closed on ${Dates.date(date)} ($name).")
+        val holiday = Holiday(id(), Dates.startOfDay(date), name)
+        holidays.update { it + holiday }
+        notifications.update { l -> l.filterNot { it.reopens(holiday) } }
+        tellEveryone(HolidayNews.closed(date, name))
         return Result.success(Unit)
     }
 
     override suspend fun removeHoliday(id: String): Result<Unit> {
-        val gone = holidays.value.firstOrNull { it.id == id }
+        val gone = holidays.value.firstOrNull { it.id == id } ?: return Result.success(Unit)
         holidays.update { l -> l.filterNot { it.id == id } }
-        if (gone != null) notifications.update { l -> l.filterNot { n -> n.announces(gone) && holidays.value.none { n.announces(it) } } }
+        notifications.update { l -> l.filterNot { n -> n.announces(gone) && holidays.value.none { n.announces(it) } } }
+        if (HolidayNews.shouldSayOpen(gone, holidays.value)) tellEveryone(HolidayNews.open(gone))
         return Result.success(Unit)
     }
+
+    private fun tellEveryone(message: Pair<String, String>) =
+        notifications.update { it + AppNotification(id(), "", message.first, message.second, now(), false) }
 }
 
 /** Booking rules shared by both backends. */

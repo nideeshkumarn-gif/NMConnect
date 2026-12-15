@@ -405,155 +405,53 @@ data class AppNotification(
     val link: String = "",
 )
 
-/** The message everyone gets when a holiday is added starts like this (see addHoliday). */
+/** The messages everyone gets when a holiday is added or removed (see addHoliday and removeHoliday). */
 private const val HOLIDAY_TITLE = "A small heads-up"
 private const val HOLIDAY_START = "We're closed on "
+private const val OPEN_TITLE = "We're open after all"
+private const val OPEN_START = "We're open on "
 
 val AppNotification.isHolidayMessage: Boolean
     get() = userId.isEmpty() && title == HOLIDAY_TITLE && body.startsWith(HOLIDAY_START)
 
+/** The "we're open after all" message sent when a coming holiday is removed. */
+val AppNotification.isOpenAgainMessage: Boolean
+    get() = userId.isEmpty() && title == OPEN_TITLE && body.startsWith(OPEN_START)
+
 /**
- * True if this holiday message is about [h]. Matched on day, month, year and name rather than the whole
+ * True if the date written in the message is [date]. Matched on day, month and year rather than the whole
  * sentence, because the month is written slightly differently by the app and the web dashboard ("Sep" / "Sept").
  */
-fun AppNotification.announces(h: Holiday): Boolean {
-    if (!isHolidayMessage || !body.endsWith(" (${h.name}).")) return false
-    val (day, month, year) = Regex(""" (\d{1,2}) (\S+) (\d{4}) \(""").find(body)?.destructured ?: return false
-    val date = Dates.toLocalDate(h.date)
+private fun AppNotification.namesDay(date: java.time.LocalDate): Boolean {
+    val (day, month, year) = Regex(""" (\d{1,2}) (\S+) (\d{4})""").find(body)?.destructured ?: return false
     val english = date.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH).take(3)
-    // A month written in another language can't be compared; day, year and name still must match.
+    // A month written in another language can't be compared; day and year still must match.
     return day.toInt() == date.dayOfMonth && year.toInt() == date.year && (month.startsWith(english) || month.any { it.code > 127 })
 }
 
-/** Hides "We're closed on ..." messages for holidays that have since been removed. */
-fun List<AppNotification>.withoutRemovedHolidays(holidays: List<Holiday>): List<AppNotification> =
-    filter { n -> !n.isHolidayMessage || holidays.any { n.announces(it) } }
+/** True if this "closed" message is about [h]. */
+fun AppNotification.announces(h: Holiday): Boolean =
+    isHolidayMessage && body.endsWith(" (${h.name}).") && namesDay(Dates.toLocalDate(h.date))
 
-/**
- * NEW: freed, shown to staff only; no patient told yet. OPEN: a staff member pressed Notify, so waiting patients
- * were told and can ask for it. Patients never see NEW slots (rules and queries ask for OPEN).
- */
-enum class SlotStatus { NEW, OPEN, CLAIMED, FILLED, WITHDRAWN }
+/** True if this "open after all" message is about the day of [h]. */
+fun AppNotification.reopens(h: Holiday): Boolean = isOpenAgainMessage && namesDay(Dates.toLocalDate(h.date))
 
-/** A planned scan time freed by a cancellation, offered to patients waiting for the same scan. */
-data class OpenSlot(
-    val id: String = "",
-    val type: ServiceType = ServiceType.BONE_SCAN,
-    val dateTime: Long = 0L,
-    val doctorName: String = "",
-    val sourceAppointmentId: String = "",
-    val status: SlotStatus = SlotStatus.OPEN,
-    val claimedBy: String = "",
-    val claimedByName: String = "",
-    val claimedAppointmentId: String = "",
-    val createdAt: Long = 0L,
-    /** Who pressed Notify (uid and name), when, and how many patients were told; empty while NEW. */
-    val notifiedBy: String = "",
-    val notifiedByName: String = "",
-    val notifiedAt: Long = 0L,
-    val notifiedCount: Int = 0,
-)
-
-/** A file's contents in memory, e.g. a report PDF or a photo of a document. */
-class LocalFile(val name: String, val mime: String, val bytes: ByteArray)
-
-// ---------------- Teleconsultation ----------------
-
-enum class ConsultStatus { OPEN, CLOSED }
-
-/**
- * A teleconsultation between one patient account and one doctor. Only those two can read it
- * (enforced by firestore.rules through [patientId] and [doctorUid]). Once closed, the patient
- * books a new one for fresh advice.
- */
-data class Consult(
-    val id: String = "",
-    val patientId: String = "",
-    val personId: String = "",
-    val patientName: String = "",
-    /** Snapshot of the patient's details (age, sex, condition, service) for the doctor. */
-    val patientSummary: String = "",
-    val doctorId: String = "",
-    val doctorUid: String = "",
-    val doctorName: String = "",
-    /** Day the patient asked for (local midnight, ms). */
-    val preferredDate: Long = 0L,
-    val question: String = "",
-    val status: ConsultStatus = ConsultStatus.OPEN,
-    val createdAt: Long = 0L,
-    val closedAt: Long = 0L,
-    val closedBy: String = "",
-    /** Set when the patient moved this consultation to another doctor. */
-    val movedToDoctorName: String = "",
-    val lastMessageAt: Long = 0L,
-    val lastMessageBy: String = "",
-    val lastMessagePreview: String = "",
-) {
-    val isOpen: Boolean get() = status == ConsultStatus.OPEN
+/** Hides messages that are no longer true: "closed" for a removed holiday, "open" for a day that is closed again. */
+fun List<AppNotification>.withoutRemovedHolidays(holidays: List<Holiday>): List<AppNotification> = filter { n ->
+    when {
+        n.isHolidayMessage -> holidays.any { n.announces(it) }
+        n.isOpenAgainMessage -> holidays.none { n.reopens(it) }
+        else -> true
+    }
 }
 
-enum class MessageKind { TEXT, VOICE, FILE, ADVICE }
+object HolidayNews {
+    fun closed(date: Long, name: String) = HOLIDAY_TITLE to "$HOLIDAY_START${Dates.date(date)} ($name)."
+    fun open(h: Holiday) = OPEN_TITLE to "$OPEN_START${Dates.date(h.date)} after all (${h.name} is no longer a holiday)."
 
-data class Medicine(val name: String = "", val dose: String = "", val frequency: String = "", val duration: String = "")
-
-/** The doctor's structured advice: investigations, prescription and advice. */
-data class Advice(
-    val investigations: String = "",
-    val medicines: List<Medicine> = emptyList(),
-    val advice: String = "",
-    val followUp: String = "",
-)
-
-data class ConsultMessage(
-    val id: String = "",
-    val fromUid: String = "",
-    val fromName: String = "",
-    val fromDoctor: Boolean = false,
-    val kind: MessageKind = MessageKind.TEXT,
-    val text: String = "",
-    /** "fs://id" for a voice note or attached file. */
-    val fileUrl: String = "",
-    val fileName: String = "",
-    val mime: String = "",
-    val durationSec: Int = 0,
-    val advice: Advice? = null,
-    val createdAt: Long = 0L,
-)
-
-// ---------------- Therapy cycles ----------------
-
-enum class CycleStatus(val label: String) { PLANNED("Planned"), DONE("Done"), POSTPONED("Postponed"), CANCELLED("Cancelled") }
-
-data class TherapyCycle(
-    val number: Int = 1,
-    /** Date and time, epoch ms; 0 = not yet fixed. */
-    val date: Long = 0L,
-    val status: CycleStatus = CycleStatus.PLANNED,
-    /** Appointment created for this cycle, so it shows in the day list and patient reminders. */
-    val appointmentId: String = "",
-    val note: String = "",
-)
-
-/** A course of radionuclide therapy (e.g. Lu-177 PSMA, 4-6 cycles), managed by any staff member. */
-data class TherapyPlan(
-    val id: String = "",
-    val patientId: String = "",
-    val personId: String = "",
-    val patientName: String = "",
-    val type: ServiceType = ServiceType.LU177_PSMA,
-    val totalCycles: Int = 4,
-    val cycles: List<TherapyCycle> = emptyList(),
-    /** Tests the patient should send before each cycle, shown to them. */
-    val investigationsNeeded: String = "",
-    val notes: String = "",
-    val active: Boolean = true,
-    val updatedAt: Long = 0L,
-    val updatedBy: String = "",
-    /** "REPORTER" when added from a reporting app after the report was saved, else "". */
-    val source: String = "",
-    /** Why the reporter wants a follow-up (e.g. "Repeat scan after 3 months"). */
-    val reason: String = "",
-) {
-    val nextCycle: TherapyCycle?
-        get() = cycles.filter { it.status == CycleStatus.PLANNED && it.date > 0 }.minByOrNull { it.date }
+    /** Tell patients only for today or later, not for a Sunday, and only if no other holiday keeps that day closed. */
+    fun shouldSayOpen(gone: Holiday, left: List<Holiday>, today: java.time.LocalDate = Dates.today()): Boolean {
+        val day = Dates.toLocalDate(gone.date)
+        return !day.isBefore(today) && day.dayOfWeek != java.time.DayOfWeek.SUNDAY && left.none { Dates.toLocalDate(it.date) == day }
+    }
 }

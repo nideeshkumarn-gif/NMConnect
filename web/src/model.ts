@@ -737,22 +737,35 @@ export const Messages = {
   holiday(date: number, name: string): [string, string] {
     return ["A small heads-up", `We're closed on ${Dates.date(date)} (${name}).`];
   },
+  openAfterAll(date: number, name: string): [string, string] {
+    return ["We're open after all", `We're open on ${Dates.date(date)} after all (${name} is no longer a holiday).`];
+  },
 };
 
 // ---------- Holiday messages (same rule as the Android app) ----------
 type Note = { userId: string; title: string; body: string };
 const isHolidayMessage = (n: Note) => !n.userId && n.title === "A small heads-up" && n.body.startsWith("We're closed on ");
 
-/** True if this holiday message is about the holiday. Day, month, year and name; "Sep" and "Sept" both match. */
-export function announces(n: Note, h: { date: number; name: string }) {
-  if (!isHolidayMessage(n) || !n.body.endsWith(` (${h.name}).`)) return false;
-  const m = / (\d{1,2}) (\S+) (\d{4}) \(/.exec(n.body);
+const isOpenAgainMessage = (n: Note) => !n.userId && n.title === "We're open after all" && n.body.startsWith("We're open on ");
+
+/** True if the date written in the message is this day. Day, month and year; "Sep" and "Sept" both match. */
+function namesDay(n: Note, date: number) {
+  const m = / (\d{1,2}) (\S+) (\d{4})/.exec(n.body);
   if (!m) return false;
-  const d = new Date(h.date);
+  const d = new Date(date);
   const month = d.toLocaleDateString("en-US", { month: "short" }).slice(0, 3);
   return Number(m[1]) === d.getDate() && Number(m[3]) === d.getFullYear() && (m[2].startsWith(month) || /[^\x00-\x7f]/.test(m[2]));
 }
 
-/** Hides "We're closed on ..." messages for holidays that have since been removed. */
+export const announces = (n: Note, h: { date: number; name: string }) =>
+  isHolidayMessage(n) && n.body.endsWith(` (${h.name}).`) && namesDay(n, h.date);
+export const reopens = (n: Note, h: { date: number }) => isOpenAgainMessage(n) && namesDay(n, h.date);
+
+/** Tell patients only for today or later, not for a Sunday, and only if no other holiday keeps that day closed. */
+export const shouldSayOpen = (gone: { date: number }, left: { date: number }[], today = Dates.today()) =>
+  gone.date >= today && new Date(gone.date).getDay() !== 0 && !left.some((h) => Dates.sameDay(h.date, gone.date));
+
+/** Hides messages that are no longer true: "closed" for a removed holiday, "open" for a day that is closed again. */
 export const withoutRemovedHolidays = <T extends Note>(list: T[], holidays: { date: number; name: string }[]) =>
-  list.filter((n) => !isHolidayMessage(n) || holidays.some((h) => announces(n, h)));
+  list.filter((n) =>
+    isHolidayMessage(n) ? holidays.some((h) => announces(n, h)) : isOpenAgainMessage(n) ? !holidays.some((h) => reopens(n, h)) : true);
