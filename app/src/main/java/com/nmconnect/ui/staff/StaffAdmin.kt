@@ -62,6 +62,8 @@ fun StaffAdminScreen(team: TeamViewModel, padding: PaddingValues) {
     val all by team.allStaff.collectAsStateWithLifecycle()
     val busy by team.busy.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<StaffMember?>(null) }
+    var deleting by remember { mutableStateOf<StaffMember?>(null) }
+    var deletedNote by remember { mutableStateOf("") }
 
     if (me?.admin != true) {
         LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(16.dp)) {
@@ -87,7 +89,8 @@ fun StaffAdminScreen(team: TeamViewModel, padding: PaddingValues) {
                 if (m.admin) SymBadge(Icons.Filled.Shield, SymTone.INFO, "Admin: can manage staff and see the access log")
             }
         }
-        item { Muted("Tap a name to change the job title or admin rights, or to email a password reset link. Admins can manage staff and see the access log; everyone keeps every other ability.") }
+        item { Muted("Tap a name to change the job title or admin rights, or to email a password reset link. Admins can manage staff and see the access log; everyone keeps every other ability. Made an entry with a wrong email? Tap it and choose Delete entry (only for someone who has never signed in).") }
+        if (deletedNote.isNotBlank()) item { InfoCard { Muted(deletedNote) } }
         if (former.isNotEmpty()) {
             item { SectionTitle("Access removed (${former.size})") }
             items(former, key = { it.uid }) { m ->
@@ -95,6 +98,9 @@ fun StaffAdminScreen(team: TeamViewModel, padding: PaddingValues) {
                     Text(m.name, fontWeight = FontWeight.SemiBold)
                     Muted(listOf(m.title, m.email, if (m.updatedBy.isNotBlank()) "removed by ${m.updatedBy}" else "").filter { it.isNotBlank() }.joinToString(" · "))
                     OutlinedButton(enabled = !busy, onClick = { team.changeStaff(m, role = "STAFF", detail = "staff access restored") }) { Text("Restore access") }
+                    if (m.deleteBlock(me?.uid.orEmpty()).isEmpty()) TextButton(enabled = !busy, onClick = { deleting = m }) {
+                        Text("Delete entry", color = MaterialTheme.colorScheme.error)
+                    }
                 }
             }
         }
@@ -144,9 +150,35 @@ fun StaffAdminScreen(team: TeamViewModel, padding: PaddingValues) {
                             }) { Text("Yes, remove access") }
                         }
                     }
+                    if (m.deleteBlock(me?.uid.orEmpty()).isEmpty()) {
+                        TextButton(onClick = { editing = null; deleting = m }) { Text("Delete entry (wrong email)", color = MaterialTheme.colorScheme.error) }
+                    }
                 }
             },
             confirmButton = { TextButton(onClick = { editing = null }) { Text("Done") } },
+        )
+    }
+
+    deleting?.let { m ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete ${m.name}?") },
+            text = {
+                Muted("${m.email} has never signed in. The entry is removed from every staff list for good. To add this colleague again, use Add new staff with the right email.")
+            },
+            confirmButton = {
+                Button(
+                    enabled = !busy,
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    onClick = {
+                        team.deleteStaff(m) {
+                            deleting = null
+                            deletedNote = "${m.name} was deleted. The unused login for ${m.email} stays in Firebase Authentication with no access; delete it there only if you need to reuse that email."
+                        }
+                    },
+                ) { Text("Delete entry") }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )
     }
 }

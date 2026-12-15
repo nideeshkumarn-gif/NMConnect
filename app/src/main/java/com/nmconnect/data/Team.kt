@@ -31,9 +31,23 @@ data class StaffMember(
     val role: String = "STAFF",
     val admin: Boolean = false,
     val updatedBy: String = "",
+    /** Still has the starting password, i.e. has never signed in (users/{uid}.mustChangePassword). */
+    val neverSignedIn: Boolean = false,
 ) {
     val first: String get() = name.trim().ifBlank { "Colleague" }
     val title: String get() = StaffRoles.label(staffRole)
+
+    /**
+     * Why an Admin can't delete this entry, or "" when they can. Delete is only for entries made by mistake (usually a
+     * wrong email): never signed in, not an Admin, not yourself. The database rules check the same.
+     */
+    fun deleteBlock(myUid: String): String = when {
+        uid == myUid -> "You can't delete your own staff entry."
+        role != "STAFF" && role != "FORMER_STAFF" -> "Only staff entries can be deleted here."
+        admin -> "Take away their Admin rights first."
+        !neverSignedIn -> "They have already signed in, so their entry is kept. Use Remove access instead."
+        else -> ""
+    }
 }
 
 /** A staff note on one appointment. */
@@ -116,6 +130,12 @@ interface TeamStore {
      */
     suspend fun resetStaffPassword(me: UserProfile, target: StaffMember): Result<Unit>
 
+    /**
+     * Permanently deletes a staff entry made by mistake (see [StaffMember.deleteBlock]) and writes DELETE_STAFF in the
+     * access log. Their unused Firebase login stays (an app can't delete another person's login) with no access.
+     */
+    suspend fun deleteStaff(me: UserProfile, target: StaffMember): Result<Unit>
+
     /** The email is already used by another NMConnect account (patient or staff): a different work email is needed. */
     class EmailInUse(val email: String) : Exception("$email already has an NMConnect login.")
 
@@ -152,6 +172,7 @@ class FirebaseTeamStore : TeamStore {
     private fun DocumentSnapshot.toMember() = StaffMember(
         id, getString("name").orEmpty().ifBlank { getString("email").orEmpty().substringBefore("@") }, getString("staffRole").orEmpty(),
         getString("email").orEmpty(), getString("role").orEmpty(), getBoolean("admin") == true, getString("staffUpdatedBy").orEmpty(),
+        getBoolean("mustChangePassword") == true,
     )
 
     override fun staff() = listen(col("users").whereEqualTo("role", Role.STAFF.name)) { it.toMember() }
@@ -221,6 +242,18 @@ class FirebaseTeamStore : TeamStore {
             col("auditLog").add(
                 mapOf("action" to "STAFF_CHANGE", "byUid" to me.uid, "byName" to me.name, "at" to FieldValue.serverTimestamp(),
                     "detail" to "${target.name}: password reset email sent ($e)")
+            ).await()
+        }
+        Unit
+    }
+
+    override suspend fun deleteStaff(me: UserProfile, target: StaffMember) = runCatching {
+        target.deleteBlock(me.uid).takeIf { it.isNotEmpty() }?.let { throw IllegalStateException(it) }
+        col("users").document(target.uid).delete().await()
+        runCatching {
+            col("auditLog").add(
+                mapOf("action" to "DELETE_STAFF", "byUid" to me.uid, "byName" to me.name, "at" to FieldValue.serverTimestamp(),
+                    "detail" to "${target.name}: staff entry deleted (${target.email.trim().lowercase()}), never signed in")
             ).await()
         }
         Unit
@@ -316,6 +349,8 @@ class DemoTeamStore : TeamStore {
             StaffMember("s1", "Dr. K. Rao", "DOCTOR", "staff@demo", admin = true), StaffMember("s2", "Dr. S. Iyer", "DOCTOR", "iyer@demo"),
             StaffMember("s3", "Sr. Mary Thomas", "NURSING_OFFICER", "mary@demo"), StaffMember("s4", "Arun Kumar", "TECHNOLOGIST", "arun@demo"),
             StaffMember("s5", "Priya", "RECEPTION", "priya@demo"), StaffMember("s6", "Ravi Menon", "TECHNOLOGIST", "ravi@demo", role = "FORMER_STAFF"),
+            // Made with a mistyped email and never signed in, so the Admin can delete it.
+            StaffMember("s8", "Anil Joseph", "TECHNOLOGIST", "anil.joseph@gmial.com", neverSignedIn = true),
         )
     )
     private val noteList = MutableStateFlow(
@@ -361,6 +396,11 @@ class DemoTeamStore : TeamStore {
 
     override suspend fun resetStaffPassword(me: UserProfile, target: StaffMember) = runCatching {
         require(target.role == "STAFF" && target.email.isNotBlank()) { "A reset email can only be sent to a current staff login." }
+    }
+
+    override suspend fun deleteStaff(me: UserProfile, target: StaffMember) = runCatching {
+        target.deleteBlock(me.uid).takeIf { it.isNotEmpty() }?.let { throw IllegalStateException(it) }
+        staffList.value = staffList.value.filter { it.uid != target.uid }
     }
 
     override fun notes(): Flow<List<StaffNote>> = noteList.map { l -> l.sortedByDescending { it.createdAt } }

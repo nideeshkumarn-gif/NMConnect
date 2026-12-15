@@ -49,8 +49,11 @@ service cloud.firestore {
       allow update: if (signedIn() && request.auth.uid == uid &&
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'staffRole', 'admin'])) ||
         adminChangesStaff(uid);
-      // An Admin removes a test patient's account record (Delete test patient, round 19). Never a staff account.
-      allow delete: if isAdmin() && resource.data.role == 'PATIENT';
+      // An Admin removes a test patient's account record (Delete test patient, round 19), or a staff entry made by
+      // mistake (round 20): never signed in (mustChangePassword still true), not an Admin, and not themself.
+      allow delete: if isAdmin() && (resource.data.role == 'PATIENT' ||
+        (resource.data.role in ['STAFF', 'FORMER_STAFF'] && uid != request.auth.uid &&
+          resource.data.get('admin', false) == false && resource.data.get('mustChangePassword', false) == true));
     }
 
     match /appointments/{id} {
@@ -276,7 +279,7 @@ service cloud.firestore {
       allow read: if isAdmin();
       allow create: if isStaff() && request.resource.data.byUid == request.auth.uid &&
         request.resource.data.at == request.time &&
-        request.resource.data.action in ['VIEW_FILE', 'EXPORT_WORKLIST', 'PRINT_SCHEDULE', 'EXPORT_LIST', 'STAFF_CHANGE', 'NOTIFY_SLOT', 'LINK_PATIENT', 'UNLINK_PATIENT', 'EDIT_PATIENT', 'FDG_SETTINGS', 'DELETE_PATIENT'] &&
+        request.resource.data.action in ['VIEW_FILE', 'EXPORT_WORKLIST', 'PRINT_SCHEDULE', 'EXPORT_LIST', 'STAFF_CHANGE', 'NOTIFY_SLOT', 'LINK_PATIENT', 'UNLINK_PATIENT', 'EDIT_PATIENT', 'FDG_SETTINGS', 'DELETE_PATIENT', 'DELETE_STAFF'] &&
         request.resource.data.keys().hasOnly(['action', 'byUid', 'byName', 'at', 'fileRef', 'fileName', 'patientId', 'detail']);
       allow update, delete: if false;
     }

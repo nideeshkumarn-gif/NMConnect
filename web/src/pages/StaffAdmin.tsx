@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Row } from "../backend";
+import { staffDeleteBlock, type Row } from "../backend";
 import { useApp } from "../data";
 import { STAFF_ROLES, staffRoleLabel } from "../staffRoles";
 import { Card, Empty, Muted, Section , ask } from "../ui";
@@ -12,10 +12,11 @@ import { passwordHint, startingPassword } from "../password";
  * changes only for an Admin (users/{uid}.admin == true), so this page is a convenience, not the lock.
  */
 
-interface Member { uid: string; name: string; email: string; role: string; staffRole: string; admin: boolean; updatedBy: string; updatedAt: number }
+interface Member { uid: string; name: string; email: string; role: string; staffRole: string; admin: boolean; updatedBy: string; updatedAt: number; mustChangePassword: boolean }
 const toMember = (r: Row): Member => ({
   uid: String(r.uid ?? r.id), name: String(r.name ?? ""), email: String(r.email ?? ""), role: String(r.role ?? ""),
   staffRole: String(r.staffRole ?? ""), admin: r.admin === true, updatedBy: String(r.staffUpdatedBy ?? ""), updatedAt: Number(r.staffUpdatedAt ?? 0),
+  mustChangePassword: r.mustChangePassword === true,
 });
 
 function RoleSelect({ value, onChange, disabled, label }: { value: string; onChange: (v: string) => void; disabled?: boolean; label: string }) {
@@ -65,6 +66,7 @@ export function StaffAdmin() {
             Admins can manage staff, see the access log and archive old reports. Everyone else on the staff keeps every
             other ability they have today. You can't remove your own admin rights or access, so the department always has an Admin.
             If a colleague forgot their password, press Reset password to email them a link to choose a new one.
+            Made an entry with a wrong email? Press Delete entry; it shows only for someone who has never signed in.
           </Muted>
         </Card>
       </Section>
@@ -129,6 +131,7 @@ function StaffRow({ m }: { m: Member }) {
             Remove access
           </button>
         )}
+        <DeleteEntry m={m} />
       </td>
     </tr>
   );
@@ -144,8 +147,30 @@ function FormerRow({ m }: { m: Member }) {
       <td><Muted>{m.updatedBy ? `Removed by ${m.updatedBy}` : ""}</Muted></td>
       <td className="actions">
         <button className="btn-outline" disabled={busy} onClick={() => run(() => staff.changeStaff(m, { role: "STAFF" }, "staff access restored"), `${m.name} has staff access again.`)}>Restore access</button>
+        <DeleteEntry m={m} />
       </td>
     </tr>
+  );
+}
+
+/**
+ * Delete a staff entry made by mistake (usually a wrong email). Shown only when it is allowed: never signed in, not an
+ * Admin, not yourself (staffDeleteBlock; the database rules check the same).
+ */
+function DeleteEntry({ m }: { m: Member }) {
+  const { staff, run, busy, user } = useApp();
+  if (staffDeleteBlock(m, user.uid)) return null;
+  return (
+    <button
+      className="btn-text danger-text" disabled={busy} title="For an entry made by mistake, e.g. a wrong email. They have never signed in."
+      onClick={() => ask({
+        title: `Delete ${m.name || m.email}?`,
+        text: `${m.email} has never signed in. The entry is removed from every staff list for good. To add this colleague again, use Add new staff with the right email.`,
+        ok: "Delete entry", danger: true,
+      }).then((y) => y && run(() => staff.deleteStaff(m), `${m.name || m.email} was deleted. The unused login for ${m.email} stays in Firebase Authentication with no access; delete it there only if you need to reuse that email.`))}
+    >
+      Delete entry
+    </button>
   );
 }
 
