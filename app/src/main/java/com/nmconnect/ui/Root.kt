@@ -83,6 +83,8 @@ fun NMConnectRoot(vm: AppViewModel = viewModel()) {
         role == Role.PATIENT -> PatientApp(vm)
         else -> StaffApp(vm)
     }
+    // Crop and adjust: drawn over the whole app (not in a pop-up), so it always fits between the phone's bars.
+    com.nmconnect.ui.common.ImageEditorHost()
     }
 }
 

@@ -2,7 +2,7 @@ package com.nmconnect.ui.staff
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -153,14 +153,18 @@ fun PlanStripe(color: Color, content: @Composable () -> Unit) {
     }
 }
 
+/** A patient that can be dragged onto a day: waiting for a date, or planned and not yet arrived. */
+fun canDragToDay(a: Appointment) = planState(a) == PlanState.UNPLANNED || canMove(a)
+
 /**
- * The patient list above the planning calendar. Phones can't drag well, so instead of dragging:
- * tap "Give a date" (or "Move"), then tap a day in the calendar below.
+ * The patient list above the planning calendar. Two ways to give a date, as on the web:
+ * hold a line and drag it onto a day in the calendar below ([onDragStart]), or
+ * tap "Give a date" (or "Move"), then tap a day.
  */
 @Composable
 fun PatientBoard(
     vm: AppViewModel, nav: NavHostController, appts: List<Appointment>, people: List<Person>, busy: Boolean,
-    pickingId: String?, onPick: (Appointment) -> Unit,
+    pickingId: String?, onPick: (Appointment) -> Unit, onDragStart: ((Appointment) -> Unit)? = null,
 ) {
     var show by rememberSaveable { mutableStateOf(PlanState.UNPLANNED) }
     var showAll by rememberSaveable { mutableStateOf(false) }
@@ -186,8 +190,8 @@ fun PatientBoard(
                 KeyItem("PET", custom = { ScanKindTag(com.nmconnect.data.ServiceType.PET_CT_FDG) }),
                 KeyItem("Gamma", custom = { ScanKindTag(com.nmconnect.data.ServiceType.BONE_SCAN) }),
             ) + patientKey + KeyItem("Missing details", Syms.missing, SymTone.WARN),
-            help = if (show == PlanState.UNPLANNED) "Tap a line to open it. Tap “Give a date”, then tap a day in the calendar below."
-            else "Tap a line to open it. Tap “Move”, then tap the new day below. “Unplan” puts the patient back on the unplanned list.",
+            help = if (show == PlanState.UNPLANNED) "Hold a line (⠿) and drag it onto a day in the calendar below, or tap “Give a date”, then tap a day. Tap a line to open it."
+            else "Hold a line (⠿) and drag it onto the new day below, or tap “Move”, then tap the day. Tap a line to open it. “Unplan” puts the patient back on the unplanned list.",
         )
         if (list.isEmpty()) Muted(if (show == PlanState.UNPLANNED) "Nobody waiting for a date." else "No upcoming planned scans.")
         shown.forEachIndexed { i, a ->
@@ -195,6 +199,9 @@ fun PatientBoard(
             val planned = planState(a) == PlanState.PLANNED
             val short = compact && a.id !in openIds && a.id != pickingId
             val sel = a.id == (pickingId ?: selectedId)
+            val drag = if (onDragStart != null && !busy && canDragToDay(a)) {
+                { selectedId = a.id; onDragStart(a) }
+            } else null
             val shape = RoundedCornerShape(6.dp)
             Box(
                 Modifier.fillMaxWidth()
@@ -204,9 +211,12 @@ fun PatientBoard(
             ) {
             PlanStripe(if (planned) PlanColors.planned else PlanColors.unplanned) {
                 if (short) Row(
-                    Modifier.fillMaxWidth().clickable { openIds = openIds + a.id; selectedId = a.id }.padding(vertical = 6.dp),
+                    Modifier.fillMaxWidth()
+                        .combinedClickable(onLongClick = drag, onLongClickLabel = drag?.let { "Drag onto a day" }) { openIds = openIds + a.id; selectedId = a.id }
+                        .padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (drag != null) DragGrip()
                     ScanKindTag(a.type)
                     Text(
                         listOfNotNull(a.patientName, p?.takeIf { it.age > 0 }?.let { "${it.age}${it.sex.label.first()}" }, a.type.label).joinToString(" · "),
@@ -217,7 +227,14 @@ fun PatientBoard(
                     PlanBadge(a, withScan = false, short = true)
                     Text(" ▸", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else Column(Modifier.fillMaxWidth()) {
-                    if (compact) TextButton(onClick = { openIds = openIds - a.id }) { Text("▾ Fold") }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (compact) TextButton(onClick = { openIds = openIds - a.id }) { Text("▾ Fold") }
+                        if (drag != null) Row(
+                            Modifier.clip(RoundedCornerShape(6.dp)).combinedClickable(onLongClick = drag, onLongClickLabel = "Drag onto a day") {}
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) { DragGrip(); Muted("Hold to drag onto a day") }
+                    }
                     if (a.id == pickingId) Text("Choosing a day…", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
                     PlanPatientRow(vm, a, p) { nav.navigate("details/${a.id}") }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -240,6 +257,12 @@ fun PatientBoard(
         }
         if (list.size > 8) TextButton(onClick = { showAll = !showAll }) { Text(if (showAll) "Show fewer" else "Show all ${list.size}") }
     }
+}
+
+/** The ⠿ handle in front of a line that can be dragged onto a calendar day. */
+@Composable
+fun DragGrip() {
+    Text("⠿", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 6.dp))
 }
 
 /** OPD patients: change the reporting time on the same day; the patient is told. */

@@ -5,6 +5,9 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -114,6 +117,27 @@ class StaffScreensShots {
     @Test fun statistics() { open("Statistics"); tryTap("This year"); shot("16-statistics") }
 
     @Test fun storage() { open("Manage"); runCatching { rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("Storage & archive")) }; open("Storage & archive"); shot("17-storage") }
+
+    /** Hold a waiting patient's line, drag it onto a day (picture while dragging), let go (picture of the plan dialog). */
+    @Test fun planningDragDrop() {
+        open("Planning")
+        val today = java.time.LocalDate.now()
+        val target = if (today.dayOfMonth < today.lengthOfMonth()) today.lengthOfMonth() else today.dayOfMonth
+        runCatching {
+            val line = rule.onAllNodes(hasText("⠿", substring = true) and hasClickAction()).onFirst()
+            val from = line.fetchSemanticsNode().boundsInRoot
+            val day = rule.onAllNodes(hasText("$target") and hasClickAction()).onLast().fetchSemanticsNode().boundsInRoot.center
+            line.performTouchInput {
+                down(center)
+                advanceEventTime(1_000)
+                moveTo(Offset(center.x, center.y + 40f))
+                moveTo(day - from.topLeft)
+            }
+        }
+        shot("19-planning-dragging")
+        runCatching { rule.onAllNodes(hasText("⠿", substring = true) and hasClickAction()).onFirst().performTouchInput { up() } }
+        shot("20-planning-dropped")
+    }
 
     @Test fun addPatient() { open("Patients"); tap("+ Add patient"); shot("18-add-patient") }
 }

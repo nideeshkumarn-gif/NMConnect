@@ -33,7 +33,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,8 +55,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.core.content.FileProvider
@@ -150,12 +150,45 @@ object Pictures {
     }
 }
 
+/** Extra room between Cancel/Done and the phone's navigation buttons, on top of the bar itself. */
+private val BottomRoom = 24.dp
+
+/** One photo waiting in the editor: what to call when the person presses Done or Cancel. */
+class EditRequest(val uri: Uri, val onDone: (Uri) -> Unit, val onCancel: () -> Unit)
+
+/** The photo open in the editor, if any. Shown by [ImageEditorHost] over the whole app. */
+object ImageEditorState {
+    var request by mutableStateOf<EditRequest?>(null)
+}
+
 /**
  * Full-screen editor shown after a photo is taken or picked: drag the corners to crop,
  * rotate, and "Enhance" (on by default) to make the writing easier to read.
+ *
+ * It is drawn by [ImageEditorHost] in the app's own window, not in a pop-up window: on some phones
+ * (Samsung with the 3-button bar) a full-screen pop-up sits below the status bar and runs off the
+ * bottom of the screen, so Cancel and Done were cut off by the navigation buttons.
  */
 @Composable
 fun ImageEditor(uri: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit) {
+    val done by rememberUpdatedState(onDone)
+    val cancel by rememberUpdatedState(onCancel)
+    DisposableEffect(uri) {
+        val r = EditRequest(uri, { done(it) }, { cancel() })
+        ImageEditorState.request = r
+        onDispose { if (ImageEditorState.request === r) ImageEditorState.request = null }
+    }
+}
+
+/** Put once at the top of the app, above everything else: shows the editor when a photo is open. */
+@Composable
+fun ImageEditorHost() {
+    val r = ImageEditorState.request ?: return
+    androidx.compose.runtime.key(r) { EditorScreen(r.uri, r.onDone, r.onCancel) }
+}
+
+@Composable
+private fun EditorScreen(uri: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var bitmap by remember(uri) { mutableStateOf<Bitmap?>(null) }
@@ -174,28 +207,16 @@ fun ImageEditor(uri: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit) {
         }
     }
 
-    // Some phones (e.g. Samsung with the 3-button bar) report no insets inside a full-screen dialog,
-    // so the Cancel/Done buttons slid under the navigation bar. Read the bars from the app's own
-    // window, outside the dialog, and keep the larger of the two.
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val hostView = androidx.compose.ui.platform.LocalView.current
-    val hostBars = remember(hostView) {
-        androidx.core.view.ViewCompat.getRootWindowInsets(hostView.rootView)
-            ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout())
-    }
-    val hostTop = with(density) { (hostBars?.top ?: 0).toDp() }
-    // Never less than 48 dp at the bottom: the height of a 3-button navigation bar.
-    val hostBottom = maxOf(with(density) { (hostBars?.bottom ?: 0).toDp() }, 48.dp)
-
-    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Surface(Modifier.fillMaxSize(), color = Color(0xFF151515)) {
-            // Keep the buttons clear of the phone's navigation bar and the status bar.
-            val inDialog = androidx.compose.foundation.layout.WindowInsets.safeDrawing
-                .asPaddingValues()
-            val top = maxOf(inDialog.calculateTopPadding(), hostTop)
-            val bottom = maxOf(inDialog.calculateBottomPadding(), hostBottom)
+    androidx.activity.compose.BackHandler(onBack = onCancel)
+    // A Surface keeps taps and scrolling from reaching the screen underneath.
+    Surface(Modifier.fillMaxSize(), color = Color(0xFF151515)) {
+            // Keep the buttons well clear of the phone's navigation buttons (3-button bar or gesture line)
+            // and the title clear of the status bar and camera cut-out, with a little extra room below.
+            val bars = androidx.compose.foundation.layout.WindowInsets.safeDrawing.asPaddingValues()
             Column(
-                Modifier.fillMaxSize().padding(top = top, bottom = bottom).padding(16.dp),
+                Modifier.fillMaxSize()
+                    .padding(top = bars.calculateTopPadding(), bottom = bars.calculateBottomPadding() + BottomRoom)
+                    .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text("Crop and adjust", color = Color.White, style = MaterialTheme.typography.titleLarge)
@@ -239,7 +260,6 @@ fun ImageEditor(uri: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit) {
                     ) { Text(if (saving) "Saving…" else "Done") }
                 }
             }
-        }
     }
 }
 
