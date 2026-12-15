@@ -21,13 +21,11 @@ import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -548,16 +546,18 @@ fun PlanningCalendarScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
     }
     LaunchedEffect(dragging != null) {
         if (dragging == null) return@LaunchedEffect
-        // Bring the month into view under the patient bar, so the days are on screen without a long drag down the list.
-        val reserve = barHeight + with(density) { 72.dp.toPx() } // patient bar + room for the arrow and its label
+        // Once the thumb starts moving down, glide the page up so the whole month sits just under the card on top.
+        val reserve = barHeight + with(density) { 24.dp.toPx() }
         fun grid(): Rect? = dayBounds.values.mapNotNull { toFrame(it) }.reduceOrNull { x, y -> Rect(minOf(x.left, y.left), minOf(x.top, y.top), maxOf(x.right, y.right), maxOf(x.bottom, y.bottom)) }
+        val startY = dragAt.y
+        val nudge = with(density) { 16.dp.toPx() }
+        snapshotFlow { dragAt.y - startY > nudge || dragging == null }.first { it }
+        if (dragging == null) return@LaunchedEffect
         val h0 = frame?.size?.height?.toFloat() ?: 0f
+        val glide = androidx.compose.animation.core.tween<Float>(durationMillis = 450, easing = androidx.compose.animation.core.FastOutSlowInEasing)
         val g0 = grid()
-        when {
-            g0 == null || g0.bottom < 0f || g0.top > h0 -> { listState.animateScrollToItem(calendarIndex - 1); withFrameNanos { } }
-            g0.top < reserve || g0.bottom > h0 -> listState.animateScrollBy(if (g0.top < reserve) g0.top - reserve else minOf(g0.bottom - h0, g0.top - reserve))
-        }
-        grid()?.let { g -> if (g.top < reserve) listState.animateScrollBy(g.top - reserve) }
+        if (g0 == null || g0.bottom < 0f || g0.top > h0) listState.animateScrollToItem(calendarIndex)
+        grid()?.let { g -> if (g.top != reserve && (g.top < reserve || g.bottom > h0)) listState.animateScrollBy(g.top - reserve, glide) }
         // Then scroll only while the thumb is near an edge and part of the calendar is still out of sight.
         val edge = with(density) { 96.dp.toPx() }
         val fast = with(density) { 14.dp.toPx() }
@@ -683,9 +683,8 @@ fun PlanningCalendarScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
         }
     }
     dragging?.let { a ->
-        val cell = hoverCell?.let { dayBounds[it] }?.let { toFrame(it) }
-        DragOverlay(a, hoverCell, hoverDay != null, cell, dragAt, barHeight)
-        DragPatientBar(a, people.firstOrNull { it.id == a.personId }, Modifier.align(Alignment.TopCenter).onSizeChanged { barHeight = it.height })
+        DragCard(a, ok = hoverDay != null, past = hoverCell != null && hoverDay == null,
+            Modifier.align(Alignment.TopCenter).onSizeChanged { barHeight = it.height })
     }
     pending?.let { p -> UndoBar(p.text, Modifier.align(Alignment.BottomCenter)) { vm.undoDrop() } }
     }
@@ -697,98 +696,34 @@ fun PlanningCalendarScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
     }
 }
 
-/** Light blue patient bar pinned on top while dragging: who is being moved, and for which scan. */
-@Composable
-private fun DragPatientBar(a: Appointment, person: Person?, modifier: Modifier) {
-    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val who = listOfNotNull(
-        a.patientName,
-        person?.takeIf { it.age > 0 }?.let { "${it.age}${it.sex.label.first()}" },
-        a.indication.ifBlank { a.diagnosis }.takeIf { it.isNotBlank() },
-    ).joinToString(" · ")
-    androidx.compose.material3.Surface(
-        modifier = modifier.fillMaxWidth().padding(8.dp),
-        shape = RoundedCornerShape(12.dp),
-        color = if (dark) Color(0xFF16263D) else Color(0xFFE3EEFC),
-        contentColor = if (dark) Color(0xFFB5D4F4) else Color(0xFF0C447C),
-        shadowElevation = 4.dp,
-    ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Text(who, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(a.type.label + if (a.isPlanned) " · now ${Dates.dateTime(a.dateTime)}" else "",
-                style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
 /**
- * Drawn over the screen while dragging: a light band from the chosen day down to the thumb, an arrow from the
- * patient bar to that day with "Drop on Thu, 18 Dec" (grey "Can't drop here" over a past day), and the patient's
- * initials under the thumb.
+ * Pinned on top while dragging, one neat line: "Test 3 · FDG PET-CT". Light green over a usable day,
+ * grey over a past day (or before the thumb reaches the calendar) so it is plain a drop won't work there.
  */
 @Composable
-private fun DragOverlay(a: Appointment, day: LocalDate?, ok: Boolean, cell: Rect?, finger: Offset, barHeight: Int) {
-    val measurer = rememberTextMeasurer()
+private fun DragCard(a: Appointment, ok: Boolean, past: Boolean, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
-    val dark = scheme.surface.luminance() < 0.5f
-    val green = if (dark) Color(0xFF7CC08E) else Color(0xFF3B6D11)
-    val pillFill = if (dark) Color(0xFF1F3311) else Color(0xFFEAF3DE)
-    val ink = if (ok) green else scheme.onSurfaceVariant
-    val fill = if (ok) pillFill else scheme.surfaceContainerHighest
-    val label = when {
-        day == null -> null
-        ok -> "Drop on ${shortDay(day)}"
-        else -> "Can't drop here"
+    val said = when {
+        ok -> "${a.patientName}: lift your finger to drop on the enlarged day"
+        past -> "${a.patientName}: past day, can't drop here"
+        else -> "${a.patientName}: move onto the calendar"
     }
-    val initials = a.patientName.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }
-    val labelStyle = MaterialTheme.typography.labelLarge.copy(color = ink, fontWeight = FontWeight.SemiBold)
-    val ghostStyle = MaterialTheme.typography.labelLarge.copy(color = Color.White, fontWeight = FontWeight.Bold)
-    val said = label?.let { "${a.patientName}: $it" } ?: "${a.patientName}: move left or right to choose a day"
-    androidx.compose.foundation.Canvas(Modifier.fillMaxSize().semantics { contentDescription = said; liveRegion = LiveRegionMode.Polite }) {
-        if (cell != null) {
-            // The chosen day is drawn 18% larger and lifted 6 dp (see MonthGrid).
-            val w = cell.width * 1.18f; val hh = cell.height * 1.18f
-            val top = cell.center.y - hh / 2 - 6.dp.toPx()
-            val bandTop = minOf(top - 4.dp.toPx(), finger.y)
-            val bandBottom = maxOf(top + hh, finger.y)
-            drawRoundRect(
-                (if (ok) Color(0xFF1A9B3A) else scheme.outline).copy(alpha = if (dark) 0.18f else 0.10f),
-                topLeft = Offset(cell.center.x - w / 2 - 3.dp.toPx(), bandTop),
-                size = androidx.compose.ui.geometry.Size(w + 6.dp.toPx(), bandBottom - bandTop),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(12.dp.toPx()),
-            )
-            // Arrow from under the patient bar to the top of the chosen day.
-            val y1 = barHeight + 8.dp.toPx(); val x2 = cell.center.x; val y2 = top - 6.dp.toPx()
-            val x1 = (size.width / 2 + x2) / 2
-            val color = if (ok) green else scheme.outline
-            if (y2 - y1 > 28.dp.toPx()) {
-                val path = Path().apply {
-                    moveTo(x1, y1)
-                    cubicTo(x1, y1 + (y2 - y1) * 0.6f, x2, y1 + (y2 - y1) * 0.3f, x2, y2 - 8.dp.toPx())
-                }
-                drawPath(path, color, style = Stroke(width = 2.5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
-                val head = Path().apply {
-                    moveTo(x2, y2); lineTo(x2 - 7.dp.toPx(), y2 - 11.dp.toPx()); lineTo(x2 + 7.dp.toPx(), y2 - 11.dp.toPx()); close()
-                }
-                drawPath(head, color)
-            }
-            if (label != null) {
-                val t = measurer.measure(label, labelStyle, maxLines = 1)
-                val pw = t.size.width + 20.dp.toPx(); val ph = t.size.height + 6.dp.toPx()
-                val cx = ((x1 + x2) / 2).coerceIn(pw / 2 + 8.dp.toPx(), size.width - pw / 2 - 8.dp.toPx())
-                val cy = if (y2 - y1 > 28.dp.toPx()) (y1 + y2) / 2 else y1 + ph / 2 + 4.dp.toPx()
-                val tl = Offset(cx - pw / 2, cy - ph / 2)
-                val r = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx())
-                val sz = androidx.compose.ui.geometry.Size(pw, ph)
-                drawRoundRect(fill, tl, sz, r)
-                drawRoundRect(color, tl, sz, r, style = Stroke(1.5.dp.toPx()))
-                drawText(t, topLeft = Offset(tl.x + 10.dp.toPx(), tl.y + 3.dp.toPx()))
-            }
-        }
-        // The patient's initials under the thumb.
-        drawCircle(green, radius = 23.dp.toPx(), center = finger)
-        val g = measurer.measure(initials, ghostStyle, maxLines = 1)
-        drawText(g, topLeft = Offset(finger.x - g.size.width / 2f, finger.y - g.size.height / 2f))
+    androidx.compose.material3.Surface(
+        modifier = modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { contentDescription = said; liveRegion = LiveRegionMode.Polite },
+        shape = RoundedCornerShape(14.dp),
+        color = if (ok) androidx.compose.ui.graphics.lerp(scheme.surface, PlanColors.planned, 0.14f) else scheme.surfaceContainerHighest,
+        contentColor = if (ok) scheme.onSurface else scheme.onSurfaceVariant,
+        border = androidx.compose.foundation.BorderStroke(1.5.dp, if (ok) PlanColors.planned else scheme.outline),
+        shadowElevation = 4.dp,
+    ) {
+        Text(
+            buildAnnotatedString {
+                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(a.patientName) }
+                append(" · ${a.type.label}")
+            },
+            Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+            style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

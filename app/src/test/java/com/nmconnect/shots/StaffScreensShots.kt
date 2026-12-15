@@ -129,7 +129,7 @@ class StaffScreensShots {
         val root = rule.onRoot()
         runCatching {
             val from = rule.onAllNodes(hasText("⠿", substring = true) and hasClickAction()).onFirst().fetchSemanticsNode().boundsInRoot.center
-            root.performTouchInput { down(from); advanceEventTime(1_000); moveTo(Offset(from.x, from.y + 40f)) }
+            root.performTouchInput { down(from); advanceEventTime(1_000); moveTo(Offset(from.x, from.y + 120f)) }
             rule.waitForIdle() // the calendar scrolls into view as the drag starts
             val day = rule.onAllNodes(hasText("$target") and hasClickAction()).onLast().fetchSemanticsNode().boundsInRoot.center
             // On the day, then the thumb slides on down below it: the same day stays chosen (only left-right matters).
