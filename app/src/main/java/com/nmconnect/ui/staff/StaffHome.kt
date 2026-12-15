@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.EditCalendar
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Forum
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.LocalHospital
@@ -92,7 +91,6 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 private const val DAY = 86_400_000L
-private const val SHARE_ROUTE = "#share"
 
 @Composable
 private fun Screen(padding: PaddingValues, content: LazyListScope.() -> Unit) {
@@ -275,8 +273,6 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
     val notesSeen by team.notesSeen.collectAsStateWithLifecycle()
     val boardNew = posts.count { maxOf(it.lastActivityAt, it.createdAt) > boardSeen && it.authorUid != user?.uid }
     val notesForMe = staffNotes.count { it.createdAt > notesSeen && (user?.uid ?: "") in it.mentions }
-    var sharing by remember { mutableStateOf(false) }
-    if (sharing) com.nmconnect.ui.common.ShareChoiceDialog { sharing = false }
 
     Screen(padding) {
         item { com.nmconnect.ui.common.UpdateBanner() }
@@ -305,13 +301,11 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
                         Nav("Statistics", "stats", Icons.Filled.BarChart), Nav("Team board", "team", Icons.Filled.Forum, boardNew),
                         Nav("Staff notes", "staffnotes", Icons.Filled.EditNote, notesForMe),
                     ),
-                    listOf(Nav("Share app", SHARE_ROUTE, Icons.Filled.Share)),
                 ).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         row.forEach { n ->
                             com.nmconnect.ui.common.Tile3D(n.label, n.icon, Modifier.weight(1f), n.badge) {
-                                if (n.route == SHARE_ROUTE) sharing = true
-                                else com.nmconnect.ui.goToTab(nav, n.route, "home")
+                                com.nmconnect.ui.goToTab(nav, n.route, "home")
                             }
                         }
                         repeat(3 - row.size) { androidx.compose.foundation.layout.Spacer(Modifier.weight(1f)) }
@@ -357,13 +351,13 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
         }
         item { SectionTitle("Coming scan days") }
         item { NextScanDays(appts, scanDays) { nav.navigate("calendar") } }
-        storage.firstOrNull()?.let { t -> item { StorageCard(t, reports) } }
+        storage.firstOrNull()?.takeIf { user?.admin == true }?.let { t -> item { StorageCard(t, reports) { nav.navigate("storage") } } }
     }
 }
 
-/** Space used on the free plan (1 GB), amber from 70 %, red from 90 %. Archiving is done on the web dashboard. */
+/** Space used on the free plan (1 GB), amber from 70 %, red from 90 %. Tap to open Storage & archive. */
 @Composable
-private fun StorageCard(t: com.nmconnect.data.StorageTally, reports: List<Report>) {
+private fun StorageCard(t: com.nmconnect.data.StorageTally, reports: List<Report>, onOpen: () -> Unit) {
     val share = t.share.toFloat()
     val color = when {
         t.share >= com.nmconnect.data.StorageTally.DANGER_AT -> MaterialTheme.colorScheme.error
@@ -372,7 +366,7 @@ private fun StorageCard(t: com.nmconnect.data.StorageTally, reports: List<Report
     }
     val ready = t.archiveReady(reports).size
     val asked = reports.count { it.isArchived && it.reRequestedAt > 0 }
-    InfoCard(highlight = t.share >= com.nmconnect.data.StorageTally.WARN_AT || asked > 0) {
+    InfoCard(highlight = t.share >= com.nmconnect.data.StorageTally.WARN_AT || asked > 0, onClick = onOpen) {
         Text("App storage", style = MaterialTheme.typography.titleMedium)
         Text("${com.nmconnect.data.StorageTally.mb(t.usedEstimate)} of 1 GB used (estimate) · ${(t.share * 100).toInt()}%")
         androidx.compose.material3.LinearProgressIndicator(
@@ -383,7 +377,7 @@ private fun StorageCard(t: com.nmconnect.data.StorageTally, reports: List<Report
             t.share >= com.nmconnect.data.StorageTally.WARN_AT -> Text("Over 70% full. Archiving old reports will free space.", fontWeight = FontWeight.SemiBold)
         }
         if (asked > 0) Text("$asked patient${if (asked > 1) "s" else ""} asked for an archived report again.", fontWeight = FontWeight.SemiBold)
-        Muted(if (ready > 0) "$ready old report PDF${if (ready > 1) "s are" else " is"} ready to archive. Archive them from the web dashboard, Storage & archive." else "No reports are old enough to archive yet.")
+        Muted(if (ready > 0) "$ready old report PDF${if (ready > 1) "s are" else " is"} ready to archive. Tap to review them." else "No reports are old enough to archive yet.")
     }
 }
 

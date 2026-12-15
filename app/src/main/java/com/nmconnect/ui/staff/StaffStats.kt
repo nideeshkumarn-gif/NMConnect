@@ -233,8 +233,13 @@ private fun DayChart(s: Stats.Result) {
             }
         }
     }
-    Row(Modifier.fillMaxWidth()) {
-        s.bars.forEachIndexed { i, b -> Text(if (i % every == 0) b.label else "", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f)) }
+    // One label spans the group of bars it starts, so it has room; a short last group goes unlabelled.
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        s.bars.chunked(every).forEach { group ->
+            Box(Modifier.weight(group.size.toFloat())) {
+                if (group.size == every) Text(group.first().label, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+            }
+        }
     }
 }
 

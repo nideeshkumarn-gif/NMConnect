@@ -1,6 +1,6 @@
 import {
   Appointment, AppointmentStatus, ChangeRequest, Dates, Doctor, LocalFile, MAX_FILE_BYTES, Messages,
-  PatientDocument, Rules, ServiceType, Holiday, UserProfile, serviceLabel, OpenSlot, isScan, scanDayFor, Person, Report, ScanDay, FollowUp, Source, Consult, ConsultMessage, Cycle, TherapyPlan, FollowUpRequest, NO_SCAN_DETAILS, ScanDetails, slotRecipients,
+  PatientDocument, Rules, ServiceType, Holiday, UserProfile, serviceLabel, OpenSlot, isScan, scanDayFor, Person, Report, ScanDay, FollowUp, Source, Consult, ConsultMessage, Cycle, TherapyPlan, FollowUpRequest, NO_SCAN_DETAILS, ScanDetails, slotRecipients, AppNotification, announces,
 } from "./model";
 import type { FileMeta } from "./storage";
 import { staffRoleLabel } from "./staffRoles";
@@ -637,7 +637,13 @@ export class Staff {
     await this.notify("", Messages.holiday(day, name));
   }
 
-  removeHoliday(id: string) {
-    return this.d.remove("holidays", id);
+  /** Removes the holiday and takes back its "We're closed on ..." message. */
+  async removeHoliday(id: string) {
+    const row = await this.d.get("holidays", id);
+    await this.d.remove("holidays", id);
+    if (!row) return;
+    const gone = { date: Number(row.date), name: String(row.name ?? "") };
+    const left = (await this.d.query("notifications", "userId", "")).filter((n) => announces(n as unknown as AppNotification, gone));
+    for (const n of left) await this.d.remove("notifications", n.id);
   }
 }

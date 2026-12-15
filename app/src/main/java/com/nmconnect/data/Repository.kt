@@ -75,6 +75,14 @@ interface Repository {
     suspend fun askReportAgain(report: Report): Result<Unit>
     /** Staff: the storage tally kept by the web dashboard (appMeta/storage); empty if none yet. */
     fun storage(): Flow<List<StorageTally>>
+    /** Staff: adds new files to the storage tally; [full] counts everything again. */
+    suspend fun refreshStorage(full: Boolean = false): Result<Unit> = Result.success(Unit)
+    /** Admin: how old a report must be before it can be archived (opened or collected / never opened). */
+    suspend fun saveArchiveDays(seen: Int, unseen: Int): Result<Unit>
+    /** Admin: removes PDFs that are saved in [archiveName] from the app. The report entries stay. */
+    suspend fun freeArchived(items: List<ArchivedPdf>, archiveName: String): Result<Unit>
+    /** Staff: puts an archived report's PDF back and tells the patient. */
+    suspend fun restoreReport(report: Report, file: LocalFile): Result<Unit>
     /** Staff: Settings → FDG planning (settings/fdgPlanning) as stored; empty until an Admin saves it (round 18). */
     fun fdgSettings(): Flow<List<Map<String, Any?>>> = kotlinx.coroutines.flow.flowOf(emptyList())
     /**
@@ -117,7 +125,7 @@ interface Repository {
     /** Staff: saves the patient's details and the scan details; links a new profile to the appointment if it had none. */
     suspend fun saveScanDetails(appointment: Appointment, person: Person): Result<Unit>
     /** Staff: adds a patient for a scan by hand (an app patient's profile, or a new patient without the app). */
-    suspend fun addScanPatient(person: Person, appointment: Appointment): Result<Unit>
+    suspend fun addScanPatient(person: Person, appointment: Appointment, requisition: LocalFile? = null): Result<Unit>
     /** Staff: moves a planned appointment to another day and tells the patient gently. */
     suspend fun moveAppointment(appointment: Appointment, newDateTime: Long, reason: String): Result<Unit>
     /** Staff: take a planned scan off its date and back onto the "to be planned" list; the patient is told gently. */

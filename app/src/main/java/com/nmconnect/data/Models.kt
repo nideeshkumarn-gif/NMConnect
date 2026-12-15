@@ -405,6 +405,30 @@ data class AppNotification(
     val link: String = "",
 )
 
+/** The message everyone gets when a holiday is added starts like this (see addHoliday). */
+private const val HOLIDAY_TITLE = "A small heads-up"
+private const val HOLIDAY_START = "We're closed on "
+
+val AppNotification.isHolidayMessage: Boolean
+    get() = userId.isEmpty() && title == HOLIDAY_TITLE && body.startsWith(HOLIDAY_START)
+
+/**
+ * True if this holiday message is about [h]. Matched on day, month, year and name rather than the whole
+ * sentence, because the month is written slightly differently by the app and the web dashboard ("Sep" / "Sept").
+ */
+fun AppNotification.announces(h: Holiday): Boolean {
+    if (!isHolidayMessage || !body.endsWith(" (${h.name}).")) return false
+    val (day, month, year) = Regex(""" (\d{1,2}) (\S+) (\d{4}) \(""").find(body)?.destructured ?: return false
+    val date = Dates.toLocalDate(h.date)
+    val english = date.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH).take(3)
+    // A month written in another language can't be compared; day, year and name still must match.
+    return day.toInt() == date.dayOfMonth && year.toInt() == date.year && (month.startsWith(english) || month.any { it.code > 127 })
+}
+
+/** Hides "We're closed on ..." messages for holidays that have since been removed. */
+fun List<AppNotification>.withoutRemovedHolidays(holidays: List<Holiday>): List<AppNotification> =
+    filter { n -> !n.isHolidayMessage || holidays.any { n.announces(it) } }
+
 /**
  * NEW: freed, shown to staff only; no patient told yet. OPEN: a staff member pressed Notify, so waiting patients
  * were told and can ask for it. Patients never see NEW slots (rules and queries ask for OPEN).

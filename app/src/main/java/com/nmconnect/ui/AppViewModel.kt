@@ -10,6 +10,7 @@ import kotlinx.coroutines.withContext
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nmconnect.NMConnectApp
+import com.nmconnect.data.withoutRemovedHolidays
 import com.nmconnect.data.Appointment
 import com.nmconnect.data.AppointmentStatus
 import com.nmconnect.data.ChangeRequest
@@ -51,7 +52,7 @@ class AppViewModel : ViewModel() {
     val requests = perUser { repo.changeRequests(it) }
     val reports = perUser { repo.reports(it) }
     val documents = perUser { repo.documents(it) }
-    val notifications = perUser { repo.notifications(it) }
+    val notifications = perUser { repo.notifications(it).combine(repo.holidays()) { list, days -> list.withoutRemovedHolidays(days) } }
     val doctors = perUser { repo.doctors() }
     val holidays = perUser { repo.holidays() }
     val openSlots = perUser { repo.openSlots(it) }
@@ -219,8 +220,12 @@ class AppViewModel : ViewModel() {
         act("Sent to the patient. Their reply will appear under Follow-up requests.") { repo.askForFollowUp(a, message) }
     fun saveScanDetails(a: Appointment, p: Person, onDone: () -> Unit = {}) =
         act("Details saved", onDone) { repo.saveScanDetails(a, p) }
-    fun addScanPatient(p: Person, a: Appointment, onDone: () -> Unit = {}) =
-        act(if (a.isPlanned) "Added to ${Dates.date(a.dateTime)}" else "Added to the waiting list", onDone) { repo.addScanPatient(p, a) }
+    fun addScanPatient(context: Context, p: Person, a: Appointment, requisition: Uri?, onDone: () -> Unit = {}) =
+        act(if (a.isPlanned) "Added to ${Dates.date(a.dateTime)}" else "Added to the waiting list", onDone) {
+            if (requisition == null) repo.addScanPatient(p, a)
+            else withContext(Dispatchers.IO) { Files.read(context.applicationContext, requisition) }
+                .fold({ repo.addScanPatient(p, a, it) }, { Result.failure<Unit>(it) })
+        }
     fun moveAppointment(a: Appointment, newDateTime: Long, reason: String, onDone: () -> Unit = {}) =
         act("Moved. The patient has been told.", onDone) { repo.moveAppointment(a, newDateTime, reason) }
     fun changeTime(a: Appointment, newDateTime: Long, onDone: () -> Unit = {}) =
@@ -377,4 +382,16 @@ class AppViewModel : ViewModel() {
     fun saveDoctor(d: Doctor) = act("Saved") { repo.saveDoctor(d) }
     fun addHoliday(date: Long, name: String) = act("Holiday added and patients notified.") { repo.addHoliday(date, name) }
     fun removeHoliday(id: String) = act("Holiday removed") { repo.removeHoliday(id) }
+
+    // ----- Storage and archive -----
+    fun refreshStorage() { viewModelScope.launch { repo.refreshStorage(false) } }
+    fun recountStorage() = act("Storage recounted.") { repo.refreshStorage(true) }
+    fun saveArchiveDays(seen: Int, unseen: Int) = act("Saved.") { repo.saveArchiveDays(seen, unseen) }
+    fun freeArchived(items: List<com.nmconnect.data.ArchivedPdf>, archiveName: String, onDone: () -> Unit) =
+        act(if (items.size == 1) "1 report archived." else "${items.size} reports archived.", onDone) { repo.freeArchived(items, archiveName) }
+    fun restoreReport(context: Context, r: com.nmconnect.data.Report, file: Uri) =
+        act("Report sent back to the patient.") {
+            withContext(Dispatchers.IO) { Files.read(context.applicationContext, file) }
+                .fold({ repo.restoreReport(r, it) }, { Result.failure<Unit>(it) })
+        }
 }

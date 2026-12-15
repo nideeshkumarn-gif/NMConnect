@@ -738,3 +738,21 @@ export const Messages = {
     return ["A small heads-up", `We're closed on ${Dates.date(date)} (${name}).`];
   },
 };
+
+// ---------- Holiday messages (same rule as the Android app) ----------
+type Note = { userId: string; title: string; body: string };
+const isHolidayMessage = (n: Note) => !n.userId && n.title === "A small heads-up" && n.body.startsWith("We're closed on ");
+
+/** True if this holiday message is about the holiday. Day, month, year and name; "Sep" and "Sept" both match. */
+export function announces(n: Note, h: { date: number; name: string }) {
+  if (!isHolidayMessage(n) || !n.body.endsWith(` (${h.name}).`)) return false;
+  const m = / (\d{1,2}) (\S+) (\d{4}) \(/.exec(n.body);
+  if (!m) return false;
+  const d = new Date(h.date);
+  const month = d.toLocaleDateString("en-US", { month: "short" }).slice(0, 3);
+  return Number(m[1]) === d.getDate() && Number(m[3]) === d.getFullYear() && (m[2].startsWith(month) || /[^\x00-\x7f]/.test(m[2]));
+}
+
+/** Hides "We're closed on ..." messages for holidays that have since been removed. */
+export const withoutRemovedHolidays = <T extends Note>(list: T[], holidays: { date: number; name: string }[]) =>
+  list.filter((n) => !isHolidayMessage(n) || holidays.some((h) => announces(n, h)));
