@@ -132,11 +132,14 @@ class StaffScreensShots {
             root.performTouchInput { down(from); advanceEventTime(1_000); moveTo(Offset(from.x, from.y + 40f)) }
             rule.waitForIdle() // the calendar scrolls into view as the drag starts
             val day = rule.onAllNodes(hasText("$target") and hasClickAction()).onLast().fetchSemanticsNode().boundsInRoot.center
-            root.performTouchInput { moveTo(Offset(day.x, day.y - 10f)); moveTo(day) }
+            // On the day, then the thumb slides on down below it: the same day stays chosen (only left-right matters).
+            root.performTouchInput { moveTo(Offset(day.x, day.y - 10f)); moveTo(day); moveTo(Offset(day.x, day.y + 120f)) }
         }
         shot("19-planning-dragging")
         runCatching { root.performTouchInput { up() } }
         shot("20-planning-dropped")
+        tryTap("Plan and notify")
+        shot("21-planning-undo")
     }
 
     /** A planned patient's line opened under a calendar day: Time, Move day, Unplan, Requisition... each on one line. */

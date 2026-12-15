@@ -56,6 +56,9 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 /** Same colour code as the web: amber = waiting for a date (unplanned), green = has a date (planned). */
+/** "Thu, 18 Dec": the day in drag labels and the Undo bar. */
+fun shortDay(d: LocalDate): String = d.format(java.time.format.DateTimeFormatter.ofPattern("EEE, d MMM"))
+
 object PlanColors {
     val unplanned = Color(0xFFE8A33D)
     val planned = Color(0xFF3F8F5A)
@@ -317,7 +320,7 @@ fun UnplanButton(vm: AppViewModel, a: Appointment, busy: Boolean) {
 @Composable
 fun PlanOnDayDialog(
     vm: AppViewModel, a: Appointment, day: LocalDate, config: ScanDays, holidays: Set<LocalDate>, doctorNames: List<String>,
-    busy: Boolean, booked: Int, onClose: () -> Unit,
+    busy: Boolean, booked: Int, undoable: Boolean = false, onClose: () -> Unit,
 ) {
     var slot by remember { mutableStateOf<LocalTime?>(Dates.slots.firstOrNull()) }
     var doctor by remember { mutableStateOf<String?>(null) }
@@ -337,7 +340,11 @@ fun PlanOnDayDialog(
         confirmButton = {
             val t = slot
             Button(enabled = !busy && t != null && day !in holidays, onClick = {
-                if (t != null) vm.plan(listOf(a), Dates.millis(day, t), doctor.orEmpty()) { onClose() }
+                if (t != null) {
+                    val at = Dates.millis(day, t); val who = doctor.orEmpty()
+                    if (undoable) { vm.dropLater(a.id, "${a.patientName} planned for ${shortDay(day)}") { vm.plan(listOf(a), at, who) {} }; onClose() }
+                    else vm.plan(listOf(a), at, who) { onClose() }
+                }
             }) { Text("Plan and notify") }
         },
         dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
