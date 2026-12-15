@@ -4,7 +4,7 @@ import {
   Appointment, CATEGORY_LABEL, Dates, OpenSlot, Rules, SERVICE_TYPES, ServiceType, Source, byPriority, dayKind, isScan, isUnplanned,
   isUrgent, scanDayFor, serviceLabel, slotRecipients,
 } from "../model";
-import { Badge, Card, Empty, IconButton, Modal, Muted, OpenFileButton, PriorityFields, PriorityTag, ScanKindTag, Section, Sym, shortDate , ask } from "../ui";
+import { Badge, Card, Empty, IconButton, Modal, Muted, OpenFileButton, PriorityFields, PriorityTag, ScanKindTag, Section, Sym, TimeSelect, shortDate , ask } from "../ui";
 import { PlanningCalendar } from "./Calendar";
 import { PatientBoard } from "./PlanList";
 import { ReceptionAddDialog } from "./ScanDetails";
@@ -278,10 +278,7 @@ function Group({ type, list, date, setDate, onCalendar }: {
       </table>
       <div className="plan-bar">
         <input type="date" min={Dates.toInput(Date.now())} value={date} onChange={(e) => setDate(e.target.value)} aria-label="Scan date" />
-        <select value={slot} onChange={(e) => setSlot(e.target.value)} aria-label="Reporting time">
-          <option value="">Time…</option>
-          {Dates.slots.map((s) => <option key={s.join(":")} value={s.join(":")}>{Dates.slotLabel(s)}</option>)}
-        </select>
+        <TimeSelect value={slot} onChange={setSlot} allowEmpty />
         <select value={doctor} onChange={(e) => setDoctor(e.target.value)} aria-label="Doctor">
           <option value="">Doctor (optional)</option>
           {[...doctors].sort((a, b) => a.name.localeCompare(b.name)).map((d) => <option key={d.id} value={d.name}>{d.name}</option>)}

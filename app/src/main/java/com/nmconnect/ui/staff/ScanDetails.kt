@@ -259,7 +259,7 @@ fun AddScanPatientScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
             }
             if (day != null) {
                 item { Text("Time", style = MaterialTheme.typography.labelLarge) }
-                item { WrapChips(Dates.slots, time, { Dates.slotLabel(it) }) { time = it } }
+                item { com.nmconnect.ui.common.TimeChoice(time) { time = it } }
             }
         }
         item { SectionTitle("Patient") }

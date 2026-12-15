@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -219,6 +220,7 @@ fun SymbolKey(items: List<KeyItem>, help: String? = null, title: String = "Key t
  * One patient (or item) per line: optional coloured bar on the left, faint shade on every other line, a clear tint
  * and outline on the line you last opened, and ▸ / ▾ to open the details below it.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun ListLine(
     index: Int,
@@ -228,6 +230,7 @@ fun ListLine(
     selected: Boolean = open,
     trailing: @Composable RowScope.() -> Unit = {},
     details: (@Composable () -> Unit)? = null,
+    onLongPress: (() -> Unit)? = null,
     line: @Composable RowScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(6.dp)
@@ -237,7 +240,13 @@ fun ListLine(
         Column(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(
-                    Modifier.weight(1f).then(if (onToggle != null) Modifier.clickable(onClick = onToggle) else Modifier).heightIn(min = 48.dp)
+                    Modifier.weight(1f).then(
+                        when {
+                            onLongPress != null -> Modifier.combinedClickable(onLongClick = onLongPress, onLongClickLabel = "Drag onto a day") { onToggle?.invoke() }
+                            onToggle != null -> Modifier.clickable(onClick = onToggle)
+                            else -> Modifier
+                        },
+                    ).heightIn(min = 48.dp)
                         .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

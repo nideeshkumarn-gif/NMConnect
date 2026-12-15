@@ -153,6 +153,8 @@ fun DateField(
     }
     if (open) {
         val state = rememberDatePickerState(
+            // Opens on the date already chosen. The pencil in the picker switches to typing the date in.
+            initialSelectedDateMillis = value?.atStartOfDay(java.time.ZoneOffset.UTC)?.toInstant()?.toEpochMilli(),
             selectableDates = object : SelectableDates {
                 override fun isSelectableDate(utcTimeMillis: Long): Boolean =
                     selectable?.invoke(Dates.fromPickerUtc(utcTimeMillis)) ?: true
@@ -257,6 +259,45 @@ fun <T> WrapChips(options: List<T>, selected: T?, label: (T) -> String, onSelect
     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { o -> FilterChip(selected = o == selected, onClick = { onSelect(o) }, label = { Text(label(o)) }) }
     }
+}
+
+/**
+ * Reporting time: the usual times as chips, plus "Other time…", which opens a clock where any time can be set
+ * (typed in, or picked on the dial). A time picked that way shows as "Other: 1:15 PM" and stays selected.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun TimeChoice(selected: java.time.LocalTime?, slots: List<java.time.LocalTime> = Dates.slots, onSelect: (java.time.LocalTime) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val custom = selected?.takeIf { it !in slots }
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        slots.forEach { t -> FilterChip(selected = t == selected, onClick = { onSelect(t) }, label = { Text(Dates.slotLabel(t)) }) }
+        FilterChip(
+            selected = custom != null, onClick = { open = true },
+            label = { Text(if (custom != null) "Other: ${Dates.slotLabel(custom)}" else "Other time…") },
+        )
+    }
+    if (open) TimeDialog(selected ?: java.time.LocalTime.of(9, 0), onDismiss = { open = false }) { onSelect(it); open = false }
+}
+
+/** Any time of day, typed in (hour and minute boxes) or picked on the clock dial. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TimeDialog(initial: java.time.LocalTime, title: String = "Choose a time", onDismiss: () -> Unit, onPick: (java.time.LocalTime) -> Unit) {
+    val state = androidx.compose.material3.rememberTimePickerState(initial.hour, initial.minute, is24Hour = false)
+    var dial by remember { mutableStateOf(false) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                if (dial) androidx.compose.material3.TimePicker(state) else androidx.compose.material3.TimeInput(state)
+                TextButton(onClick = { dial = !dial }) { Text(if (dial) "Type the time instead" else "Use the clock dial") }
+            }
+        },
+        confirmButton = { androidx.compose.material3.Button(onClick = { onPick(java.time.LocalTime.of(state.hour, state.minute)) }) { Text("OK") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 /** A big tappable choice card with an icon, used for the main "what do you need?" step. */

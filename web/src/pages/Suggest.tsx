@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useApp, useCollection } from "../data";
 import { Appointment, Dates, PET_CATEGORY_LABEL, Source, scanDayFor } from "../model";
 import { FDG_SETTINGS_ID, FdgRules, POOL_LABEL, Suggestion, rulesFrom, suggestFdgDates } from "../fdgSuggest";
-import { Badge, Card, Empty, IconButton, Modal, Muted, PriorityFields, PriorityTag, Sym, shortDate , ask } from "../ui";
+import { Badge, Card, Empty, IconButton, Modal, Muted, PriorityFields, PriorityTag, Sym, TimeSelect, shortDate , ask } from "../ui";
 import { dragAppt } from "./Calendar";
 
 /** Rules in force: Settings → FDG planning, or the defaults (3 OPD + 3 ward/ICU, 8:30 AM...). */
@@ -128,9 +128,8 @@ export function FdgSuggestions({ onDragType }: { onDragType?: (a: Appointment) =
                           {limitsLine(a) && <span>{limitsLine(a)}</span>}
                           {s.day > 0 && (
                             <label className="inline-field">Time
-                              <select value={t} onChange={(e) => setTimeFor({ ...timeFor, [a.id]: e.target.value })} aria-label={`Reporting time for ${a.patientName}`}>
-                                {[...(Dates.slots.some((x) => x.join(":") === DEFAULT_TIME.join(":")) ? [] : [DEFAULT_TIME]), ...Dates.slots].map((x) => <option key={x.join(":")} value={x.join(":")}>{Dates.slotLabel(x)}</option>)}
-                              </select>
+                              <TimeSelect value={t} onChange={(v) => setTimeFor({ ...timeFor, [a.id]: v })} label={`Reporting time for ${a.patientName}`}
+                                slots={[...(Dates.slots.some((x) => x.join(":") === DEFAULT_TIME.join(":")) ? [] : [DEFAULT_TIME]), ...Dates.slots]} />
                             </label>
                           )}
                           {!s.day && <span className="warn-text">{s.problem}</span>}

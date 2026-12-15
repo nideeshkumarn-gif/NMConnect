@@ -1,7 +1,7 @@
 import { ReactNode, useEffect, useState } from "react";
 import { useApp } from "./data";
 import type { AppointmentStatus, LocalFile, Source } from "./model";
-import { MAX_FILE_BYTES, SERVICE_TYPES, SOURCE_LABEL, STATUS_LABEL, serviceGroup, serviceLabel, serviceMatches } from "./model";
+import { Dates, MAX_FILE_BYTES, SERVICE_TYPES, SOURCE_LABEL, STATUS_LABEL, serviceGroup, serviceLabel, serviceMatches } from "./model";
 import type { ServiceType } from "./model";
 
 export function StatusChip({ status }: { status: AppointmentStatus }) {
@@ -273,5 +273,38 @@ export function AskHost() {
         </form>
       </div>
     </div>
+  );
+}
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+/** "8:30" or "14:0" (the form the planning screens keep) to "08:30" / "14:00" for an <input type="time">. */
+export const toTimeInput = (v: string) => { const [h, m] = v.split(":").map(Number); return Number.isNaN(h) ? "" : `${pad2(h)}:${pad2(m || 0)}`; };
+
+/**
+ * Reporting time: one of the usual times, or "Other time…", which shows a time box where any time can be typed
+ * or picked. The value is "H:M" as the planning screens keep it ("8:30", "13:15"); "" = not chosen yet.
+ */
+export function TimeSelect({ value, onChange, label = "Reporting time", allowEmpty = false, slots = Dates.slots }: {
+  value: string; onChange: (v: string) => void; label?: string; allowEmpty?: boolean; slots?: [number, number][];
+}) {
+  const inList = slots.some((s) => s.join(":") === value);
+  const [other, setOther] = useState(!!value && !inList);
+  const showOther = other || (!!value && !inList);
+  return (
+    <span className="time-select">
+      <select value={showOther ? "other" : value} aria-label={label}
+        onChange={(e) => {
+          if (e.target.value === "other") { setOther(true); if (!value) onChange("9:0"); }
+          else { setOther(false); onChange(e.target.value); }
+        }}>
+        {allowEmpty && <option value="">Time…</option>}
+        {slots.map((s) => <option key={s.join(":")} value={s.join(":")}>{Dates.slotLabel(s)}</option>)}
+        <option value="other">Other time…</option>
+      </select>
+      {showOther && (
+        <input type="time" value={toTimeInput(value)} aria-label={`${label}: any time`} title="Type or pick any time"
+          onChange={(e) => { const [h, m] = e.target.value.split(":").map(Number); if (!Number.isNaN(h)) onChange(`${h}:${m || 0}`); }} />
+      )}
+    </span>
   );
 }
