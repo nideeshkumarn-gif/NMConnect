@@ -167,9 +167,7 @@ fun NotesButton(a: Appointment, icon: Boolean = false, hideIfNone: Boolean = fal
         }
         return
     }
-    TextButton(onClick = { nav.navigate("notes/${a.id}") }) {
-        Text(if (n == 0) "Add staff note" else "Staff notes ($n)")
-    }
+    RowAction(if (n == 0) "Add staff note" else "Staff notes ($n)") { nav.navigate("notes/${a.id}") }
 }
 
 /** Shows "@Name" tags in bold, in the theme colour. */

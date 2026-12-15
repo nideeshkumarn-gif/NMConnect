@@ -274,6 +274,33 @@ fun SmallAction(label: String, enabled: Boolean = true, outlined: Boolean = fals
     }
 }
 
+/**
+ * The buttons inside an opened line (Time, Move, Unplan, Requisition, Staff note, Fill details). They wrap onto
+ * the next row as a whole when space runs out, so a label is never broken across lines ("Unpla / n").
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ActionRow(content: @Composable () -> Unit) {
+    FlowRow(
+        Modifier.fillMaxWidth().padding(top = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) { content() }
+}
+
+/** One button in an [ActionRow]: outlined, single line, full touch height. `danger` = red text (Unplan). */
+@Composable
+fun RowAction(label: String, enabled: Boolean = true, primary: Boolean = false, danger: Boolean = false, onClick: () -> Unit) {
+    val pad = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 0.dp)
+    val text: @Composable () -> Unit = { Text(label, maxLines = 1, softWrap = false) }
+    if (primary) androidx.compose.material3.Button(onClick = onClick, enabled = enabled, contentPadding = pad) { text() }
+    else androidx.compose.material3.OutlinedButton(
+        onClick = onClick, enabled = enabled, contentPadding = pad,
+        colors = if (danger) androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+        else androidx.compose.material3.ButtonDefaults.outlinedButtonColors(),
+    ) { text() }
+}
+
 /** A short in-app question before a step the patient will hear about (web: ask()). */
 @Composable
 fun AskDialog(title: String, text: String?, ok: String, cancel: String = "Cancel", danger: Boolean = false, onOk: () -> Unit, onClose: () -> Unit) {
