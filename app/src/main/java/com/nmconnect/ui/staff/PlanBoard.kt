@@ -161,6 +161,7 @@ fun canDragToDay(a: Appointment) = planState(a) == PlanState.UNPLANNED || canMov
  * hold a line and drag it onto a day in the calendar below ([onDragStart]), or
  * tap "Give a date" (or "Move"), then tap a day.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun PatientBoard(
     vm: AppViewModel, nav: NavHostController, appts: List<Appointment>, people: List<Person>, busy: Boolean,
