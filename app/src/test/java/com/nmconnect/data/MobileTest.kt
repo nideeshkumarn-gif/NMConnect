@@ -50,4 +50,11 @@ class MobileTest {
         assertEquals("tel:+917449660070", Mobile.callLink("7449660070"))
         assertEquals("tel:03322223333", Mobile.callLink("033 2222 3333"))
     }
+
+    @Test fun reportReadyLinkTypesTheMessage() {
+        val link = Mobile.reportReadyLink("+91 98450 12345", " Anita Sharma ", true, "Nuclear Medicine")
+        org.junit.Assert.assertTrue(link.startsWith("https://wa.me/919845012345?text=Dear%20Anita%20Sharma%2C%20your%20report%20is%20ready."))
+        org.junit.Assert.assertTrue("NMConnect" in link)
+        org.junit.Assert.assertFalse("NMConnect" in Mobile.reportReadyLink("9845012345", "A", false, "NM"))
+    }
 }
