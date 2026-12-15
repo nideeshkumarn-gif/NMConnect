@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasScrollAction
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.nmconnect.NMConnectApp
 import com.nmconnect.data.DemoRepository
 import com.nmconnect.ui.AppViewModel
@@ -160,6 +161,48 @@ class StaffScreensShots {
             list.performScrollToNode(hasText("Unplan") and hasClickAction())
         }
         shot("21-planning-row-open")
+    }
+
+    /** Every window on screen, dialogs included (onRoot() sees only one). */
+    @OptIn(com.github.takahirom.roborazzi.ExperimentalRoborazziApi::class)
+    private fun screen(name: String) {
+        rule.waitForIdle()
+        runCatching { captureScreenRoboImage("build/staff-screens/$name.png") }.onFailure { println("screen $name: $it") }
+    }
+
+    /** "Give a date" opens a window with the date (picked or typed), the usual times and "Other time…". */
+    @Test fun planningGiveADate() {
+        open("Planning")
+        runCatching {
+            rule.onAllNodes(hasText("⠿", substring = true) and hasClickAction()).onFirst().performClick(); rule.waitForIdle()
+            tap("Give a date")
+        }
+        screen("22-give-a-date")
+        runCatching { tap("Date") }
+        screen("23-give-a-date-picker")
+        runCatching { rule.onAllNodes(hasText("Cancel") and hasClickAction()).onLast().performClick(); rule.waitForIdle() }
+        runCatching { tap("Other time…") }
+        screen("24-other-time")
+    }
+
+    /** A planned patient held in a calendar day's list and dragged onto another day, as on the web. */
+    @Test fun planningDragFromDay() {
+        open("Planning")
+        val booked = SemanticsMatcher("booked day") { n ->
+            n.config.getOrNull(SemanticsProperties.Text)?.any { Regex("^[1-9]\\d*/\\d+$").matches(it.text) } == true
+        }
+        val root = rule.onRoot()
+        runCatching {
+            val list = rule.onAllNodes(hasScrollAction()).onFirst()
+            list.performScrollToNode(booked and hasClickAction())
+            rule.onAllNodes(booked and hasClickAction()).onFirst().performClick(); rule.waitForIdle()
+            list.performScrollToNode(hasText("Hold a line (⠿) and drag it onto another day", substring = true))
+            val from = rule.onAllNodes(hasText("⠿", substring = true) and hasClickAction()).onLast().fetchSemanticsNode().boundsInRoot.center
+            root.performTouchInput { down(from); advanceEventTime(1_000); moveTo(Offset(from.x, from.y - 120f)) }
+            rule.waitForIdle()
+        }
+        shot("25-planning-drag-from-day")
+        runCatching { root.performTouchInput { up() } }
     }
 
     @Test fun addPatient() { open("Patients"); tap("+ Add patient"); shot("18-add-patient") }

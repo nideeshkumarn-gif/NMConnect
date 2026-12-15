@@ -6,6 +6,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -162,7 +164,7 @@ fun canDragToDay(a: Appointment) = planState(a) == PlanState.UNPLANNED || canMov
 /**
  * The patient list above the planning calendar. Two ways to give a date, as on the web:
  * hold a line and drag it onto a day in the calendar below ([onDragStart]), or
- * tap "Give a date" (or "Move"), then tap a day.
+ * tap "Give a date" (or "Move day"), which opens a window to pick or type the date, then the time.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -194,8 +196,8 @@ fun PatientBoard(
                 KeyItem("PET", custom = { ScanKindTag(com.nmconnect.data.ServiceType.PET_CT_FDG) }),
                 KeyItem("Gamma", custom = { ScanKindTag(com.nmconnect.data.ServiceType.BONE_SCAN) }),
             ) + patientKey + KeyItem("Missing details", Syms.missing, SymTone.WARN),
-            help = if (show == PlanState.UNPLANNED) "Hold a line (⠿) and drag it onto a day in the calendar below, or tap “Give a date”, then tap a day. Tap a line to open it."
-            else "Hold a line (⠿) and drag it onto the new day below, or tap “Move day”, then tap the day. Tap a line to open it. “Unplan” puts the patient back on the unplanned list.",
+            help = if (show == PlanState.UNPLANNED) "Hold a line (⠿) and drag it onto a day in the calendar below, or open the line and tap “Give a date” to pick or type the date. Tap a line to open it."
+            else "Hold a line (⠿) and drag it onto the new day below, or open the line and tap “Move day” to pick or type the date. “Time” changes only the time. “Unplan” puts the patient back on the unplanned list.",
         )
         if (list.isEmpty()) Muted(if (show == PlanState.UNPLANNED) "Nobody waiting for a date." else "No upcoming planned scans.")
         shown.forEachIndexed { i, a ->
@@ -248,7 +250,7 @@ fun PatientBoard(
                     PlanPatientRow(vm, a, p, actions = {
                         if (!planned) RowAction("Give a date", enabled = !busy, primary = true) { selectedId = a.id; onPick(a) }
                         if (canMove(a)) {
-                            if (a.source == com.nmconnect.data.PatientSource.OPD) TimeButton(vm, a, busy)
+                            TimeButton(vm, a, busy)
                             RowAction("Move day", enabled = !busy) { selectedId = a.id; onPick(a) }
                             UnplanButton(vm, a, busy)
                         }
@@ -268,7 +270,7 @@ fun DragGrip() {
     Text("⠿", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 6.dp))
 }
 
-/** OPD patients: change the reporting time on the same day; the patient is told. */
+/** Any planned patient: change the reporting time on the same day (a usual time or any other); the patient is told. */
 @Composable
 fun TimeButton(vm: AppViewModel, a: Appointment, busy: Boolean) {
     var open by remember { mutableStateOf(false) }
@@ -280,13 +282,13 @@ fun TimeButton(vm: AppViewModel, a: Appointment, busy: Boolean) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Muted("${a.type.label} · ${Dates.date(a.dateTime)} · now ${Dates.time(a.dateTime)}")
-                WrapChips(Dates.slots, time, { Dates.slotLabel(it) }) { time = it }
+                com.nmconnect.ui.common.TimeChoice(time) { time = it }
                 Muted("The patient is told the new time. The date stays the same.")
             }
         },
         confirmButton = {
             val t = time
-            Button(enabled = !busy && t != null, onClick = {
+            Button(enabled = !busy && t != null && Dates.millis(Dates.toLocalDate(a.dateTime), t) != a.dateTime, onClick = {
                 if (t != null) vm.changeTime(a, Dates.millis(Dates.toLocalDate(a.dateTime), t)) { open = false }
             }) { Text("Change time") }
         },
@@ -316,33 +318,43 @@ fun UnplanButton(vm: AppViewModel, a: Appointment, busy: Boolean) {
     )
 }
 
-/** An unplanned patient was given a day in the calendar: choose the time (and doctor) and plan. */
+/**
+ * Plan an unplanned patient: the day comes from a drop on the calendar, or is picked here ("Give a date"),
+ * on the date picker's calendar or typed in. Then the time (a usual one or any other) and the doctor.
+ */
 @Composable
 fun PlanOnDayDialog(
-    vm: AppViewModel, a: Appointment, day: LocalDate, config: ScanDays, holidays: Set<LocalDate>, doctorNames: List<String>,
-    busy: Boolean, booked: Int, undoable: Boolean = false, onClose: () -> Unit,
+    vm: AppViewModel, a: Appointment, day: LocalDate?, config: ScanDays, holidays: Set<LocalDate>, doctorNames: List<String>,
+    busy: Boolean, booked: (LocalDate) -> Int, undoable: Boolean = false, onClose: () -> Unit,
 ) {
+    var date by remember { mutableStateOf(day) }
     var slot by remember { mutableStateOf<LocalTime?>(Dates.slots.firstOrNull()) }
     var doctor by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("Plan ${a.patientName}") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Muted("${a.type.label} on ${Dates.date(Dates.millis(day))} · $booked${if (config.capacity > 0) "/${config.capacity}" else ""} booked")
-                if (day in holidays) Text("This is a department holiday.", color = MaterialTheme.colorScheme.error)
-                else if (!config.isScanDay(day)) Muted("Note: this is not a usual ${a.type.label} day.")
-                if (config.capacity in 1..booked) Text("This goes over the limit of ${config.capacity}.", color = MaterialTheme.colorScheme.error)
-                WrapChips(Dates.slots, slot, { Dates.slotLabel(it) }) { slot = it }
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Muted(a.type.label)
+                com.nmconnect.ui.common.DateField("Date", date, { date = it }, selectable = { d -> !d.isBefore(Dates.today()) && d !in holidays })
+                if (date == null) Muted("Tap the button to pick the date, or use the pencil in the picker to type it.")
+                date?.let { d ->
+                    val n = booked(d)
+                    Muted("$n${if (config.capacity > 0) "/${config.capacity}" else ""} already booked on ${shortDay(d)}")
+                    if (d in holidays) Text("This is a department holiday.", color = MaterialTheme.colorScheme.error)
+                    else if (!config.isScanDay(d)) Muted("Note: this is not a usual ${a.type.label} day.")
+                    if (config.capacity in 1..n) Text("This goes over the limit of ${config.capacity}.", color = MaterialTheme.colorScheme.error)
+                }
+                com.nmconnect.ui.common.TimeChoice(slot) { slot = it }
                 if (doctorNames.isNotEmpty()) WrapChips(doctorNames, doctor, { it }) { doctor = if (doctor == it) null else it }
             }
         },
         confirmButton = {
-            val t = slot
-            Button(enabled = !busy && t != null && day !in holidays, onClick = {
-                if (t != null) {
-                    val at = Dates.millis(day, t); val who = doctor.orEmpty()
-                    if (undoable) { vm.dropLater(a.id, "${a.patientName} planned for ${shortDay(day)}") { vm.plan(listOf(a), at, who) {} }; onClose() }
+            val t = slot; val d = date
+            Button(enabled = !busy && t != null && d != null && d !in holidays, onClick = {
+                if (t != null && d != null) {
+                    val at = Dates.millis(d, t); val who = doctor.orEmpty()
+                    if (undoable) { vm.dropLater(a.id, "${a.patientName} planned for ${shortDay(d)}") { vm.plan(listOf(a), at, who) {} }; onClose() }
                     else vm.plan(listOf(a), at, who) { onClose() }
                 }
             }) { Text("Plan and notify") }

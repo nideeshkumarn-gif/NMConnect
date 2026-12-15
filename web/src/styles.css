@@ -747,3 +747,7 @@ label.check input { margin-top: 3px; }
   .stat-table th.num { min-width: 0; font-size: 0.7rem; }
   .stats-grid .card { overflow-x: auto; }
 }
+
+/* Reporting time: usual times, or "Other time…" with a box for any time. */
+.time-select { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.time-select input[type="time"] { width: 130px; }

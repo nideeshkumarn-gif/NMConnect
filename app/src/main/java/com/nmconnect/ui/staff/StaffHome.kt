@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -487,9 +488,10 @@ fun PlanningCalendarScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
     var editPattern by rememberSaveable { mutableStateOf(false) }
     var pickingId by rememberSaveable { mutableStateOf<String?>(null) }
     var dropOn by remember { mutableStateOf<LocalDate?>(null) }
+    var askDate by remember { mutableStateOf(false) } // "Give a date" / "Move day": the window picks or types the date
     val picking = appts.firstOrNull { it.id == pickingId }
-    // Index of the month heading in the list below: chips, scan type, patient board, [FDG suggestions], [picking card], usual days.
-    val calendarIndex = 4 + (if (category == ServiceCategory.PET) 1 else 0) + (if (picking != null && dropOn == null) 1 else 0)
+    // Index of the month heading in the list below: chips, scan type, patient board, [FDG suggestions], usual days.
+    val calendarIndex = 4 + (if (category == ServiceCategory.PET) 1 else 0)
     // Drag and drop, as on the web: hold a patient's line, drag it onto a day in the calendar.
     val listState = rememberLazyListState()
     val haptic = LocalHapticFeedback.current
@@ -620,10 +622,7 @@ fun PlanningCalendarScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
         item {
             PatientBoard(
                 vm, nav, appts.filter { it.type.category == category && it.id != pending?.appointmentId }, people, busy, pickingId,
-                onPick = { a ->
-                    pickingId = a.id; type = a.type; selectedDay = null
-                    if (a.isPlanned) month = YearMonth.from(Dates.toLocalDate(a.dateTime)).toString()
-                },
+                onPick = { a -> pickingId = a.id; dropOn = null; askDate = true },
                 onDragStart = { a ->
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     pickingId = null; type = a.type; dragAt = touchAt; week = null; dragging = a
@@ -631,17 +630,6 @@ fun PlanningCalendarScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
             )
         }
         if (category == ServiceCategory.PET) item { FdgSuggestionsCard(vm, appts, scanDays, holidays, busy) }
-        if (picking != null && dropOn == null) item {
-            InfoCard(highlight = true) {
-                Text(
-                    if (picking.isPlanned) "Tap a new day below for ${picking.patientName} (now ${Dates.date(picking.dateTime)})"
-                    else "Tap a day below to plan ${picking.patientName}",
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Muted("${picking.type.label}. Shaded days are ${picking.type.label} days.")
-                TextButton(onClick = { pickingId = null }) { Text("Cancel") }
-            }
-        }
         item {
             InfoCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -666,13 +654,20 @@ fun PlanningCalendarScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
             MonthGrid(ym, day, isScanDay = { config.isScanDay(it) && it !in holidayDates }, isClosed = { it in holidayDates || it.dayOfWeek.value == 7 },
                 count = { countByDay[it] ?: 0 }, capacity = config.capacity, dropTarget = hoverDay, blocked = hoverCell?.takeIf { hoverDay == null },
                 onBounds = { d, r -> if (r == null) dayBounds.remove(d) else dayBounds[d] = r }) {
-                if (picking != null && !it.isBefore(Dates.today())) dropOn = it
                 selectedDay = it.toEpochDay()
             }
         }
         item { SymbolKey(emptyList(), help = "Shaded days are ${type.label} days. The green number is booked / capacity; red means over capacity. Tap a day to see its patients, add a patient or open an extra day.") }
         if (day != null) {
-            item { DayPlanner(vm, nav, type, day, config, planned.filter { Dates.toLocalDate(it.dateTime) == day }, waiting, people, doctors.map { it.name }, busy, day in holidayDates) }
+            item {
+                DayPlanner(vm, nav, type, day, config, planned.filter { Dates.toLocalDate(it.dateTime) == day && it.id != pending?.appointmentId },
+                    waiting, people, doctors.map { it.name }, busy, day in holidayDates,
+                    // As on the web: hold a planned patient in the day's list and drag them onto another day.
+                    onDragStart = { a ->
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        pickingId = null; dragAt = touchAt; week = null; dragging = a
+                    })
+            }
             item {
                 val sameModality = appts.filter {
                     it.type.category == category && it.isPlanned && Dates.toLocalDate(it.dateTime) == day &&
@@ -689,10 +684,14 @@ fun PlanningCalendarScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
     pending?.let { p -> UndoBar(p.text, Modifier.align(Alignment.BottomCenter)) { vm.undoDrop() } }
     }
     val target = dropOn
-    if (picking != null && target != null) {
-        val close = { dropOn = null; pickingId = null }
-        if (picking.isPlanned) MoveDialog(vm, picking, config, busy, target, undoable = true) { close() }
-        else PlanOnDayDialog(vm, picking, target, config, holidayDates, doctors.map { it.name }, busy, countByDay[target] ?: 0, undoable = true) { close() }
+    if (picking != null && (target != null || askDate)) {
+        val close = { dropOn = null; pickingId = null; askDate = false }
+        val cfg = scanDays.firstOrNull { it.type == picking.type } ?: ScanDays.default(picking.type)
+        val countOn = { d: LocalDate ->
+            appts.count { it.type == picking.type && it.isPlanned && it.status != AppointmentStatus.CANCELLED && it.status != AppointmentStatus.NO_SHOW && Dates.toLocalDate(it.dateTime) == d }
+        }
+        if (picking.isPlanned) MoveDialog(vm, picking, cfg, busy, target, undoable = true) { close() }
+        else PlanOnDayDialog(vm, picking, target, cfg, holidayDates, doctors.map { it.name }, busy, countOn, undoable = true) { close() }
     }
 }
 
@@ -807,6 +806,7 @@ private fun MonthGrid(
 private fun DayPlanner(
     vm: AppViewModel, nav: NavHostController, type: ServiceType, day: LocalDate, config: ScanDays, plannedToday: List<Appointment>,
     waiting: List<Appointment>, people: List<Person>, doctorNames: List<String>, busy: Boolean, isHoliday: Boolean,
+    onDragStart: ((Appointment) -> Unit)? = null,
 ) {
     val scanDay = config.isScanDay(day) && !isHoliday
     val isExtra = config.extraDates.any { Dates.toLocalDate(it) == day }
@@ -842,20 +842,24 @@ private fun DayPlanner(
         Row(verticalAlignment = Alignment.CenterVertically) { PlanDot(PlanColors.planned); SectionTitle("Planned") }
         CapacityBar(plannedToday.size, config.capacity)
         if (plannedToday.isEmpty()) Muted("No one yet.")
+        if (plannedToday.isNotEmpty() && onDragStart != null && plannedToday.any { canDragToDay(it) }) Muted("Hold a line (⠿) and drag it onto another day to move the patient.")
         plannedToday.sortedBy { it.dateTime }.forEachIndexed { i, a ->
             val p = people.firstOrNull { it.id.isNotEmpty() && it.id == a.personId }
+            val drag = if (onDragStart != null && !busy && canDragToDay(a)) ({ onDragStart(a) }) else null
             ListLine(
                 index = i, open = openId == a.id, onToggle = { openId = if (openId == a.id) null else a.id }, stripe = PlanColors.planned,
+                onLongPress = drag,
                 details = {
                     PlanPatientRow(vm, a, p, actions = {
                         if (a.status == AppointmentStatus.CONFIRMED || a.status == AppointmentStatus.REQUESTED) {
-                            if (a.source == PatientSource.OPD) TimeButton(vm, a, busy)
+                            TimeButton(vm, a, busy)
                             MoveButton(vm, a, config, busy)
                             UnplanButton(vm, a, busy)
                         }
                     }) { nav.navigate("details/${a.id}") }
                 },
             ) {
+                if (drag != null) DragGrip()
                 Text(Dates.time(a.dateTime), style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(58.dp))
                 Text(listOfNotNull(a.patientName, p?.takeIf { it.age > 0 }?.let { "${it.age}${it.sex.label.first()}" }).joinToString(" · "),
                     fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -886,7 +890,7 @@ private fun DayPlanner(
                 }
             }
             if (selected.isNotEmpty()) {
-                ChoiceChips(Dates.slots, slot, { Dates.slotLabel(it) }) { slot = it }
+                com.nmconnect.ui.common.TimeChoice(slot) { slot = it }
                 if (doctorNames.isNotEmpty()) ChoiceChips(doctorNames, doctor, { it }) { doctor = it }
                 val t = slot
                 Button(
@@ -1163,13 +1167,13 @@ internal fun MoveDialog(vm: AppViewModel, a: Appointment, config: ScanDays, busy
         onDismissRequest = onClose,
         title = { Text("Move ${a.patientName}") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Muted("Now: ${Dates.dateTime(a.dateTime)}")
                 DateField("New date", date, { date = it }, selectable = { d ->
                     !d.isBefore(Dates.today()) && d !in holidayDates && d != Dates.toLocalDate(a.dateTime)
                 })
                 date?.let { d -> if (!config.isScanDay(d)) Muted("Note: this is not a usual ${a.type.label} day.") }
-                com.nmconnect.ui.common.WrapChips(Dates.slots, time, { Dates.slotLabel(it) }) { time = it }
+                com.nmconnect.ui.common.TimeChoice(time) { time = it }
                 OutlinedTextField(reason, { reason = it }, label = { Text("Reason (optional, shown to the patient)") },
                     modifier = Modifier.fillMaxWidth(), minLines = 2)
                 Muted("The patient gets a gentle message with the new date, the reason, and an apology for the change.")
