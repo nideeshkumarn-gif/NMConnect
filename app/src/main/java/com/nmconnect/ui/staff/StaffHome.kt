@@ -550,7 +550,7 @@ fun PlanningCalendarScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
         if (dragging == null) return@LaunchedEffect
         // Bring the month into view under the patient bar, so the days are on screen without a long drag down the list.
         val reserve = barHeight + with(density) { 72.dp.toPx() } // patient bar + room for the arrow and its label
-        fun grid(): Rect? = dayBounds.values.mapNotNull { toFrame(it) }.reduceOrNull { x, y -> x.union(y) }
+        fun grid(): Rect? = dayBounds.values.mapNotNull { toFrame(it) }.reduceOrNull { x, y -> Rect(minOf(x.left, y.left), minOf(x.top, y.top), maxOf(x.right, y.right), maxOf(x.bottom, y.bottom)) }
         val h0 = frame?.size?.height?.toFloat() ?: 0f
         val g0 = grid()
         when {
