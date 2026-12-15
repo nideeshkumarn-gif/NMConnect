@@ -776,3 +776,6 @@ label.check input { margin-top: 3px; }
 .side nav.more-down { mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
 .side nav.more-up { mask-image: linear-gradient(to top, #000 calc(100% - 28px), transparent); -webkit-mask-image: linear-gradient(to top, #000 calc(100% - 28px), transparent); }
 .side nav.more-up.more-down { mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
+/* Reporting time: usual times, or "Other time…" with a box for any time. */
+.time-select { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.time-select input[type="time"] { width: 130px; }

@@ -4,7 +4,7 @@ import { useApp, useCollection } from "../data";
 import {
   Appointment, DAY_NAMES, Dates, Messages, PET_CATEGORY_LABEL, Rules, SERVICE_TYPES, ServiceType, dayKind, isScan, scanDayFor, serviceGroup, serviceLabel,
 } from "../model";
-import { Card, Modal, Muted, OpenFileButton, PriorityTag, StatusChip , ask } from "../ui";
+import { Card, Modal, Muted, OpenFileButton, PriorityTag, StatusChip, TimeSelect, ask } from "../ui";
 import { downloadText, worklistCsv, worklistFileName } from "../worklist";
 import { AddPatientDialog, DetailsDialog, MissingTag } from "./ScanDetails";
 import { isFor, servingLine, usePeople } from "./Patients";
@@ -159,7 +159,7 @@ export function PlanningCalendar({ type, onType, waiting, onPlanOn }: {
               <tbody>
                 {pickedList.map((a) => { const movable = canMove(a); return (
                   <tr key={a.id} draggable={movable} onDragStart={(e) => dragAppt(e, a)} className={`pl-row-planned ${movable ? "draggable" : ""}`}>
-                    <td className="nowrap">{movable && <span className="drag-handle" aria-hidden>⠿ </span>}{movable && a.source === "OPD" ? <TimeEdit a={a} /> : Dates.time(a.dateTime)}</td>
+                    <td className="nowrap">{movable && <span className="drag-handle" aria-hidden>⠿ </span>}{movable ? <TimeEdit a={a} /> : Dates.time(a.dateTime)}</td>
                     <td>
                       <b>{a.patientName}</b><PriorityTag a={a} /> <MissingTag a={a} p={personOf(a)} />
                       {servingLine(personOf(a)) && <Muted>{servingLine(personOf(a))}</Muted>}
@@ -292,9 +292,7 @@ function PlanDropDialog({ a, day, onClose }: { a: Appointment; day: number; onCl
     <Modal title={`Plan ${a.patientName}`} onClose={onClose}>
       <Muted>{serviceLabel(a.type)} on {Dates.date(day)} · {booked}{sd.capacity ? `/${sd.capacity}` : ""} booked</Muted>
       <div className="row">
-        <select value={slot} onChange={(e) => setSlot(e.target.value)} aria-label="Reporting time">
-          {Dates.slots.map((t) => <option key={t.join(":")} value={t.join(":")}>{Dates.slotLabel(t)}</option>)}
-        </select>
+        <TimeSelect value={slot} onChange={setSlot} />
         <select value={doctor} onChange={(e) => setDoctor(e.target.value)} aria-label="Doctor">
           <option value="">Doctor (optional)</option>
           {[...doctors].sort((x, y) => x.name.localeCompare(y.name)).map((d) => <option key={d.id} value={d.name}>{d.name}</option>)}
@@ -331,23 +329,32 @@ export function UnplanDialog({ a, onClose }: { a: Appointment; onClose: () => vo
   );
 }
 
-/** Reporting time for an OPD patient, changeable in place (same day); the patient is told the new time. */
-function TimeEdit({ a }: { a: Appointment }) {
+/**
+ * Reporting time for any planned patient, changeable in place (same day), to any time. Typing does not save
+ * half a time: the change is asked about once the box is left (or Enter is pressed), and the patient is told.
+ */
+export function TimeEdit({ a }: { a: Appointment }) {
   const { staff, run, busy } = useApp();
   const d = new Date(a.dateTime);
   const p = (n: number) => String(n).padStart(2, "0");
   const value = `${p(d.getHours())}:${p(d.getMinutes())}`;
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => {
+    const v = draft; setDraft(null);
+    if (!v) return;
+    const [hh, mm] = v.split(":").map(Number);
+    if (Number.isNaN(hh)) return;
+    const at = Dates.at(Dates.startOfDay(a.dateTime), hh, mm || 0);
+    if (at !== a.dateTime) ask({ title: `Change ${a.patientName}'s time to ${Dates.time(at)}?`, text: "The date stays the same. The patient is told.", ok: "Change time" })
+      .then((y) => y && run(() => staff.setTime(a, at), `Time changed to ${Dates.time(at)}. ${a.patientName} has been told.`));
+  };
   return (
     <input
-      type="time" className="time-edit" value={value} disabled={busy} step={900} aria-label={`Reporting time for ${a.patientName}`}
-      title="OPD patient: change the reporting time (the patient is told)"
-      onChange={(e) => {
-        const [hh, mm] = e.target.value.split(":").map(Number);
-        if (Number.isNaN(hh)) return;
-        const at = Dates.at(Dates.startOfDay(a.dateTime), hh, mm || 0);
-        if (at !== a.dateTime) ask({ title: `Change ${a.patientName}'s time to ${Dates.time(at)}?`, text: "The patient is told.", ok: "Change time" })
-          .then((y) => y && run(() => staff.setTime(a, at), `Time changed to ${Dates.time(at)}. ${a.patientName} has been told.`));
-      }}
+      type="time" className="time-edit" value={draft ?? value} disabled={busy} aria-label={`Reporting time for ${a.patientName}`}
+      title="Change the reporting time to any time (the patient is told)"
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLInputElement).blur(); } if (e.key === "Escape") setDraft(null); }}
     />
   );
 }

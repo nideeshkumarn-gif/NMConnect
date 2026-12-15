@@ -4,7 +4,7 @@ import {
   Appointment, Dates, PET_CATEGORY_LABEL, RELATION_LABEL, Person, SERVICE_TYPES, SEX_LABEL, STATUS_LABEL, byPriority, isScan, serviceLabel,
 } from "../model";
 import { Card, Empty, IconButton, Muted, OpenFileButton, PriorityTag, ScanName, StatusChip, shortDate } from "../ui";
-import { UnplanDialog, dragAppt } from "./Calendar";
+import { TimeEdit, UnplanDialog, dragAppt } from "./Calendar";
 import { PlanState, isFor, planState, usePeople } from "./Patients";
 import { DetailsDialog, MissingTag, missingDetails } from "./ScanDetails";
 import { NotesButton } from "./Team";
@@ -118,7 +118,7 @@ export function PatientBoard({ onDragType }: { onDragType: (a: Appointment) => v
                         {a.diagnosis && <span>Diagnosis: {a.diagnosis}</span>}
                         <span>{serviceLabel(a.type)}</span>
                         {pet && <span>Category: {a.petCategory ? PET_CATEGORY_LABEL[a.petCategory] : "not set"}</span>}
-                        {st === "planned" ? <span>{Dates.dateTime(a.dateTime)} · <StatusChip status={a.status} /></span> : sug ? <span>{sug.day ? `Suggested ${Dates.date(sug.day)} (not booked yet)` : `No suggested date fits: ${sug.problem}`}</span> : <span>Unplanned: waiting for a date</span>}
+                        {st === "planned" ? <span>{Dates.date(a.dateTime)} · {a.status === "CHECKED_IN" ? Dates.time(a.dateTime) : <TimeEdit a={a} />} · <StatusChip status={a.status} /></span> : sug ? <span>{sug.day ? `Suggested ${Dates.date(sug.day)} (not booked yet)` : `No suggested date fits: ${sug.problem}`}</span> : <span>Unplanned: waiting for a date</span>}
                         {a.source !== "OPD" && <span>{a.source === "ICU" ? "ICU" : "Ward"} patient</span>}
                         {a.priorityReason && <span className="prio-reason">⚑ {a.priorityReason}</span>}
                         {miss.length > 0 && <span className="warn-text">Missing: {miss.join(", ")}</span>}

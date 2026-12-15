@@ -490,7 +490,7 @@ private fun PlanGroupCard(vm: AppViewModel, type: ServiceType, list: List<Appoin
         if (planning && selected.isNotEmpty()) {
             DateField("Date", date, { date = it }, selectable = { !it.isBefore(Dates.today()) && config.isScanDay(it) && it !in holidayDates })
             Muted("Only ${type.label} days: " + config.weekdays.sorted().joinToString { listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[it - 1] } + " and extra days.")
-            ChoiceChips(Dates.slots, slot, { Dates.slotLabel(it) }) { slot = it }
+            com.nmconnect.ui.common.TimeChoice(slot) { slot = it }
             ChoiceChips(doctors.map { it.name }, doctor, { it }) { doctor = it }
             val d = date; val t = slot
             Button(
@@ -676,7 +676,7 @@ private fun ScheduleScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
         item { ChoiceChips(ServiceCategory.entries, category, { it.label }) { category = it; type = null } }
         item { ChoiceChips(ServiceType.entries.filter { it.category == category }, type, { it.label }) { type = it } }
         item { DateField("Date", date, { date = it }) }
-        item { ChoiceChips(Dates.slots, slot, { Dates.slotLabel(it) }) { slot = it } }
+        item { com.nmconnect.ui.common.TimeChoice(slot) { slot = it } }
         item { ChoiceChips(doctors.map { it.name }, doctor, { it }) { doctor = it } }
         item {
             OutlinedTextField(notes, { notes = it }, label = { Text("Instructions for patient (e.g. admission, isolation, dose)") },
