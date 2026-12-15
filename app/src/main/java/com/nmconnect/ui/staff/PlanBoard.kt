@@ -192,7 +192,7 @@ fun PatientBoard(
                 KeyItem("Gamma", custom = { ScanKindTag(com.nmconnect.data.ServiceType.BONE_SCAN) }),
             ) + patientKey + KeyItem("Missing details", Syms.missing, SymTone.WARN),
             help = if (show == PlanState.UNPLANNED) "Hold a line (⠿) and drag it onto a day in the calendar below, or tap “Give a date”, then tap a day. Tap a line to open it."
-            else "Hold a line (⠿) and drag it onto the new day below, or tap “Move”, then tap the day. Tap a line to open it. “Unplan” puts the patient back on the unplanned list.",
+            else "Hold a line (⠿) and drag it onto the new day below, or tap “Move day”, then tap the day. Tap a line to open it. “Unplan” puts the patient back on the unplanned list.",
         )
         if (list.isEmpty()) Muted(if (show == PlanState.UNPLANNED) "Nobody waiting for a date." else "No upcoming planned scans.")
         shown.forEachIndexed { i, a ->
@@ -237,20 +237,19 @@ fun PatientBoard(
                         ) { DragGrip(); Muted("Hold to drag onto a day") }
                     }
                     if (a.id == pickingId) Text("Choosing a day…", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                    PlanPatientRow(vm, a, p) { nav.navigate("details/${a.id}") }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         ScanKindTag(a.type)
                         PlanBadge(a)
                         if (planned) Muted("  " + Dates.time(a.dateTime))
                     }
-                    Row {
-                        if (!planned) Button(onClick = { selectedId = a.id; onPick(a) }, enabled = !busy) { Text("Give a date") }
+                    PlanPatientRow(vm, a, p, actions = {
+                        if (!planned) RowAction("Give a date", enabled = !busy, primary = true) { selectedId = a.id; onPick(a) }
                         if (canMove(a)) {
-                            OutlinedButton(onClick = { selectedId = a.id; onPick(a) }, enabled = !busy) { Text("Move") }
                             if (a.source == com.nmconnect.data.PatientSource.OPD) TimeButton(vm, a, busy)
+                            RowAction("Move day", enabled = !busy) { selectedId = a.id; onPick(a) }
                             UnplanButton(vm, a, busy)
                         }
-                    }
+                    }) { nav.navigate("details/${a.id}") }
                 }
             }
             }
@@ -271,7 +270,7 @@ fun DragGrip() {
 fun TimeButton(vm: AppViewModel, a: Appointment, busy: Boolean) {
     var open by remember { mutableStateOf(false) }
     var time by remember { mutableStateOf<LocalTime?>(Dates.toLocalDateTime(a.dateTime).toLocalTime()) }
-    TextButton(onClick = { open = true }) { Text("Time") }
+    RowAction("Time", enabled = !busy) { open = true }
     if (open) AlertDialog(
         onDismissRequest = { open = false },
         title = { Text("Reporting time for ${a.patientName}") },
@@ -297,7 +296,7 @@ fun TimeButton(vm: AppViewModel, a: Appointment, busy: Boolean) {
 fun UnplanButton(vm: AppViewModel, a: Appointment, busy: Boolean) {
     var open by remember { mutableStateOf(false) }
     var reason by remember { mutableStateOf("") }
-    TextButton(onClick = { open = true }) { Text("Unplan") }
+    RowAction("Unplan", enabled = !busy, danger = true) { open = true }
     if (open) AlertDialog(
         onDismissRequest = { open = false },
         title = { Text("Unplan ${a.patientName}") },

@@ -2,6 +2,9 @@ package com.nmconnect.shots
 
 import android.app.Application
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
@@ -123,20 +126,37 @@ class StaffScreensShots {
         open("Planning")
         val today = java.time.LocalDate.now()
         val target = if (today.dayOfMonth < today.lengthOfMonth()) today.lengthOfMonth() else today.dayOfMonth
+        val root = rule.onRoot()
         runCatching {
-            val line = rule.onAllNodes(hasText("⠿", substring = true) and hasClickAction()).onFirst()
-            val from = line.fetchSemanticsNode().boundsInRoot
+            val from = rule.onAllNodes(hasText("⠿", substring = true) and hasClickAction()).onFirst().fetchSemanticsNode().boundsInRoot.center
+            root.performTouchInput { down(from); advanceEventTime(1_000); moveTo(Offset(from.x, from.y + 40f)) }
+            rule.waitForIdle() // the calendar scrolls into view as the drag starts
             val day = rule.onAllNodes(hasText("$target") and hasClickAction()).onLast().fetchSemanticsNode().boundsInRoot.center
-            line.performTouchInput {
-                down(center)
-                advanceEventTime(1_000)
-                moveTo(Offset(center.x, center.y + 40f))
-                moveTo(day - from.topLeft)
-            }
+            root.performTouchInput { moveTo(Offset(day.x, day.y - 10f)); moveTo(day) }
         }
         shot("19-planning-dragging")
-        runCatching { rule.onAllNodes(hasText("⠿", substring = true) and hasClickAction()).onFirst().performTouchInput { up() } }
+        runCatching { root.performTouchInput { up() } }
         shot("20-planning-dropped")
+    }
+
+    /** A planned patient's line opened under a calendar day: Time, Move day, Unplan, Requisition... each on one line. */
+    @Test fun planningRowOpen() {
+        open("Planning")
+        val booked = SemanticsMatcher("booked day") { n ->
+            n.config.getOrNull(SemanticsProperties.Text)?.any { Regex("^[1-9]\\d*/\\d+$").matches(it.text) } == true
+        }
+        val time = SemanticsMatcher("planned line") { n ->
+            n.config.getOrNull(SemanticsProperties.Text)?.any { Regex("^\\d{1,2}:\\d{2}[\\s\\u202f]?[AaPp][Mm]$").matches(it.text) } == true
+        }
+        runCatching {
+            val list = rule.onAllNodes(hasScrollAction()).onFirst()
+            list.performScrollToNode(booked and hasClickAction())
+            rule.onAllNodes(booked and hasClickAction()).onFirst().performClick(); rule.waitForIdle()
+            list.performScrollToNode(time and hasClickAction())
+            rule.onAllNodes(time and hasClickAction()).onFirst().performClick(); rule.waitForIdle()
+            list.performScrollToNode(hasText("Unplan") and hasClickAction())
+        }
+        shot("21-planning-row-open")
     }
 
     @Test fun addPatient() { open("Patients"); tap("+ Add patient"); shot("18-add-patient") }
