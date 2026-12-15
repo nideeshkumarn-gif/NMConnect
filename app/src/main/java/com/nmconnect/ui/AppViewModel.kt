@@ -259,6 +259,23 @@ class AppViewModel : ViewModel() {
     fun claimSlot(slot: com.nmconnect.data.OpenSlot, waiting: Appointment) =
         act("Lovely, we've noted that you'd like this time. We'll confirm it shortly.") { repo.claimSlot(me(), slot, waiting) }
 
+    /**
+     * A plan or move made by dragging in Planning waits 6 seconds before it is saved, so Undo can take it back
+     * before anything is written or sent to the patient. A new drop saves the one before it straight away.
+     */
+    data class PendingDrop(val appointmentId: String, val text: String, val save: () -> Unit)
+    private val _pendingDrop = MutableStateFlow<PendingDrop?>(null)
+    val pendingDrop: StateFlow<PendingDrop?> = _pendingDrop.asStateFlow()
+    private var dropTimer: kotlinx.coroutines.Job? = null
+    fun dropLater(appointmentId: String, text: String, save: () -> Unit) {
+        dropTimer?.cancel(); commitDrop()
+        val p = PendingDrop(appointmentId, text, save)
+        _pendingDrop.value = p
+        dropTimer = viewModelScope.launch { kotlinx.coroutines.delay(6_000L); if (_pendingDrop.value === p) commitDrop() }
+    }
+    fun commitDrop() { val p = _pendingDrop.value ?: return; _pendingDrop.value = null; p.save() }
+    fun undoDrop() { dropTimer?.cancel(); _pendingDrop.value = null }
+
     fun plan(list: List<Appointment>, dateTime: Long, doctorName: String, onDone: () -> Unit) =
         act("Planned, and ${if (list.size == 1) "the patient has" else "${list.size} patients have"} been notified.", onDone) {
             repo.planAppointments(list, dateTime, doctorName)

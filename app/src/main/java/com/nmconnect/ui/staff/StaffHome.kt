@@ -5,14 +5,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.runtime.DisposableEffect
@@ -23,6 +22,12 @@ import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -32,7 +37,6 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -484,27 +488,55 @@ fun PlanningCalendarScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
     var editPattern by rememberSaveable { mutableStateOf(false) }
     var pickingId by rememberSaveable { mutableStateOf<String?>(null) }
     var dropOn by remember { mutableStateOf<LocalDate?>(null) }
+    var askDate by remember { mutableStateOf(false) } // "Give a date" / "Move day": the window picks or types the date
     val picking = appts.firstOrNull { it.id == pickingId }
-    // Index of the month heading in the list below: chips, scan type, patient board, [FDG suggestions], [picking card], usual days.
-    val calendarIndex = 4 + (if (category == ServiceCategory.PET) 1 else 0) + (if (picking != null && dropOn == null) 1 else 0)
+    // Index of the month heading in the list below: chips, scan type, patient board, [FDG suggestions], usual days.
+    val calendarIndex = 4 + (if (category == ServiceCategory.PET) 1 else 0)
     // Drag and drop, as on the web: hold a patient's line, drag it onto a day in the calendar.
     val listState = rememberLazyListState()
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val ym = YearMonth.parse(month)
     var dragging by remember { mutableStateOf<Appointment?>(null) }
     var dragAt by remember { mutableStateOf(Offset.Zero) } // finger, in the frame below
     var touchAt by remember { mutableStateOf(Offset.Zero) }
+    var week by remember { mutableStateOf<Int?>(null) } // the calendar row in use; kept while the thumb is below or above the calendar
     var frame by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var barHeight by remember { mutableStateOf(0) }
     val dayBounds = remember { mutableStateMapOf<LocalDate, Rect>() } // calendar days on screen, in root coordinates
-    val gap = with(density) { 2.dp.toPx() } // half the space between day cells: the finger is always over some day
-    /** The calendar day under the finger, past days included (so the banner can say they can't be used). */
-    fun cellUnder(at: Offset): LocalDate? {
+    val pending by vm.pendingDrop.collectAsStateWithLifecycle()
+    fun weekOf(d: LocalDate) = (d.dayOfMonth - 1 + d.withDayOfMonth(1).dayOfWeek.value - 1) / 7 // row in its month
+    fun toFrame(r: Rect): Rect? {
         val f = frame?.takeIf { it.isAttached } ?: return null
-        val p = f.localToRoot(at)
-        return dayBounds.entries.firstOrNull { it.value.inflate(gap).contains(p) }?.key
+        return r.translate(-f.localToRoot(Offset.Zero))
     }
-    fun dayUnder(at: Offset): LocalDate? = cellUnder(at)?.takeIf { !it.isBefore(Dates.today()) }
-    val hoverCell = if (dragging != null) cellUnder(dragAt) else null
+    /** The row under the finger, if the finger is over the calendar (up or down a little counts too). */
+    fun weekUnder(at: Offset): Int? {
+        val rows = dayBounds.entries.mapNotNull { (d, r) -> toFrame(r)?.let { weekOf(d) to it } }.groupBy({ it.first }, { it.second })
+        if (rows.isEmpty()) return null
+        val top = rows.values.minOf { l -> l.minOf { it.top } }; val bottom = rows.values.maxOf { l -> l.maxOf { it.bottom } }
+        if (at.y < top - 8f || at.y > bottom + 8f) return null
+        return rows.entries.minBy { (_, l) -> kotlin.math.abs(l.first().center.y - at.y) }.key
+    }
+    /**
+     * The day the patient will land on. Left-right, the weekday column nearest the thumb wins wherever the thumb is,
+     * so it never has to sit on the small date; the row is the one last under the thumb (to start with, this week).
+     */
+    fun cellAt(at: Offset): LocalDate? {
+        if (dayBounds.isEmpty() || frame?.isAttached != true) return null
+        val cols = dayBounds.entries.groupBy({ it.key.dayOfWeek.value }, { it.value })
+        val origin = frame!!.localToRoot(Offset.Zero)
+        val dow = cols.entries.minBy { (_, l) -> kotlin.math.abs(l.first().center.x - origin.x - at.x) }.key
+        val today = Dates.today()
+        val shown = YearMonth.from(dayBounds.keys.first())
+        val row = week ?: weekOf(when {
+            YearMonth.from(today) == shown -> today
+            shown.atDay(1).isAfter(today) -> shown.atDay(1)
+            else -> shown.atEndOfMonth()
+        })
+        return dayBounds.keys.filter { it.dayOfWeek.value == dow }.minByOrNull { kotlin.math.abs(weekOf(it) - row) }
+    }
+    val hoverCell = if (dragging != null) cellAt(dragAt) else null
     val hoverDay = hoverCell?.takeIf { !it.isBefore(Dates.today()) }
     LaunchedEffect(hoverCell) { if (hoverCell != null) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
     /** Same rules as the web: no past days; unplanned → plan on that day; planned → move if it's a different day. */
@@ -516,26 +548,35 @@ fun PlanningCalendarScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
     }
     LaunchedEffect(dragging != null) {
         if (dragging == null) return@LaunchedEffect
-        // Bring the month into view straight away, so the days are on screen without a long drag down the list.
-        val gridShown = listState.layoutInfo.visibleItemsInfo.any { it.key == "grid" }
-        if (!gridShown) listState.animateScrollToItem(calendarIndex)
+        // Once the thumb starts moving down, glide the page up so the whole month sits just under the card on top.
+        val reserve = barHeight + with(density) { 24.dp.toPx() }
+        fun grid(): Rect? = dayBounds.values.mapNotNull { toFrame(it) }.reduceOrNull { x, y -> Rect(minOf(x.left, y.left), minOf(x.top, y.top), maxOf(x.right, y.right), maxOf(x.bottom, y.bottom)) }
+        val startY = dragAt.y
+        val nudge = with(density) { 16.dp.toPx() }
+        snapshotFlow { dragAt.y - startY > nudge || dragging == null }.first { it }
+        if (dragging == null) return@LaunchedEffect
+        val h0 = frame?.size?.height?.toFloat() ?: 0f
+        val glide = androidx.compose.animation.core.tween<Float>(durationMillis = 450, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+        val g0 = grid()
+        if (g0 == null || g0.bottom < 0f || g0.top > h0) listState.animateScrollToItem(calendarIndex)
+        grid()?.let { g -> if (g.top != reserve && (g.top < reserve || g.bottom > h0)) listState.animateScrollBy(g.top - reserve, glide) }
+        // Then scroll only while the thumb is near an edge and part of the calendar is still out of sight.
         val edge = with(density) { 96.dp.toPx() }
         val fast = with(density) { 14.dp.toPx() }
         while (dragging != null) {
             val h = frame?.size?.height?.toFloat() ?: 0f
             val y = dragAt.y
+            val g = grid()
             val step = when {
-                h <= 0f -> 0f
-                y < edge -> -fast * ((edge - y) / edge).coerceIn(0f, 1f)
-                y > h - edge -> fast * ((y - (h - edge)) / edge).coerceIn(0f, 1f)
+                h <= 0f || g == null -> 0f
+                y < edge && g.top < reserve -> -fast * ((edge - y) / edge).coerceIn(0f, 1f)
+                y > h - edge && g.bottom > h -> fast * ((y - (h - edge)) / edge).coerceIn(0f, 1f)
                 else -> 0f
             }
             if (step != 0f) { listState.scrollBy(step); withFrameNanos { } }
             else snapshotFlow { dragAt to dragging }.drop(1).first() // wait for the finger to move
-
         }
     }
-    val ym = YearMonth.parse(month)
     val config = scanDays.firstOrNull { it.type == type } ?: ScanDays.default(type)
     val holidayDates = holidays.map { Dates.toLocalDate(it.date) }.toSet()
     val planned = appts.filter { it.type == type && it.isPlanned && it.status != AppointmentStatus.CANCELLED && it.status != AppointmentStatus.NO_SHOW }
@@ -556,9 +597,10 @@ fun PlanningCalendarScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
                         touchAt = c.position
                         val a = dragging ?: continue
                         dragAt = c.position
+                        weekUnder(c.position)?.let { week = it }
                         e.changes.forEach { it.consume() }
                         if (!c.pressed) {
-                            val d = dayUnder(c.position)
+                            val d = cellAt(c.position)?.takeIf { !it.isBefore(Dates.today()) }
                             dragging = null
                             if (d != null) dropped(a, d)
                         }
@@ -579,29 +621,15 @@ fun PlanningCalendarScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
         }
         item {
             PatientBoard(
-                vm, nav, appts.filter { it.type.category == category }, people, busy, pickingId,
-                onPick = { a ->
-                    pickingId = a.id; type = a.type; selectedDay = null
-                    if (a.isPlanned) month = YearMonth.from(Dates.toLocalDate(a.dateTime)).toString()
-                },
+                vm, nav, appts.filter { it.type.category == category && it.id != pending?.appointmentId }, people, busy, pickingId,
+                onPick = { a -> pickingId = a.id; dropOn = null; askDate = true },
                 onDragStart = { a ->
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    pickingId = null; type = a.type; dragAt = touchAt; dragging = a
+                    pickingId = null; type = a.type; dragAt = touchAt; week = null; dragging = a
                 },
             )
         }
         if (category == ServiceCategory.PET) item { FdgSuggestionsCard(vm, appts, scanDays, holidays, busy) }
-        if (picking != null && dropOn == null) item {
-            InfoCard(highlight = true) {
-                Text(
-                    if (picking.isPlanned) "Tap a new day below for ${picking.patientName} (now ${Dates.date(picking.dateTime)})"
-                    else "Tap a day below to plan ${picking.patientName}",
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Muted("${picking.type.label}. Shaded days are ${picking.type.label} days.")
-                TextButton(onClick = { pickingId = null }) { Text("Cancel") }
-            }
-        }
         item {
             InfoCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -624,15 +652,22 @@ fun PlanningCalendarScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
         }
         item(key = "grid") {
             MonthGrid(ym, day, isScanDay = { config.isScanDay(it) && it !in holidayDates }, isClosed = { it in holidayDates || it.dayOfWeek.value == 7 },
-                count = { countByDay[it] ?: 0 }, capacity = config.capacity, dropTarget = hoverDay,
+                count = { countByDay[it] ?: 0 }, capacity = config.capacity, dropTarget = hoverDay, blocked = hoverCell?.takeIf { hoverDay == null },
                 onBounds = { d, r -> if (r == null) dayBounds.remove(d) else dayBounds[d] = r }) {
-                if (picking != null && !it.isBefore(Dates.today())) dropOn = it
                 selectedDay = it.toEpochDay()
             }
         }
         item { SymbolKey(emptyList(), help = "Shaded days are ${type.label} days. The green number is booked / capacity; red means over capacity. Tap a day to see its patients, add a patient or open an extra day.") }
         if (day != null) {
-            item { DayPlanner(vm, nav, type, day, config, planned.filter { Dates.toLocalDate(it.dateTime) == day }, waiting, people, doctors.map { it.name }, busy, day in holidayDates) }
+            item {
+                DayPlanner(vm, nav, type, day, config, planned.filter { Dates.toLocalDate(it.dateTime) == day && it.id != pending?.appointmentId },
+                    waiting, people, doctors.map { it.name }, busy, day in holidayDates,
+                    // As on the web: hold a planned patient in the day's list and drag them onto another day.
+                    onDragStart = { a ->
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        pickingId = null; dragAt = touchAt; week = null; dragging = a
+                    })
+            }
             item {
                 val sameModality = appts.filter {
                     it.type.category == category && it.isPlanned && Dates.toLocalDate(it.dateTime) == day &&
@@ -643,70 +678,67 @@ fun PlanningCalendarScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
         }
     }
     dragging?.let { a ->
-        DragGhost(a, hoverDay, dragAt)
-        DropBanner(a, hoverDay, past = hoverCell != null && hoverDay == null, Modifier.align(Alignment.TopCenter))
+        DragCard(a, ok = hoverDay != null, past = hoverCell != null && hoverDay == null,
+            Modifier.align(Alignment.TopCenter).onSizeChanged { barHeight = it.height })
     }
+    pending?.let { p -> UndoBar(p.text, Modifier.align(Alignment.BottomCenter)) { vm.undoDrop() } }
     }
     val target = dropOn
-    if (picking != null && target != null) {
-        val close = { dropOn = null; pickingId = null }
-        if (picking.isPlanned) MoveDialog(vm, picking, config, busy, target) { close() }
-        else PlanOnDayDialog(vm, picking, target, config, holidayDates, doctors.map { it.name }, busy, countByDay[target] ?: 0) { close() }
+    if (picking != null && (target != null || askDate)) {
+        val close = { dropOn = null; pickingId = null; askDate = false }
+        val cfg = scanDays.firstOrNull { it.type == picking.type } ?: ScanDays.default(picking.type)
+        val countOn = { d: LocalDate ->
+            appts.count { it.type == picking.type && it.isPlanned && it.status != AppointmentStatus.CANCELLED && it.status != AppointmentStatus.NO_SHOW && Dates.toLocalDate(it.dateTime) == d }
+        }
+        if (picking.isPlanned) MoveDialog(vm, picking, cfg, busy, target, undoable = true) { close() }
+        else PlanOnDayDialog(vm, picking, target, cfg, holidayDates, doctors.map { it.name }, busy, countOn, undoable = true) { close() }
     }
 }
 
-/** Pinned at the top while dragging: says in large letters exactly which day the patient will land on. */
+/**
+ * Pinned on top while dragging, one neat line: "Test 3 · FDG PET-CT". Light green over a usable day,
+ * grey over a past day (or before the thumb reaches the calendar) so it is plain a drop won't work there.
+ */
 @Composable
-private fun DropBanner(a: Appointment, day: LocalDate?, past: Boolean, modifier: Modifier) {
-    val ok = day != null
+private fun DragCard(a: Appointment, ok: Boolean, past: Boolean, modifier: Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val said = when {
+        ok -> "${a.patientName}: lift your finger to drop on the enlarged day"
+        past -> "${a.patientName}: past day, can't drop here"
+        else -> "${a.patientName}: move onto the calendar"
+    }
     androidx.compose.material3.Surface(
-        modifier = modifier.fillMaxWidth().padding(8.dp),
-        shape = RoundedCornerShape(12.dp),
-        color = if (ok) PlanColors.planned else MaterialTheme.colorScheme.inverseSurface,
-        contentColor = if (ok) Color.White else MaterialTheme.colorScheme.inverseOnSurface,
+        modifier = modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { contentDescription = said; liveRegion = LiveRegionMode.Polite },
+        shape = RoundedCornerShape(14.dp),
+        color = if (ok) androidx.compose.ui.graphics.lerp(scheme.surface, PlanColors.planned, 0.14f) else scheme.surfaceContainerHighest,
+        contentColor = if (ok) scheme.onSurface else scheme.onSurfaceVariant,
+        border = androidx.compose.foundation.BorderStroke(1.5.dp, if (ok) PlanColors.planned else scheme.outline),
+        shadowElevation = 4.dp,
+    ) {
+        Text(
+            buildAnnotatedString {
+                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(a.patientName) }
+                append(" · ${a.type.label}")
+            },
+            Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+            style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** After a drop: "Test 3 planned for Thu, 18 Dec  Undo". Nothing is saved or sent until it goes (6 seconds). */
+@Composable
+private fun UndoBar(text: String, modifier: Modifier, onUndo: () -> Unit) {
+    androidx.compose.material3.Surface(
+        modifier = modifier.fillMaxWidth().padding(12.dp),
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.inverseSurface,
+        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
         shadowElevation = 6.dp,
     ) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
-            Text(
-                when {
-                    day != null -> "Drop on ${Dates.date(Dates.millis(day))}"
-                    past -> "Past day: can't be used"
-                    else -> "Move onto a day in the calendar"
-                },
-                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1,
-            )
-            Text(
-                a.patientName + if (ok) " · lift your finger to drop" else " · lift your finger here to cancel",
-                style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-/** The patient's name under the finger while dragging, and the day it will land on. */
-@Composable
-private fun DragGhost(a: Appointment, day: LocalDate?, at: Offset) {
-    val density = LocalDensity.current
-    val dx = with(density) { 24.dp.roundToPx() }
-    val dy = with(density) { 72.dp.roundToPx() }
-    androidx.compose.material3.Surface(
-        modifier = Modifier.offset { IntOffset(at.x.toInt() - dx, at.y.toInt() - dy) }.widthIn(max = 280.dp),
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = androidx.compose.foundation.BorderStroke(2.dp, if (day != null) PlanColors.planned else MaterialTheme.colorScheme.primary),
-        shadowElevation = 8.dp,
-    ) {
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                DragGrip(); ScanKindTag(a.type)
-                Text(a.patientName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Text(
-                if (day != null) "→ ${Dates.date(Dates.millis(day))}" else "Drag onto a day in the calendar",
-                style = if (day != null) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelMedium,
-                fontWeight = if (day != null) FontWeight.Bold else FontWeight.Normal,
-                color = if (day != null) PlanColors.planned else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        Row(Modifier.padding(start = 16.dp, end = 4.dp).semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
+            Text(text, Modifier.weight(1f).padding(vertical = 12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            TextButton(onClick = onUndo) { Text("Undo", color = MaterialTheme.colorScheme.inversePrimary, fontWeight = FontWeight.Bold) }
         }
     }
 }
@@ -714,7 +746,7 @@ private fun DragGhost(a: Appointment, day: LocalDate?, at: Offset) {
 @Composable
 private fun MonthGrid(
     ym: YearMonth, selected: LocalDate?, isScanDay: (LocalDate) -> Boolean, isClosed: (LocalDate) -> Boolean,
-    count: (LocalDate) -> Int, capacity: Int, dropTarget: LocalDate? = null,
+    count: (LocalDate) -> Int, capacity: Int, dropTarget: LocalDate? = null, blocked: LocalDate? = null,
     onBounds: ((LocalDate, Rect?) -> Unit)? = null, onPick: (LocalDate) -> Unit,
 ) {
     val first = ym.atDay(1)
@@ -743,10 +775,11 @@ private fun MonthGrid(
                                 Modifier.fillMaxWidth().aspectRatio(0.9f)
                                     .then(if (onBounds != null) Modifier.onGloballyPositioned { onBounds(d, it.boundsInRoot()) } else Modifier)
                                     // The day that will receive the drop: grows a little, solid green with white text and a dark rim.
-                                    .graphicsLayer { if (drop) { scaleX = 1.18f; scaleY = 1.18f } }
+                                    .graphicsLayer { if (drop) { scaleX = 1.18f; scaleY = 1.18f; translationY = -6.dp.toPx() } }
                                     .clip(RoundedCornerShape(10.dp)).background(if (drop) PlanColors.planned else bg)
                                     .then(
                                         if (drop) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, RoundedCornerShape(10.dp))
+                                        else if (d == blocked) Modifier.border(2.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
                                         else if (d == selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp)) else Modifier,
                                     )
                                     .clickable { onPick(d) },
@@ -773,6 +806,7 @@ private fun MonthGrid(
 private fun DayPlanner(
     vm: AppViewModel, nav: NavHostController, type: ServiceType, day: LocalDate, config: ScanDays, plannedToday: List<Appointment>,
     waiting: List<Appointment>, people: List<Person>, doctorNames: List<String>, busy: Boolean, isHoliday: Boolean,
+    onDragStart: ((Appointment) -> Unit)? = null,
 ) {
     val scanDay = config.isScanDay(day) && !isHoliday
     val isExtra = config.extraDates.any { Dates.toLocalDate(it) == day }
@@ -808,20 +842,24 @@ private fun DayPlanner(
         Row(verticalAlignment = Alignment.CenterVertically) { PlanDot(PlanColors.planned); SectionTitle("Planned") }
         CapacityBar(plannedToday.size, config.capacity)
         if (plannedToday.isEmpty()) Muted("No one yet.")
+        if (plannedToday.isNotEmpty() && onDragStart != null && plannedToday.any { canDragToDay(it) }) Muted("Hold a line (⠿) and drag it onto another day to move the patient.")
         plannedToday.sortedBy { it.dateTime }.forEachIndexed { i, a ->
             val p = people.firstOrNull { it.id.isNotEmpty() && it.id == a.personId }
+            val drag = if (onDragStart != null && !busy && canDragToDay(a)) ({ onDragStart(a) }) else null
             ListLine(
                 index = i, open = openId == a.id, onToggle = { openId = if (openId == a.id) null else a.id }, stripe = PlanColors.planned,
+                onLongPress = drag,
                 details = {
                     PlanPatientRow(vm, a, p, actions = {
                         if (a.status == AppointmentStatus.CONFIRMED || a.status == AppointmentStatus.REQUESTED) {
-                            if (a.source == PatientSource.OPD) TimeButton(vm, a, busy)
+                            TimeButton(vm, a, busy)
                             MoveButton(vm, a, config, busy)
                             UnplanButton(vm, a, busy)
                         }
                     }) { nav.navigate("details/${a.id}") }
                 },
             ) {
+                if (drag != null) DragGrip()
                 Text(Dates.time(a.dateTime), style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(58.dp))
                 Text(listOfNotNull(a.patientName, p?.takeIf { it.age > 0 }?.let { "${it.age}${it.sex.label.first()}" }).joinToString(" · "),
                     fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -852,7 +890,7 @@ private fun DayPlanner(
                 }
             }
             if (selected.isNotEmpty()) {
-                ChoiceChips(Dates.slots, slot, { Dates.slotLabel(it) }) { slot = it }
+                com.nmconnect.ui.common.TimeChoice(slot) { slot = it }
                 if (doctorNames.isNotEmpty()) ChoiceChips(doctorNames, doctor, { it }) { doctor = it }
                 val t = slot
                 Button(
@@ -1119,7 +1157,7 @@ private fun MoveButton(vm: AppViewModel, a: Appointment, config: ScanDays, busy:
 }
 
 @Composable
-internal fun MoveDialog(vm: AppViewModel, a: Appointment, config: ScanDays, busy: Boolean, initial: LocalDate?, onClose: () -> Unit) {
+internal fun MoveDialog(vm: AppViewModel, a: Appointment, config: ScanDays, busy: Boolean, initial: LocalDate?, undoable: Boolean = false, onClose: () -> Unit) {
     val holidays by vm.holidays.collectAsStateWithLifecycle()
     var date by remember { mutableStateOf(initial) }
     var time by remember { mutableStateOf<LocalTime?>(Dates.toLocalDateTime(a.dateTime).toLocalTime()) }
@@ -1129,13 +1167,13 @@ internal fun MoveDialog(vm: AppViewModel, a: Appointment, config: ScanDays, busy
         onDismissRequest = onClose,
         title = { Text("Move ${a.patientName}") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Muted("Now: ${Dates.dateTime(a.dateTime)}")
                 DateField("New date", date, { date = it }, selectable = { d ->
                     !d.isBefore(Dates.today()) && d !in holidayDates && d != Dates.toLocalDate(a.dateTime)
                 })
                 date?.let { d -> if (!config.isScanDay(d)) Muted("Note: this is not a usual ${a.type.label} day.") }
-                com.nmconnect.ui.common.WrapChips(Dates.slots, time, { Dates.slotLabel(it) }) { time = it }
+                com.nmconnect.ui.common.TimeChoice(time) { time = it }
                 OutlinedTextField(reason, { reason = it }, label = { Text("Reason (optional, shown to the patient)") },
                     modifier = Modifier.fillMaxWidth(), minLines = 2)
                 Muted("The patient gets a gentle message with the new date, the reason, and an apology for the change.")
@@ -1144,7 +1182,11 @@ internal fun MoveDialog(vm: AppViewModel, a: Appointment, config: ScanDays, busy
         confirmButton = {
             val d = date; val t = time
             Button(enabled = !busy && d != null && t != null, onClick = {
-                if (d != null && t != null) vm.moveAppointment(a, Dates.millis(d, t), reason.trim()) { onClose() }
+                if (d != null && t != null) {
+                    val at = Dates.millis(d, t); val why = reason.trim()
+                    if (undoable) { vm.dropLater(a.id, "${a.patientName} moved to ${shortDay(d)}") { vm.moveAppointment(a, at, why) }; onClose() }
+                    else vm.moveAppointment(a, at, why) { onClose() }
+                }
             }) { Text("Move and tell the patient") }
         },
         dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },

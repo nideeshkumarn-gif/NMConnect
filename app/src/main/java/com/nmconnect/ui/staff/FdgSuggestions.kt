@@ -150,7 +150,7 @@ fun FdgSuggestionsCard(vm: AppViewModel, appts: List<Appointment>, scanDays: Lis
         AlertDialog(
             onDismissRequest = { timing = null },
             title = { Text("Reporting time for ${a.patientName}") },
-            text = { WrapChips(Dates.slots, timeFor[a.id] ?: defaultTime, { Dates.slotLabel(it) }) { timeFor = timeFor + (a.id to it); timing = null } },
+            text = { com.nmconnect.ui.common.TimeChoice(timeFor[a.id] ?: defaultTime) { timeFor = timeFor + (a.id to it); timing = null } },
             confirmButton = { TextButton(onClick = { timing = null }) { Text("Close") } },
         )
     }

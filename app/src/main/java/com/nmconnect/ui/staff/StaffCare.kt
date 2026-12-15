@@ -203,7 +203,7 @@ fun TherapyPlanEditor(vm: AppViewModel, nav: NavHostController, padding: Padding
             InfoCard(highlight = c == TherapyPlan(cycles = view).nextCycle) {
                 Text("Cycle ${c.number}", fontWeight = FontWeight.SemiBold)
                 DateField("Date", if (c.date > 0) Dates.toLocalDate(c.date) else null, { d -> setCycle(i, c.copy(date = Dates.millis(d, time))) })
-                ChoiceChips(Dates.slots, time, { Dates.slotLabel(it) }) { t -> time = t; if (c.date > 0) setCycle(i, c.copy(date = Dates.millis(Dates.toLocalDate(c.date), t))) }
+                com.nmconnect.ui.common.TimeChoice(time) { t -> time = t; if (c.date > 0) setCycle(i, c.copy(date = Dates.millis(Dates.toLocalDate(c.date), t))) }
                 ChoiceChips(CycleStatus.entries, c.status, { it.label }) { setCycle(i, c.copy(status = it)) }
                 OutlinedTextField(c.note, { setCycle(i, c.copy(note = it)) }, label = { Text("Note (e.g. dose, admission)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
