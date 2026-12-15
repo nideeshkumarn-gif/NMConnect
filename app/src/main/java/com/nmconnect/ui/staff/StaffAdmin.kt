@@ -49,31 +49,31 @@ import com.nmconnect.ui.common.SectionTitle
  */
 
 /**
- * Job title chips plus "Type a title" for a custom one (e.g. Medical physicist). With [live] (the add form) each key
- * press is handed over; otherwise a Save button hands it over, so a saved colleague isn't rewritten on every key.
+ * Job title chips. "Other" opens a box to type their own title (e.g. Medical physicist); left empty it stays plain
+ * "Other". With [live] (the add form) each key press is handed over; otherwise a Save button hands it over, so a saved
+ * colleague isn't rewritten on every key.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TitleChips(value: String, live: Boolean = false, onPick: (String) -> Unit) {
     val custom = value.isNotBlank() && !StaffRoles.isListed(value)
-    var typing by remember { mutableStateOf(custom) }
+    val other = custom || value == "OTHER"
     var draft by remember { mutableStateOf(if (custom) value else "") }
+    val typed = { t: String -> StaffRoles.cleanCustom(t).ifBlank { "OTHER" } }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         StaffRoles.all.forEach { (key, label) ->
-            FilterChip(selected = !typing && value == key, onClick = { typing = false; onPick(key) }, label = { Text(label) })
+            val selected = if (key == "OTHER") other else value == key
+            FilterChip(selected = selected, onClick = { if (key == "OTHER") onPick(typed(draft)) else onPick(key) },
+                label = { Text(if (key == "OTHER") "Other (type a title)" else label) })
         }
-        FilterChip(selected = typing, onClick = { typing = true; if (live) onPick(StaffRoles.cleanCustom(draft)) }, label = { Text("Type a title") })
     }
-    if (typing) {
+    if (other) {
         OutlinedTextField(
             value = draft, singleLine = true, modifier = Modifier.fillMaxWidth(),
-            label = { Text("Job title") }, placeholder = { Text("e.g. Medical physicist") },
-            onValueChange = { t -> draft = t.take(StaffRoles.CUSTOM_MAX); if (live) onPick(StaffRoles.cleanCustom(draft)) },
+            label = { Text("Their job title") }, placeholder = { Text("e.g. Medical physicist") },
+            onValueChange = { t -> draft = t.take(StaffRoles.CUSTOM_MAX); if (live) onPick(typed(draft)) },
         )
-        if (!live) {
-            val clean = StaffRoles.cleanCustom(draft)
-            TextButton(enabled = clean.isNotBlank() && clean != value, onClick = { onPick(clean) }) { Text("Save title") }
-        }
+        if (!live) TextButton(enabled = typed(draft) != value, onClick = { onPick(typed(draft)) }) { Text("Save title") }
     }
 }
 

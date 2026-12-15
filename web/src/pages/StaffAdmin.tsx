@@ -19,40 +19,29 @@ const toMember = (r: Row): Member => ({
   mustChangePassword: r.mustChangePassword === true,
 });
 
-const CUSTOM = "__custom__";
-
 /**
- * Job title: one from the list, or "Type a title…" for a custom one (e.g. Medical physicist, Head of Department).
+ * Job title: one from the list. Choosing "Other" opens a box to type their own title (e.g. Medical physicist,
+ * Head of Department); left empty it stays plain "Other". A typed title is stored as typed.
  * `commit` decides when a typed title is handed over: "change" on each key (the Add new staff form), "blur" when the
  * box is left or Enter is pressed (a saved row, so each key press isn't a database write).
  */
 function RoleSelect({ value, onChange, disabled, label, commit = "blur" }: { value: string; onChange: (v: string) => void; disabled?: boolean; label: string; commit?: "change" | "blur" }) {
   const custom = !!value && !isListedTitle(value);
-  const [typing, setTyping] = useState(custom);
+  const other = custom || value === "OTHER";
   const [draft, setDraft] = useState(custom ? value : "");
-  useEffect(() => {
-    if (custom) { setTyping(true); setDraft((d) => (cleanCustomTitle(d) === value ? d : value)); } else if (value) setTyping(false);
-  }, [value, custom]);
-  const hand = (t: string) => { const c = cleanCustomTitle(t); if (c && c !== value) onChange(c); };
+  useEffect(() => { setDraft((d) => (custom ? (cleanCustomTitle(d) === value ? d : value) : value === "OTHER" ? d : "")); }, [value, custom]);
+  const typed = (t: string) => cleanCustomTitle(t) || "OTHER";
+  const hand = (t: string) => { const v = typed(t); if (v !== value) onChange(v); };
   return (
     <span className="title-pick">
-      <select
-        value={typing ? CUSTOM : value} disabled={disabled} aria-label={label}
-        onChange={(e) => {
-          const v = e.target.value;
-          if (v === CUSTOM) { setTyping(true); setDraft(custom ? value : ""); if (commit === "change") onChange(""); return; }
-          setTyping(false); onChange(v);
-        }}
-      >
-        {!value && !typing && <option value="">Choose a job title…</option>}
-        {STAFF_ROLES.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
-        <option value={CUSTOM}>Type a title…</option>
+      <select value={other ? "OTHER" : value} disabled={disabled} aria-label={label} onChange={(e) => onChange(e.target.value)}>
+        {!value && <option value="">Choose a job title…</option>}
+        {STAFF_ROLES.map((r) => <option key={r.key} value={r.key}>{r.key === "OTHER" ? "Other (type a title)" : r.label}</option>)}
       </select>
-      {typing && (
+      {other && (
         <input
-          value={draft} disabled={disabled} maxLength={CUSTOM_TITLE_MAX} placeholder="e.g. Medical physicist" aria-label={`${label} (typed)`}
-          autoFocus={!custom}
-          onChange={(e) => { setDraft(e.target.value); if (commit === "change") onChange(cleanCustomTitle(e.target.value)); }}
+          value={draft} disabled={disabled} maxLength={CUSTOM_TITLE_MAX} placeholder="Type their job title, e.g. Medical physicist" aria-label={`${label} (typed)`}
+          onChange={(e) => { setDraft(e.target.value); if (commit === "change") onChange(typed(e.target.value)); }}
           onBlur={() => commit === "blur" && hand(draft)}
           onKeyDown={(e) => { if (e.key === "Enter" && commit === "blur") { e.preventDefault(); hand(draft); (e.target as HTMLInputElement).blur(); } }}
         />
@@ -97,7 +86,7 @@ export function StaffAdmin() {
             Admins can manage staff, see the access log and archive old reports. Everyone else on the staff keeps every
             other ability they have today. You can't remove your own admin rights or access, so the department always has an Admin.
             If a colleague forgot their password, press Reset password to email them a link to choose a new one.
-            Not in the job title list? Choose Type a title (also for Admins). Made an entry with a wrong email? Press Delete entry; it shows only for someone who has never signed in.
+            Not in the job title list? Choose Other and type the title (also for Admins). Made an entry with a wrong email? Press Delete entry; it shows only for someone who has never signed in.
           </Muted>
         </Card>
       </Section>
