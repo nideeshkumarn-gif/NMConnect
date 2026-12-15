@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.runtime.DisposableEffect
@@ -23,6 +21,16 @@ import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -32,7 +40,6 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -643,8 +650,14 @@ fun PlanningCalendarScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
         }
     }
     dragging?.let { a ->
-        DragGhost(a, hoverDay, dragAt)
-        DropBanner(a, hoverDay, past = hoverCell != null && hoverDay == null, Modifier.align(Alignment.TopCenter))
+        // Where the bubble's tail points: just above the day under the finger (which is drawn 18% larger), else the finger.
+        val f = frame?.takeIf { it.isAttached }
+        val cell = hoverCell?.let { dayBounds[it] }
+        val tip = if (f != null && cell != null) {
+            val origin = f.localToRoot(Offset.Zero)
+            Offset(cell.center.x - origin.x, cell.center.y - origin.y - cell.height * 1.18f / 2f - with(density) { 3.dp.toPx() })
+        } else Offset(dragAt.x, dragAt.y - with(density) { 28.dp.toPx() })
+        DragBubble(a, hoverDay, past = hoverCell != null && hoverDay == null, tip)
     }
     }
     val target = dropOn
@@ -655,59 +668,62 @@ fun PlanningCalendarScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
     }
 }
 
-/** Pinned at the top while dragging: says in large letters exactly which day the patient will land on. */
+/**
+ * A speech bubble that rides above the calendar while dragging: one line with the patient and scan, and a curved tail
+ * (the same outline as the bubble) whose tip touches the day the patient will land on. Green over a usable day;
+ * grey over a past day or away from the calendar, so it is plain that letting go there does nothing.
+ */
 @Composable
-private fun DropBanner(a: Appointment, day: LocalDate?, past: Boolean, modifier: Modifier) {
+private fun DragBubble(a: Appointment, day: LocalDate?, past: Boolean, tip: Offset) {
     val ok = day != null
-    androidx.compose.material3.Surface(
-        modifier = modifier.fillMaxWidth().padding(8.dp),
-        shape = RoundedCornerShape(12.dp),
-        color = if (ok) PlanColors.planned else MaterialTheme.colorScheme.inverseSurface,
-        contentColor = if (ok) Color.White else MaterialTheme.colorScheme.inverseOnSurface,
-        shadowElevation = 6.dp,
-    ) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
-            Text(
-                when {
-                    day != null -> "Drop on ${Dates.date(Dates.millis(day))}"
-                    past -> "Past day: can't be used"
-                    else -> "Move onto a day in the calendar"
-                },
-                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1,
-            )
-            Text(
-                a.patientName + if (ok) " · lift your finger to drop" else " · lift your finger here to cancel",
-                style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-        }
+    val measurer = rememberTextMeasurer()
+    val scheme = MaterialTheme.colorScheme
+    val fill = if (ok) androidx.compose.ui.graphics.lerp(scheme.surface, PlanColors.planned, 0.14f) else scheme.surfaceContainerHighest
+    val edge = if (ok) PlanColors.planned else scheme.outline
+    val ink = if (ok) scheme.onSurface else scheme.onSurfaceVariant
+    val text = buildAnnotatedString {
+        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = ink)) { append(a.patientName) }
+        withStyle(SpanStyle(color = if (ok) scheme.onSurfaceVariant else ink)) { append(" · ${a.type.label}") }
     }
-}
-
-/** The patient's name under the finger while dragging, and the day it will land on. */
-@Composable
-private fun DragGhost(a: Appointment, day: LocalDate?, at: Offset) {
-    val density = LocalDensity.current
-    val dx = with(density) { 24.dp.roundToPx() }
-    val dy = with(density) { 72.dp.roundToPx() }
-    androidx.compose.material3.Surface(
-        modifier = Modifier.offset { IntOffset(at.x.toInt() - dx, at.y.toInt() - dy) }.widthIn(max = 280.dp),
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = androidx.compose.foundation.BorderStroke(2.dp, if (day != null) PlanColors.planned else MaterialTheme.colorScheme.primary),
-        shadowElevation = 8.dp,
-    ) {
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                DragGrip(); ScanKindTag(a.type)
-                Text(a.patientName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Text(
-                if (day != null) "→ ${Dates.date(Dates.millis(day))}" else "Drag onto a day in the calendar",
-                style = if (day != null) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelMedium,
-                fontWeight = if (day != null) FontWeight.Bold else FontWeight.Normal,
-                color = if (day != null) PlanColors.planned else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+    val style = MaterialTheme.typography.titleSmall
+    val said = when {
+        day != null -> "${a.patientName}: drop on ${Dates.date(Dates.millis(day))}"
+        past -> "${a.patientName}: past day, can't be used"
+        else -> "${a.patientName}: move onto a day in the calendar"
+    }
+    androidx.compose.foundation.Canvas(Modifier.fillMaxSize().semantics { contentDescription = said; liveRegion = LiveRegionMode.Polite }) {
+        val margin = 8.dp.toPx(); val padH = 14.dp.toPx(); val padV = 9.dp.toPx()
+        val r = 14.dp.toPx(); val tailH = 40.dp.toPx(); val baseW = 22.dp.toPx(); val stroke = 1.5.dp.toPx()
+        val maxText = (size.width - 2 * margin - 2 * padH).coerceAtLeast(1f).toInt()
+        val laid = measurer.measure(text, style, overflow = TextOverflow.Ellipsis, maxLines = 1,
+            constraints = androidx.compose.ui.unit.Constraints(maxWidth = maxText))
+        val w = laid.size.width + 2 * padH
+        val h = laid.size.height + 2 * padV
+        val left = (tip.x - w / 2).coerceIn(margin, (size.width - margin - w).coerceAtLeast(margin))
+        val right = left + w
+        val bottom = (tip.y - tailH).coerceAtLeast(margin + h)
+        val top = bottom - h
+        val tipY = tip.y.coerceAtLeast(bottom + 12.dp.toPx())
+        val tipX = tip.x.coerceIn(left + r / 2, right - r / 2)
+        // Tail base sits on the bottom edge, nudged towards the bubble's middle so the tail sweeps like a comic bubble.
+        val mid = (left + right) / 2
+        val bc = (tipX + (mid - tipX).coerceIn(-10.dp.toPx(), 10.dp.toPx())).coerceIn(left + r + baseW / 2, right - r - baseW / 2)
+        val b1 = bc - baseW / 2; val b2 = bc + baseW / 2
+        val path = Path().apply {
+            moveTo(left + r, top)
+            lineTo(right - r, top); quadraticTo(right, top, right, top + r)
+            lineTo(right, bottom - r); quadraticTo(right, bottom, right - r, bottom)
+            lineTo(b2, bottom)
+            quadraticTo(b2 + (tipX - b2) * 0.15f, bottom + (tipY - bottom) * 0.6f, tipX, tipY)
+            quadraticTo(b1 + (tipX - b1) * 0.55f, bottom + (tipY - bottom) * 0.35f, b1, bottom)
+            lineTo(left + r, bottom); quadraticTo(left, bottom, left, bottom - r)
+            lineTo(left, top + r); quadraticTo(left, top, left + r, top)
+            close()
         }
+        translate(0f, 2.dp.toPx()) { drawPath(path, Color.Black.copy(alpha = 0.12f)) } // soft shadow
+        drawPath(path, fill)
+        drawPath(path, edge, style = Stroke(width = stroke, join = StrokeJoin.Round))
+        drawText(laid, topLeft = Offset(left + padH, top + padV))
     }
 }
 
