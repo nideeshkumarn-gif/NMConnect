@@ -49,6 +49,16 @@ object Mobile {
     fun telLink(m: String) = "tel:" + e164(m)
     fun whatsAppLink(m: String) = "https://wa.me/91" + ten(m)
 
+    /**
+     * WhatsApp chat with "your report is ready" already typed; the staff member presses send. No scan name or
+     * result in the text. [hasApp]: the patient can also see it in NMConnect.
+     */
+    fun reportReadyLink(m: String, name: String, hasApp: Boolean, from: String): String {
+        val text = "Dear ${name.trim()}, your report is ready." + (if (hasApp) " You can see it in the NMConnect app." else "") +
+            " The signed copy can be collected from $from."
+        return whatsAppLink(m) + "?text=" + java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20")
+    }
+
     /** Department or other contact: a mobile shows as 10 digits; anything else (a landline) as written. */
     fun show(raw: String) = if (isValid(raw)) ten(raw) else raw.trim()
     fun callLink(raw: String) = if (isValid(raw)) telLink(raw) else "tel:" + raw.filter { it.isDigit() || it == '+' }

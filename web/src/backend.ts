@@ -1,6 +1,6 @@
 import {
   Appointment, AppointmentStatus, ChangeRequest, Dates, Doctor, LocalFile, MAX_FILE_BYTES, Messages,
-  PatientDocument, Rules, ServiceType, Holiday, UserProfile, serviceLabel, OpenSlot, isScan, scanDayFor, Person, Report, ScanDay, FollowUp, Source, Consult, ConsultMessage, Cycle, TherapyPlan, FollowUpRequest, NO_SCAN_DETAILS, ScanDetails, slotRecipients, AppNotification, announces,
+  PatientDocument, Rules, ServiceType, Holiday, UserProfile, serviceLabel, OpenSlot, isScan, scanDayFor, Person, Report, ScanDay, FollowUp, Source, Consult, ConsultMessage, Cycle, TherapyPlan, FollowUpRequest, NO_SCAN_DETAILS, ScanDetails, slotRecipients, AppNotification, announces, reopens, shouldSayOpen,
 } from "./model";
 import type { FileMeta } from "./storage";
 import { staffRoleLabel } from "./staffRoles";
@@ -102,6 +102,16 @@ export class Staff {
   private async notify(userId: string, [title, body]: [string, string]) {
     if (!userId) return; // patient added by staff, without the app
     await this.d.add("notifications", { userId, title, body, createdAt: Date.now(), read: false });
+  }
+
+  /** A message to every patient (userId ""). Kept apart from notify, which skips a blank id. */
+  private async tellEveryone([title, body]: [string, string]) {
+    await this.d.add("notifications", { userId: "", title, body, createdAt: Date.now(), read: false });
+  }
+
+  private async deleteBroadcasts(match: (n: AppNotification) => boolean) {
+    const rows = await this.d.query("notifications", "userId", "");
+    for (const n of rows.filter((r) => match(r as unknown as AppNotification))) await this.d.remove("notifications", n.id);
   }
 
   /** Puts an archived report's PDF back in the app (from the archive file) and tells the patient. */
@@ -634,16 +644,19 @@ export class Staff {
   async addHoliday(date: number, name: string) {
     const day = Dates.startOfDay(date);
     await this.d.add("holidays", { date: day, name });
-    await this.notify("", Messages.holiday(day, name));
+    // An older "we're open after all" for this day is no longer true.
+    await this.deleteBroadcasts((n) => reopens(n, { date: day }));
+    await this.tellEveryone(Messages.holiday(day, name));
   }
 
-  /** Removes the holiday and takes back its "We're closed on ..." message. */
-  async removeHoliday(id: string) {
+  /** Removes the holiday, takes back its "closed" message and, for a coming day, says we're open after all. */
+  async removeHoliday(id: string, holidays: Holiday[]) {
     const row = await this.d.get("holidays", id);
     await this.d.remove("holidays", id);
     if (!row) return;
     const gone = { date: Number(row.date), name: String(row.name ?? "") };
-    const left = (await this.d.query("notifications", "userId", "")).filter((n) => announces(n as unknown as AppNotification, gone));
-    for (const n of left) await this.d.remove("notifications", n.id);
+    const left = holidays.filter((h) => h.id !== id);
+    await this.deleteBroadcasts((n) => announces(n, gone) && !left.some((h) => announces(n, h)));
+    if (shouldSayOpen(gone, left)) await this.tellEveryone(Messages.openAfterAll(gone.date, gone.name));
   }
 }

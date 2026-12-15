@@ -26,6 +26,9 @@ import com.nmconnect.data.AppointmentStatus
 import com.nmconnect.data.Dates
 import com.nmconnect.data.Messages
 import com.nmconnect.data.Role
+import com.nmconnect.data.isHolidayMessage
+import com.nmconnect.data.isOpenAgainMessage
+import com.nmconnect.data.withoutRemovedHolidays
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -39,6 +42,7 @@ import java.util.concurrent.TimeUnit
  *  - 2 days before: please confirm or reschedule
  *  - 1 day before: see you tomorrow
  *  - when a visit is planned, the scan is done, the report is ready, or a visit is cancelled.
+ *  - when a holiday is added, or removed again.
  */
 object Reminders {
     private const val CHANNEL = "visits"
@@ -81,6 +85,17 @@ object Reminders {
             val news = withTimeoutOrNull(15_000) { repo.notifications(user).first() }.orEmpty()
             news.filter { !it.read && it.title == Messages.slotOpenedTitle() && System.currentTimeMillis() - it.createdAt < 86_400_000L }
                 .forEach { n -> if (sent.add("slot_${n.id}")) post(context, ("slot_" + n.id).hashCode(), n.title, n.body) }
+        }
+        // A holiday added, or removed ("open after all"): tell the patient once, while the news is recent.
+        runCatching {
+            val news = withTimeoutOrNull(15_000) { repo.notifications(user).first() }.orEmpty()
+            val holidays = withTimeoutOrNull(15_000) { repo.holidays().first() } ?: return@runCatching
+            news.withoutRemovedHolidays(holidays)
+                .filter { it.isHolidayMessage || it.isOpenAgainMessage }
+                .forEach { n ->
+                    val recent = System.currentTimeMillis() - n.createdAt < 3 * 86_400_000L
+                    if (sent.add("hol_${n.id}") && recent && !firstRun) post(context, ("hol_" + n.id).hashCode(), n.title, n.body)
+                }
         }
         val appts = runCatching { repo.appointmentsOnce(user) }.getOrNull() ?: run { editor.apply(); return }
         val today = Dates.today()

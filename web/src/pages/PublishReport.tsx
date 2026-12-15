@@ -2,12 +2,27 @@ import { useState } from "react";
 import { useApp } from "../data";
 import { Appointment, Dates, LocalFile, serviceLabel } from "../model";
 import { Modal, Muted, readFile } from "../ui";
+import { reportReadyLink } from "../reportMessage";
+import { usePeople } from "./Patients";
 
 export function PublishReport({ appointment: a, onClose }: { appointment: Appointment; onClose: () => void }) {
   const { staff, run, busy } = useApp();
   const [summary, setSummary] = useState("");
   const [file, setFile] = useState<LocalFile | null>(null);
   const [fileError, setFileError] = useState("");
+  const [published, setPublished] = useState(false);
+  const { people } = usePeople();
+  const whatsApp = reportReadyLink(people, a);
+
+  if (published && whatsApp) return (
+    <Modal title="Report published" onClose={onClose}>
+      <Muted>Send the patient a WhatsApp message too? It opens typed and ready; you press send.</Muted>
+      <div className="modal-actions">
+        <button className="btn-outline" onClick={onClose}>Done</button>
+        <a className="btn-link" target="_blank" rel="noreferrer" href={whatsApp} onClick={() => setTimeout(onClose, 0)}>Send WhatsApp</a>
+      </div>
+    </Modal>
+  );
 
   return (
     <Modal title="Publish report" onClose={onClose}>
@@ -39,7 +54,7 @@ export function PublishReport({ appointment: a, onClose }: { appointment: Appoin
         <button
           disabled={busy || (!file && !summary.trim())}
           onClick={async () => {
-            if (await run(() => staff.publishReport(a, summary.trim(), file), "Report published. The patient has been told.")) onClose();
+            if (await run(() => staff.publishReport(a, summary.trim(), file), "Report published. The patient has been told.")) { if (whatsApp) setPublished(true); else onClose(); }
           }}
         >
           {busy ? "Publishing…" : "Publish and notify patient"}

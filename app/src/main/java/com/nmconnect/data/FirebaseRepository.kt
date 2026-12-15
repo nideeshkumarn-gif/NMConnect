@@ -518,6 +518,13 @@ class FirebaseRepository : Repository {
     // ---------- Staff actions ----------
     private suspend fun notify(userId: String, title: String, body: String) {
         if (userId.isBlank()) return // patient added by staff, without the app
+        send(userId, title, body)
+    }
+
+    /** A message to every patient (userId ""). Kept apart from [notify], which skips a blank id. */
+    private suspend fun tellEveryone(message: Pair<String, String>) = send("", message.first, message.second)
+
+    private suspend fun send(userId: String, title: String, body: String) {
         val ref = col("notifications").document()
         ref.set(AppNotification(ref.id, userId, title, body, now(), false).toMap()).await()
     }
@@ -829,20 +836,26 @@ class FirebaseRepository : Repository {
 
     override suspend fun addHoliday(date: Long, name: String): Result<Unit> = runCatching {
         val ref = col("holidays").document()
-        ref.set(Holiday(ref.id, Dates.startOfDay(date), name).toMap()).await()
-        notify("", "A small heads-up", "We're closed on ${Dates.date(date)} ($name).")
+        val holiday = Holiday(ref.id, Dates.startOfDay(date), name)
+        ref.set(holiday.toMap()).await()
+        // An older "we're open after all" for this day is no longer true.
+        runCatching { deleteBroadcasts { it.reopens(holiday) } }
+        tellEveryone(HolidayNews.closed(date, name))
     }
 
     override suspend fun removeHoliday(id: String): Result<Unit> = runCatching {
         val gone = col("holidays").document(id).get().await().toHoliday()
         col("holidays").document(id).delete().await()
-        // Take back the "We're closed on ..." message too, unless another holiday still says the same.
-        runCatching {
-            val left = col("holidays").get().await().documents.map { it.toHoliday() }.filter { it.id != id }
-            col("notifications").whereEqualTo("userId", "").get().await().documents
-                .filter { d -> d.toNotification().let { n -> n.announces(gone) && left.none { n.announces(it) } } }
-                .forEach { it.reference.delete().await() }
-        }
+        val left = col("holidays").get().await().documents.map { it.toHoliday() }.filter { it.id != id }
+        // Take back the "We're closed on ..." message, unless another holiday still says the same.
+        runCatching { deleteBroadcasts { n -> n.announces(gone) && left.none { n.announces(it) } } }
+        if (HolidayNews.shouldSayOpen(gone, left)) tellEveryone(HolidayNews.open(gone))
+    }
+
+    private suspend fun deleteBroadcasts(match: (AppNotification) -> Boolean) {
+        col("notifications").whereEqualTo("userId", "").get().await().documents
+            .filter { match(it.toNotification()) }
+            .forEach { it.reference.delete().await() }
     }
 }
 

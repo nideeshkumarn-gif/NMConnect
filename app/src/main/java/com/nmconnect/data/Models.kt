@@ -405,29 +405,56 @@ data class AppNotification(
     val link: String = "",
 )
 
-/** The message everyone gets when a holiday is added starts like this (see addHoliday). */
+/** The messages everyone gets when a holiday is added or removed (see addHoliday and removeHoliday). */
 private const val HOLIDAY_TITLE = "A small heads-up"
 private const val HOLIDAY_START = "We're closed on "
+private const val OPEN_TITLE = "We're open after all"
+private const val OPEN_START = "We're open on "
 
 val AppNotification.isHolidayMessage: Boolean
     get() = userId.isEmpty() && title == HOLIDAY_TITLE && body.startsWith(HOLIDAY_START)
 
+/** The "we're open after all" message sent when a coming holiday is removed. */
+val AppNotification.isOpenAgainMessage: Boolean
+    get() = userId.isEmpty() && title == OPEN_TITLE && body.startsWith(OPEN_START)
+
 /**
- * True if this holiday message is about [h]. Matched on day, month, year and name rather than the whole
+ * True if the date written in the message is [date]. Matched on day, month and year rather than the whole
  * sentence, because the month is written slightly differently by the app and the web dashboard ("Sep" / "Sept").
  */
-fun AppNotification.announces(h: Holiday): Boolean {
-    if (!isHolidayMessage || !body.endsWith(" (${h.name}).")) return false
-    val (day, month, year) = Regex(""" (\d{1,2}) (\S+) (\d{4}) \(""").find(body)?.destructured ?: return false
-    val date = Dates.toLocalDate(h.date)
+private fun AppNotification.namesDay(date: java.time.LocalDate): Boolean {
+    val (day, month, year) = Regex(""" (\d{1,2}) (\S+) (\d{4})""").find(body)?.destructured ?: return false
     val english = date.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH).take(3)
-    // A month written in another language can't be compared; day, year and name still must match.
+    // A month written in another language can't be compared; day and year still must match.
     return day.toInt() == date.dayOfMonth && year.toInt() == date.year && (month.startsWith(english) || month.any { it.code > 127 })
 }
 
-/** Hides "We're closed on ..." messages for holidays that have since been removed. */
-fun List<AppNotification>.withoutRemovedHolidays(holidays: List<Holiday>): List<AppNotification> =
-    filter { n -> !n.isHolidayMessage || holidays.any { n.announces(it) } }
+/** True if this "closed" message is about [h]. */
+fun AppNotification.announces(h: Holiday): Boolean =
+    isHolidayMessage && body.endsWith(" (${h.name}).") && namesDay(Dates.toLocalDate(h.date))
+
+/** True if this "open after all" message is about the day of [h]. */
+fun AppNotification.reopens(h: Holiday): Boolean = isOpenAgainMessage && namesDay(Dates.toLocalDate(h.date))
+
+/** Hides messages that are no longer true: "closed" for a removed holiday, "open" for a day that is closed again. */
+fun List<AppNotification>.withoutRemovedHolidays(holidays: List<Holiday>): List<AppNotification> = filter { n ->
+    when {
+        n.isHolidayMessage -> holidays.any { n.announces(it) }
+        n.isOpenAgainMessage -> holidays.none { n.reopens(it) }
+        else -> true
+    }
+}
+
+object HolidayNews {
+    fun closed(date: Long, name: String) = HOLIDAY_TITLE to "$HOLIDAY_START${Dates.date(date)} ($name)."
+    fun open(h: Holiday) = OPEN_TITLE to "$OPEN_START${Dates.date(h.date)} after all (${h.name} is no longer a holiday)."
+
+    /** Tell patients only for today or later, not for a Sunday, and only if no other holiday keeps that day closed. */
+    fun shouldSayOpen(gone: Holiday, left: List<Holiday>, today: java.time.LocalDate = Dates.today()): Boolean {
+        val day = Dates.toLocalDate(gone.date)
+        return !day.isBefore(today) && day.dayOfWeek != java.time.DayOfWeek.SUNDAY && left.none { Dates.toLocalDate(it.date) == day }
+    }
+}
 
 /**
  * NEW: freed, shown to staff only; no patient told yet. OPEN: a staff member pressed Notify, so waiting patients
