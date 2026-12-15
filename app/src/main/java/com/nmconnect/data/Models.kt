@@ -455,3 +455,132 @@ object HolidayNews {
         return !day.isBefore(today) && day.dayOfWeek != java.time.DayOfWeek.SUNDAY && left.none { Dates.toLocalDate(it.date) == day }
     }
 }
+
+/**
+ * NEW: freed, shown to staff only; no patient told yet. OPEN: a staff member pressed Notify, so waiting patients
+ * were told and can ask for it. Patients never see NEW slots (rules and queries ask for OPEN).
+ */
+enum class SlotStatus { NEW, OPEN, CLAIMED, FILLED, WITHDRAWN }
+
+/** A planned scan time freed by a cancellation, offered to patients waiting for the same scan. */
+data class OpenSlot(
+    val id: String = "",
+    val type: ServiceType = ServiceType.BONE_SCAN,
+    val dateTime: Long = 0L,
+    val doctorName: String = "",
+    val sourceAppointmentId: String = "",
+    val status: SlotStatus = SlotStatus.OPEN,
+    val claimedBy: String = "",
+    val claimedByName: String = "",
+    val claimedAppointmentId: String = "",
+    val createdAt: Long = 0L,
+    /** Who pressed Notify (uid and name), when, and how many patients were told; empty while NEW. */
+    val notifiedBy: String = "",
+    val notifiedByName: String = "",
+    val notifiedAt: Long = 0L,
+    val notifiedCount: Int = 0,
+)
+
+/** A file's contents in memory, e.g. a report PDF or a photo of a document. */
+class LocalFile(val name: String, val mime: String, val bytes: ByteArray)
+
+// ---------------- Teleconsultation ----------------
+
+enum class ConsultStatus { OPEN, CLOSED }
+
+/**
+ * A teleconsultation between one patient account and one doctor. Only those two can read it
+ * (enforced by firestore.rules through [patientId] and [doctorUid]). Once closed, the patient
+ * books a new one for fresh advice.
+ */
+data class Consult(
+    val id: String = "",
+    val patientId: String = "",
+    val personId: String = "",
+    val patientName: String = "",
+    /** Snapshot of the patient's details (age, sex, condition, service) for the doctor. */
+    val patientSummary: String = "",
+    val doctorId: String = "",
+    val doctorUid: String = "",
+    val doctorName: String = "",
+    /** Day the patient asked for (local midnight, ms). */
+    val preferredDate: Long = 0L,
+    val question: String = "",
+    val status: ConsultStatus = ConsultStatus.OPEN,
+    val createdAt: Long = 0L,
+    val closedAt: Long = 0L,
+    val closedBy: String = "",
+    /** Set when the patient moved this consultation to another doctor. */
+    val movedToDoctorName: String = "",
+    val lastMessageAt: Long = 0L,
+    val lastMessageBy: String = "",
+    val lastMessagePreview: String = "",
+) {
+    val isOpen: Boolean get() = status == ConsultStatus.OPEN
+}
+
+enum class MessageKind { TEXT, VOICE, FILE, ADVICE }
+
+data class Medicine(val name: String = "", val dose: String = "", val frequency: String = "", val duration: String = "")
+
+/** The doctor's structured advice: investigations, prescription and advice. */
+data class Advice(
+    val investigations: String = "",
+    val medicines: List<Medicine> = emptyList(),
+    val advice: String = "",
+    val followUp: String = "",
+)
+
+data class ConsultMessage(
+    val id: String = "",
+    val fromUid: String = "",
+    val fromName: String = "",
+    val fromDoctor: Boolean = false,
+    val kind: MessageKind = MessageKind.TEXT,
+    val text: String = "",
+    /** "fs://id" for a voice note or attached file. */
+    val fileUrl: String = "",
+    val fileName: String = "",
+    val mime: String = "",
+    val durationSec: Int = 0,
+    val advice: Advice? = null,
+    val createdAt: Long = 0L,
+)
+
+// ---------------- Therapy cycles ----------------
+
+enum class CycleStatus(val label: String) { PLANNED("Planned"), DONE("Done"), POSTPONED("Postponed"), CANCELLED("Cancelled") }
+
+data class TherapyCycle(
+    val number: Int = 1,
+    /** Date and time, epoch ms; 0 = not yet fixed. */
+    val date: Long = 0L,
+    val status: CycleStatus = CycleStatus.PLANNED,
+    /** Appointment created for this cycle, so it shows in the day list and patient reminders. */
+    val appointmentId: String = "",
+    val note: String = "",
+)
+
+/** A course of radionuclide therapy (e.g. Lu-177 PSMA, 4-6 cycles), managed by any staff member. */
+data class TherapyPlan(
+    val id: String = "",
+    val patientId: String = "",
+    val personId: String = "",
+    val patientName: String = "",
+    val type: ServiceType = ServiceType.LU177_PSMA,
+    val totalCycles: Int = 4,
+    val cycles: List<TherapyCycle> = emptyList(),
+    /** Tests the patient should send before each cycle, shown to them. */
+    val investigationsNeeded: String = "",
+    val notes: String = "",
+    val active: Boolean = true,
+    val updatedAt: Long = 0L,
+    val updatedBy: String = "",
+    /** "REPORTER" when added from a reporting app after the report was saved, else "". */
+    val source: String = "",
+    /** Why the reporter wants a follow-up (e.g. "Repeat scan after 3 months"). */
+    val reason: String = "",
+) {
+    val nextCycle: TherapyCycle?
+        get() = cycles.filter { it.status == CycleStatus.PLANNED && it.date > 0 }.minByOrNull { it.date }
+}
