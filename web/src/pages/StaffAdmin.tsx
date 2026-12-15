@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import type { Row } from "../backend";
+import { staffDeleteBlock, type Row } from "../backend";
 import { useApp } from "../data";
-import { STAFF_ROLES, staffRoleLabel } from "../staffRoles";
+import { CUSTOM_TITLE_MAX, STAFF_ROLES, cleanCustomTitle, isListedTitle, staffRoleLabel } from "../staffRoles";
 import { Card, Empty, Muted, Section , ask } from "../ui";
 import { passwordHint, startingPassword } from "../password";
 
@@ -12,20 +12,41 @@ import { passwordHint, startingPassword } from "../password";
  * changes only for an Admin (users/{uid}.admin == true), so this page is a convenience, not the lock.
  */
 
-interface Member { uid: string; name: string; email: string; role: string; staffRole: string; admin: boolean; updatedBy: string; updatedAt: number }
+interface Member { uid: string; name: string; email: string; role: string; staffRole: string; admin: boolean; updatedBy: string; updatedAt: number; mustChangePassword: boolean }
 const toMember = (r: Row): Member => ({
   uid: String(r.uid ?? r.id), name: String(r.name ?? ""), email: String(r.email ?? ""), role: String(r.role ?? ""),
   staffRole: String(r.staffRole ?? ""), admin: r.admin === true, updatedBy: String(r.staffUpdatedBy ?? ""), updatedAt: Number(r.staffUpdatedAt ?? 0),
+  mustChangePassword: r.mustChangePassword === true,
 });
 
-function RoleSelect({ value, onChange, disabled, label }: { value: string; onChange: (v: string) => void; disabled?: boolean; label: string }) {
-  const known = STAFF_ROLES.some((r) => r.key === value);
+/**
+ * Job title: one from the list. Choosing "Other" opens a box to type their own title (e.g. Medical physicist,
+ * Head of Department); left empty it stays plain "Other". A typed title is stored as typed.
+ * `commit` decides when a typed title is handed over: "change" on each key (the Add new staff form), "blur" when the
+ * box is left or Enter is pressed (a saved row, so each key press isn't a database write).
+ */
+function RoleSelect({ value, onChange, disabled, label, commit = "blur" }: { value: string; onChange: (v: string) => void; disabled?: boolean; label: string; commit?: "change" | "blur" }) {
+  const custom = !!value && !isListedTitle(value);
+  const other = custom || value === "OTHER";
+  const [draft, setDraft] = useState(custom ? value : "");
+  useEffect(() => { setDraft((d) => (custom ? (cleanCustomTitle(d) === value ? d : value) : value === "OTHER" ? d : "")); }, [value, custom]);
+  const typed = (t: string) => cleanCustomTitle(t) || "OTHER";
+  const hand = (t: string) => { const v = typed(t); if (v !== value) onChange(v); };
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} aria-label={label}>
-      {!value && <option value="">Choose a job title…</option>}
-      {!known && value && <option value={value}>{staffRoleLabel(value)}</option>}
-      {STAFF_ROLES.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
-    </select>
+    <span className="title-pick">
+      <select value={other ? "OTHER" : value} disabled={disabled} aria-label={label} onChange={(e) => onChange(e.target.value)}>
+        {!value && <option value="">Choose a job title…</option>}
+        {STAFF_ROLES.map((r) => <option key={r.key} value={r.key}>{r.key === "OTHER" ? "Other (type a title)" : r.label}</option>)}
+      </select>
+      {other && (
+        <input
+          value={draft} disabled={disabled} maxLength={CUSTOM_TITLE_MAX} placeholder="Type their job title, e.g. Medical physicist" aria-label={`${label} (typed)`}
+          onChange={(e) => { setDraft(e.target.value); if (commit === "change") onChange(typed(e.target.value)); }}
+          onBlur={() => commit === "blur" && hand(draft)}
+          onKeyDown={(e) => { if (e.key === "Enter" && commit === "blur") { e.preventDefault(); hand(draft); (e.target as HTMLInputElement).blur(); } }}
+        />
+      )}
+    </span>
   );
 }
 
@@ -65,6 +86,7 @@ export function StaffAdmin() {
             Admins can manage staff, see the access log and archive old reports. Everyone else on the staff keeps every
             other ability they have today. You can't remove your own admin rights or access, so the department always has an Admin.
             If a colleague forgot their password, press Reset password to email them a link to choose a new one.
+            Not in the job title list? Choose Other and type the title (also for Admins). Made an entry with a wrong email? Press Delete entry; it shows only for someone who has never signed in.
           </Muted>
         </Card>
       </Section>
@@ -129,6 +151,7 @@ function StaffRow({ m }: { m: Member }) {
             Remove access
           </button>
         )}
+        <DeleteEntry m={m} />
       </td>
     </tr>
   );
@@ -144,8 +167,30 @@ function FormerRow({ m }: { m: Member }) {
       <td><Muted>{m.updatedBy ? `Removed by ${m.updatedBy}` : ""}</Muted></td>
       <td className="actions">
         <button className="btn-outline" disabled={busy} onClick={() => run(() => staff.changeStaff(m, { role: "STAFF" }, "staff access restored"), `${m.name} has staff access again.`)}>Restore access</button>
+        <DeleteEntry m={m} />
       </td>
     </tr>
+  );
+}
+
+/**
+ * Delete a staff entry made by mistake (usually a wrong email). Shown only when it is allowed: never signed in, not an
+ * Admin, not yourself (staffDeleteBlock; the database rules check the same).
+ */
+function DeleteEntry({ m }: { m: Member }) {
+  const { staff, run, busy, user } = useApp();
+  if (staffDeleteBlock(m, user.uid)) return null;
+  return (
+    <button
+      className="btn-text danger-text" disabled={busy} title="For an entry made by mistake, e.g. a wrong email. They have never signed in."
+      onClick={() => ask({
+        title: `Delete ${m.name || m.email}?`,
+        text: `${m.email} has never signed in. The entry is removed from every staff list for good. To add this colleague again, use Add new staff with the right email.`,
+        ok: "Delete entry", danger: true,
+      }).then((y) => y && run(() => staff.deleteStaff(m), `${m.name || m.email} was deleted. The unused login for ${m.email} stays in Firebase Authentication with no access; delete it there only if you need to reuse that email.`))}
+    >
+      Delete entry
+    </button>
   );
 }
 
@@ -161,6 +206,7 @@ function AddStaff() {
   const [password, setPassword] = useState(() => startingPassword());
   const [show, setShow] = useState(true);
   const [inUse, setInUse] = useState("");
+  const [added, setAdded] = useState(0); // starts the title picker afresh after each add
   const [made, setMade] = useState<{ name: string; email: string; password: string; title: string } | null>(null);
 
   const emailOk = /^[^\s@]+@[^\s@]+$/.test(email.trim());
@@ -182,7 +228,7 @@ function AddStaff() {
     if (already) { setInUse(f.email); return; }
     if (ok) {
       setMade({ ...f, title: staffRoleLabel(title) });
-      setName(""); setEmail(""); setTitle(""); setPassword(startingPassword()); setShow(true);
+      setName(""); setEmail(""); setTitle(""); setPassword(startingPassword()); setShow(true); setAdded((n) => n + 1);
     }
   };
 
@@ -198,7 +244,7 @@ function AddStaff() {
               <input type="email" value={email} onChange={(e) => { setEmail(e.target.value); setInUse(""); setMade(null); }} placeholder="name@example.com" autoComplete="off" spellCheck={false} />
             </label>
             <label className="field"><span>Job title</span>
-              <RoleSelect value={title} onChange={setTitle} label="Job title" />
+              <RoleSelect key={added} value={title} onChange={setTitle} label="Job title" commit="change" />
             </label>
             <label className="field"><span>Starting password</span>
               <span className="pw">
