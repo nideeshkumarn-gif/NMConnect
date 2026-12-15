@@ -747,3 +747,32 @@ label.check input { margin-top: 3px; }
   .stat-table th.num { min-width: 0; font-size: 0.7rem; }
   .stats-grid .card { overflow-x: auto; }
 }
+
+/* Left menu on short windows (e.g. 1366x768 laptops with the taskbar showing):
+   the logo stays at the top, the sign-out area at the bottom, and the list of
+   pages in between scrolls on its own, so every item can be reached. */
+.side { overflow: hidden; height: 100dvh; }
+.side-top, .side-foot { flex: none; }
+.side nav {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  margin: 0 -6px; padding: 0 6px; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 45%, transparent) transparent;
+}
+.side nav::-webkit-scrollbar { width: 6px; }
+.side nav::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted) 45%, transparent); border-radius: 999px; }
+.side nav a { flex: none; }
+.side-actions { display: flex; flex-direction: column; gap: 12px; }
+@media (max-height: 860px) {
+  .side { padding-top: 14px; padding-bottom: 12px; gap: 12px; }
+  .side nav a { padding-top: 6px; padding-bottom: 6px; }
+  .side-foot { gap: 8px; font-size: 0.9rem; }
+  .side-foot .who small:last-child { display: none; }
+  .side-actions { flex-direction: row; gap: 8px; }
+  .side-actions > button { flex: 1; padding: 6px 8px; }
+}
+@media (max-height: 640px) {
+  .side nav a { padding-top: 4px; padding-bottom: 4px; }
+  .side-foot .who small { display: none; }
+}
+.side nav.more-down { mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
+.side nav.more-up { mask-image: linear-gradient(to top, #000 calc(100% - 28px), transparent); -webkit-mask-image: linear-gradient(to top, #000 calc(100% - 28px), transparent); }
+.side nav.more-up.more-down { mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
