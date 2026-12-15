@@ -59,8 +59,7 @@ import java.util.zip.ZipOutputStream
 
 /*
  * Storage and archive, the same steps as the web dashboard's page: see the space used, save old report PDFs into a
- * .zip, confirm it is safe, and only then free the space. Any staff member can send an archived report back;
- * only an Admin archives or changes the ages.
+ * .zip, confirm it is safe, and only then free the space. In the app this is for Admins only.
  */
 
 /** A .zip that has been written and read back, waiting for the Admin to confirm before anything is removed. */
@@ -123,7 +122,12 @@ fun StorageScreen(vm: AppViewModel, padding: PaddingValues) {
     val busy by vm.busy.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val admin = user?.admin == true
+    if (user?.admin != true) {
+        LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(16.dp)) {
+            item { InfoCard { Muted("Only an Admin can open Storage & archive.") } }
+        }
+        return
+    }
     val tally = tallies.firstOrNull() ?: StorageTally()
 
     val candidates = tally.archiveReady(reports).sortedBy { it.readyAt }
@@ -205,7 +209,7 @@ fun StorageScreen(vm: AppViewModel, padding: PaddingValues) {
             emptyState(candidates.isEmpty(), "No report PDFs are old enough to archive yet.")
             items(candidates, key = { "ready" + it.id }) { r ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (admin) Checkbox(r.id !in skip, { on -> skip = if (on) skip - r.id else skip + r.id }, enabled = packed == null && progress.isEmpty())
+                    Checkbox(r.id !in skip, { on -> skip = if (on) skip - r.id else skip + r.id }, enabled = packed == null && progress.isEmpty())
                     androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
                         Text(r.patientName, fontWeight = FontWeight.SemiBold)
                         Muted("${r.title} · ready ${Dates.date(r.readyAt)} · " +
@@ -213,8 +217,7 @@ fun StorageScreen(vm: AppViewModel, padding: PaddingValues) {
                     }
                 }
             }
-            if (!admin) item { Muted("Only an Admin can archive reports. Any staff member can send one back when a patient asks.") }
-            else if (candidates.isNotEmpty() || packed != null) item {
+            if (candidates.isNotEmpty() || packed != null) item {
                 InfoCard {
                     val p = packed
                     if (p == null) {
@@ -256,16 +259,16 @@ fun StorageScreen(vm: AppViewModel, padding: PaddingValues) {
             InfoCard {
                 val number = KeyboardOptions(keyboardType = KeyboardType.Number)
                 OutlinedTextField(seen, { seen = it.filter(Char::isDigit).take(4) }, label = { Text("Days, if opened or collected") },
-                    enabled = admin, keyboardOptions = number, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    keyboardOptions = number, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(unseen, { unseen = it.filter(Char::isDigit).take(4) }, label = { Text("Days, if never opened") },
-                    enabled = admin, keyboardOptions = number, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    keyboardOptions = number, singleLine = true, modifier = Modifier.fillMaxWidth())
                 val s = seen.toIntOrNull() ?: 0
                 val u = unseen.toIntOrNull() ?: 0
-                if (admin) Button(
+                Button(
                     enabled = !busy && s >= 30 && u >= s && (s != tally.archiveAfterDays || u != tally.archiveUnopenedAfterDays),
                     onClick = { vm.saveArchiveDays(s, u) },
                 ) { Text("Save") }
-                Muted(if (admin) "At least 30 days. Nothing is ever removed by itself." else "Only an Admin can change these.")
+                Muted("At least 30 days. Nothing is ever removed by itself.")
             }
         }
     }

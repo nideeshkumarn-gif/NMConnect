@@ -825,7 +825,7 @@ private fun ManageScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
                 modifier = Modifier.clickable { nav.navigate("staffadmin") },
             )
         }
-        item {
+        if (user?.admin == true) item {
             androidx.compose.material3.ListItem(
                 headlineContent = { Text("Storage & archive") },
                 supportingContent = { Text("Space used, archive old reports, send one back") },

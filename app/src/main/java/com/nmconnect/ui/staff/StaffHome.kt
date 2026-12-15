@@ -351,7 +351,7 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
         }
         item { SectionTitle("Coming scan days") }
         item { NextScanDays(appts, scanDays) { nav.navigate("calendar") } }
-        storage.firstOrNull()?.let { t -> item { StorageCard(t, reports) { nav.navigate("storage") } } }
+        storage.firstOrNull()?.takeIf { user?.admin == true }?.let { t -> item { StorageCard(t, reports) { nav.navigate("storage") } } }
     }
 }
 
