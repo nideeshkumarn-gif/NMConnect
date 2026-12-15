@@ -119,6 +119,8 @@ fun EditPersonScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingV
     val after = pf.build()
     val changes = com.nmconnect.data.personChanges(before, after)
     var confirm by remember { mutableStateOf("") }
+    val me by vm.user.collectAsStateWithLifecycle()
+    var deletePlan by remember { mutableStateOf<com.nmconnect.data.DeletePlan?>(null) }
     val save = { vm.editPersonByStaff(before, after) { nav.popBackStack() } }
     LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
@@ -153,13 +155,51 @@ fun EditPersonScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingV
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Save changes") }
         }
+        if (me?.admin == true) item {
+            // Admin only: remove a patient made while testing, with everything that belongs to them.
+            androidx.compose.material3.OutlinedButton(
+                enabled = !busy, onClick = { vm.planDeletePerson(before) { deletePlan = it } }, modifier = Modifier.fillMaxWidth(),
+                colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            ) { Text("Delete test patient (Admin)") }
+        }
     }
+    deletePlan?.let { plan -> DeletePersonDialog(plan, busy, onClose = { deletePlan = null }) { vm.deletePerson(plan) { deletePlan = null; nav.popBackStack() } } }
     if (confirm.isNotEmpty()) AlertDialog(
         onDismissRequest = { confirm = "" },
         title = { Text("Save changes to ${before.name}?") },
         text = { Text(confirm) },
         confirmButton = { Button(enabled = !busy, onClick = { confirm = ""; save() }) { Text("Checked, save") } },
         dismissButton = { TextButton(onClick = { confirm = "" }) { Text("Cancel") } },
+    )
+}
+
+/** Shows what Delete test patient will remove; the Admin types the patient's name to confirm. */
+@Composable
+private fun DeletePersonDialog(plan: com.nmconnect.data.DeletePlan, busy: Boolean, onClose: () -> Unit, onDelete: () -> Unit) {
+    var typed by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Delete test patient: ${plan.name}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Only for patients made while testing. It can't be undone; correct real patients with Save changes instead.")
+                Text("This will remove:", fontWeight = FontWeight.SemiBold)
+                com.nmconnect.data.PersonDelete.describe(plan).forEach { Text("• $it") }
+                if (plan.otherProfiles.isNotEmpty()) Muted("Their app account stays, because it also holds ${plan.otherProfiles.joinToString(", ")}.")
+                if (plan.accountUid.isNotBlank()) Muted(
+                    "Their app login stays in Firebase until you remove it: Firebase console, Authentication, find " +
+                        "${plan.accountEmail.ifBlank { "the account" }}, then Delete account.",
+                )
+                OutlinedTextField(typed, { typed = it }, label = { Text("Type ${plan.name} to confirm") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !busy && com.nmconnect.data.PersonDelete.nameMatches(typed, plan.name), onClick = onDelete,
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+            ) { Text("Delete for good") }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
     )
 }
 

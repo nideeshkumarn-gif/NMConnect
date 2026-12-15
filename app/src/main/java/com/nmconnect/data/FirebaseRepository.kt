@@ -621,6 +621,93 @@ class FirebaseRepository : Repository {
         audit("EDIT_PATIENT", patientId = before.accountId, detail = "${after.name.trim()}: ${describeChanges(changes)}")
     }
 
+    override suspend fun planDeletePerson(person: Person): Result<DeletePlan> = runCatching {
+        if (currentUser.value?.admin != true) error("Only an Admin can delete a patient.")
+        if (person.id.isBlank()) error("This patient has no profile yet. Please delete them on the web dashboard.")
+        val fresh = col("people").document(person.id).get().await()
+        if (!fresh.getString("mergedInto").isNullOrBlank()) error("This record was joined to the patient's app profile. Please delete that profile instead.")
+        val uid = person.accountId
+        val profileIds = listOf(person.id) + col("people").whereEqualTo("mergedInto", person.id).get().await().documents.map { it.id }
+        var others = emptyList<String>()
+        var accountUid = ""
+        var email = ""
+        var whole = false
+        if (uid.isNotBlank()) {
+            others = col("people").whereEqualTo("accountId", uid).get().await().documents
+                .filter { it.id !in profileIds && it.getString("mergedInto").isNullOrBlank() }.map { it.getString("name").orEmpty() }
+            val user = col("users").document(uid).get().await()
+            // Staff accounts are never removed here (staff access is managed on Staff & roles).
+            whole = others.isEmpty() && (!user.exists() || user.getString("role") == "PATIENT")
+            if (whole && user.exists()) { accountUid = uid; email = user.getString("email").orEmpty() }
+        }
+        val records = linkedMapOf<Pair<String, String>, com.google.firebase.firestore.DocumentSnapshot>()
+        for (pid in profileIds) for (c in PersonDelete.BY_PERSON) {
+            col(c).whereEqualTo("personId", pid).get().await().documents.forEach { records[c to it.id] = it }
+        }
+        if (whole) for (c in PersonDelete.BY_ACCOUNT) {
+            col(c).whereEqualTo("patientId", uid).get().await().documents.forEach { records[c to it.id] = it }
+        }
+        for (apptId in records.keys.filter { it.first == "appointments" }.map { it.second }) for (c in PersonDelete.BY_APPOINTMENT) {
+            col(c).whereEqualTo("appointmentId", apptId).get().await().documents
+                .filter { it.getString("patientId").isNullOrBlank() || it.getString("patientId") == uid }
+                .forEach { records[c to it.id] = it }
+        }
+        val files = linkedSetOf<String>()
+        records.values.forEach { files += PersonDelete.fileRefs(listOf(it.getString("requisitionUrl"), it.getString("fileUrl"))) }
+        val replies = mutableListOf<Pair<String, String>>()
+        for (q in records.keys.filter { it.first == "followUpRequests" }) {
+            col("followUpRequests").document(q.second).collection("replies").get().await().documents.forEach {
+                replies += q.second to it.id
+                files += PersonDelete.fileRefs(listOf(it.getString("fileUrl")))
+            }
+        }
+        DeletePlan(
+            name = person.name, profileIds = profileIds, accountUid = accountUid, accountEmail = email, otherProfiles = others,
+            records = records.keys.toList(), replies = replies, files = files.toList(),
+            notifications = if (whole) col("notifications").whereEqualTo("userId", uid).get().await().documents.map { it.id } else emptyList(),
+            claims = if (whole) col("openSlots").whereEqualTo("claimedBy", uid).get().await().documents.map { it.id } else emptyList(),
+        )
+    }
+
+    override suspend fun deletePerson(plan: DeletePlan): Result<Unit> = runCatching {
+        if (currentUser.value?.admin != true) error("Only an Admin can delete a patient.")
+        val tally = tallyDoc.get().await()
+        val countedUntil = tally.getLong("countedUntil") ?: 0L
+        var bytes = 0L; var chunks = 0L; var count = 0L
+        for (ref in plan.files) {
+            val meta = col("files").document(ref.removePrefix("fs://"))
+            val info = meta.get().await()
+            val n = info.getLong("chunkCount") ?: 0L
+            for (i in 0 until n) meta.collection("chunks").document(i.toString()).delete().await()
+            if (info.exists()) {
+                meta.delete().await()
+                if ((info.getLong("createdAt") ?: 0L) <= countedUntil) { bytes += info.getLong("size") ?: 0L; chunks += n; count++ }
+            }
+        }
+        if (tally.exists() && count > 0) {
+            // Keep the storage meter right: these files were already in its tally.
+            tallyDoc.set(
+                mapOf("fileBytes" to FieldValue.increment(-bytes), "fileCount" to FieldValue.increment(-count),
+                    "chunkCount" to FieldValue.increment(-chunks), "updatedAt" to now()),
+                SetOptions.merge(),
+            ).await()
+        }
+        for ((q, r) in plan.replies) col("followUpRequests").document(q).collection("replies").document(r).delete().await()
+        // Appointments last among the records, so nothing is left pointing at a scan that is gone.
+        for ((c, id) in plan.records.sortedBy { it.first == "appointments" }) col(c).document(id).delete().await()
+        for (id in plan.notifications) col("notifications").document(id).delete().await()
+        for (id in plan.claims) {
+            val slot = col("openSlots").document(id).get().await()
+            if (!slot.exists()) continue
+            val patch = mutableMapOf<String, Any>("claimedBy" to "", "claimedByName" to "", "claimedAppointmentId" to "")
+            if (slot.getString("status") == "CLAIMED") patch["status"] = "OPEN"
+            slot.reference.update(patch).await()
+        }
+        for (id in plan.profileIds) col("people").document(id).delete().await()
+        if (plan.accountUid.isNotBlank()) col("users").document(plan.accountUid).delete().await()
+        audit("DELETE_PATIENT", patientId = plan.accountUid, detail = PersonDelete.auditDetail(plan))
+    }
+
     /** A corrected name also shows on the patient's records that still carry the old spelling. */
     private suspend fun copyNewName(before: Person, after: Person) {
         val newName = after.name.trim()

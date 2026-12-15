@@ -237,6 +237,12 @@ class AppViewModel : ViewModel() {
     fun editPersonByStaff(before: Person, after: Person, onDone: () -> Unit = {}) =
         act("${after.name.trim()}'s details saved.", onDone) { repo.editPersonByStaff(before, after) }
 
+    /** Admin: what Delete test patient would remove; [onPlan] gets it, or the error is shown. */
+    fun planDeletePerson(person: Person, onPlan: (com.nmconnect.data.DeletePlan) -> Unit) =
+        act(null) { repo.planDeletePerson(person).onSuccess(onPlan) }
+    fun deletePerson(plan: com.nmconnect.data.DeletePlan, onDone: () -> Unit = {}) =
+        act("${plan.name} deleted.", onDone) { repo.deletePerson(plan) }
+
     // ----- Follow-up requests -----
     fun followUpReplies(id: String) = repo.followUpReplies(id)
     fun replyFollowUp(context: Context, r: com.nmconnect.data.FollowUpRequest, text: String, uri: Uri?, onDone: () -> Unit = {}) =

@@ -472,6 +472,35 @@ class DemoRepository : Repository {
         return Result.success(Unit)
     }
 
+    override suspend fun planDeletePerson(person: Person): Result<DeletePlan> {
+        if (_currentUser.value?.admin != true) return Result.failure(IllegalStateException("Only an Admin can delete a patient."))
+        val ids = listOf(person.id) + people.value.filter { it.mergedInto == person.id }.map { it.id }
+        val others = people.value.filter { it.accountId == person.accountId && person.accountId.isNotBlank() && it.id !in ids && it.mergedInto.isBlank() }.map { it.name }
+        val whole = person.accountId.isNotBlank() && others.isEmpty() && users.value.firstOrNull { it.uid == person.accountId }?.role == Role.PATIENT
+        val records = appointments.value.filter { it.personId in ids }.map { "appointments" to it.id } +
+            reports.value.filter { it.personId in ids }.map { "reports" to it.id } +
+            followUpRequests.value.filter { it.personId in ids }.map { "followUpRequests" to it.id } +
+            followUps.value.filter { it.personId in ids }.map { "followUps" to it.id } +
+            therapyPlans.value.filter { it.personId in ids }.map { "therapyPlans" to it.id }
+        return Result.success(DeletePlan(
+            name = person.name, profileIds = ids, otherProfiles = others, records = records,
+            accountUid = if (whole) person.accountId else "", accountEmail = if (whole) users.value.first { it.uid == person.accountId }.email else "",
+        ))
+    }
+
+    override suspend fun deletePerson(plan: DeletePlan): Result<Unit> {
+        if (_currentUser.value?.admin != true) return Result.failure(IllegalStateException("Only an Admin can delete a patient."))
+        fun gone(c: String) = plan.records.filter { it.first == c }.map { it.second }.toSet()
+        appointments.update { l -> l.filter { it.id !in gone("appointments") } }
+        reports.update { l -> l.filter { it.id !in gone("reports") } }
+        followUpRequests.update { l -> l.filter { it.id !in gone("followUpRequests") } }
+        followUps.update { l -> l.filter { it.id !in gone("followUps") } }
+        therapyPlans.update { l -> l.filter { it.id !in gone("therapyPlans") } }
+        people.update { l -> l.filter { it.id !in plan.profileIds } }
+        if (plan.accountUid.isNotBlank()) users.update { l -> l.filter { it.uid != plan.accountUid } }
+        return Result.success(Unit)
+    }
+
     override suspend fun saveScanDetails(appointment: Appointment, person: Person): Result<Unit> {
         val p = if (person.id.isBlank()) person.copy(id = id(), accountId = appointment.patientId, createdAt = now()) else person
         people.update { l -> if (l.any { it.id == p.id }) l.map { if (it.id == p.id) p else it } else l + p }

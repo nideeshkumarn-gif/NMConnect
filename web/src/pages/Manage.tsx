@@ -171,6 +171,7 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   LINK_PATIENT: "Linked a patient to their app",
   UNLINK_PATIENT: "Undid a patient's app link",
   EDIT_PATIENT: "Corrected a patient's details",
+  DELETE_PATIENT: "Deleted a test patient",
   FDG_SETTINGS: "Changed FDG planning settings",
 };
 

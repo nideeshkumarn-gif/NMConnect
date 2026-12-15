@@ -200,6 +200,11 @@ export class FirebaseDriver implements Driver {
     return deleteDoc(doc(this.db, col, id, sub, subId));
   }
 
+  async readSub(col: Collection, id: string, sub: string) {
+    const snap = await getDocs(collection(this.db, col, id, sub));
+    return snap.docs.map((d) => ({ ...d.data(), id: d.id }));
+  }
+
   increment(col: Collection, id: string, field: string, by: number, extra: Record<string, unknown> = {}) {
     return updateDoc(doc(this.db, col, id), { ...extra, [field]: increment(by) });
   }
@@ -295,13 +300,15 @@ export class FirebaseDriver implements Driver {
     return (await getCountFromServer(collection(this.db, col))).data().count;
   }
 
-  async deleteFile(ref: string) {
-    if (!ref.startsWith("fs://")) return;
+  async deleteFile(ref: string): Promise<FileMeta | null> {
+    if (!ref.startsWith("fs://")) return null;
     const meta = doc(this.db, "files", ref.slice(5));
     const info = await getDoc(meta);
     const count = info.exists() ? Number(info.get("chunkCount") ?? 0) : 0;
     for (let i = 0; i < count; i++) await deleteDoc(doc(meta, "chunks", String(i)));
-    if (info.exists()) await deleteDoc(meta);
+    if (!info.exists()) return null;
+    await deleteDoc(meta);
+    return { id: info.id, size: Number(info.get("size") ?? 0) || 0, chunkCount: count, createdAt: Number(info.get("createdAt") ?? 0) || 0 };
   }
 
   setIf(col: Collection, id: string, field: string, expected: number, data: Record<string, unknown>) {

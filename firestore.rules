@@ -49,7 +49,8 @@ service cloud.firestore {
       allow update: if (signedIn() && request.auth.uid == uid &&
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'staffRole', 'admin'])) ||
         adminChangesStaff(uid);
-      allow delete: if false;
+      // An Admin removes a test patient's account record (Delete test patient, round 19). Never a staff account.
+      allow delete: if isAdmin() && resource.data.role == 'PATIENT';
     }
 
     match /appointments/{id} {
@@ -59,7 +60,8 @@ service cloud.firestore {
       allow create: if isStaff() || (ownsNew() && request.resource.data.status == 'REQUESTED' &&
         (request.resource.data.get('type', '') == 'OPD_CONSULT' || request.resource.data.get('dateTime', 0) == 0) &&
         request.resource.data.get('queueNumber', 0) == 0);
-      allow delete: if isStaff();
+      // Only an Admin deletes a visit (Delete test patient); staff decline or cancel instead.
+      allow delete: if isAdmin();
       // A patient may only confirm they will come ("Yes, I'll come").
       allow update: if isStaff() ||
         (ownsExisting() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['patientConfirmedAt']));
@@ -75,7 +77,8 @@ service cloud.firestore {
       allow create: if isStaff() || (signedIn() && request.resource.data.accountId == request.auth.uid && notMerged());
       allow update: if isStaff() ||
         (signedIn() && resource.data.accountId == request.auth.uid && request.resource.data.accountId == request.auth.uid && notMerged());
-      allow delete: if isStaff();
+      // Only an Admin deletes a patient (Delete test patient, round 19).
+      allow delete: if isAdmin();
     }
 
     // Which days each scan is done (e.g. FDG PET on Mon / Wed / Fri, plus extra days).
@@ -103,7 +106,9 @@ service cloud.firestore {
         allow read: if isStaff() || (signedIn() && req().patientId == request.auth.uid);
         allow create: if isStaff() || (signedIn() && req().patientId == request.auth.uid &&
           request.resource.data.fromUid == request.auth.uid && request.resource.data.fromStaff == false);
-        allow update, delete: if false;
+        allow update: if false;
+        // Replies stay as written; an Admin removes them only with a deleted test patient.
+        allow delete: if isAdmin();
       }
     }
 
@@ -243,7 +248,8 @@ service cloud.firestore {
       allow read: if isStaff();
       allow create: if isStaff() && isAuthorNew() && request.resource.data.text is string && request.resource.data.text.size() <= 4000;
       allow update: if false;
-      allow delete: if isStaff() && isAuthor();
+      // The author, or an Admin removing a deleted test patient's notes.
+      allow delete: if isStaff() && (isAuthor() || isAdmin());
     }
 
     // Team board: announcements and questions everyone on the staff can see and comment on.
@@ -270,7 +276,7 @@ service cloud.firestore {
       allow read: if isAdmin();
       allow create: if isStaff() && request.resource.data.byUid == request.auth.uid &&
         request.resource.data.at == request.time &&
-        request.resource.data.action in ['VIEW_FILE', 'EXPORT_WORKLIST', 'PRINT_SCHEDULE', 'EXPORT_LIST', 'STAFF_CHANGE', 'NOTIFY_SLOT', 'LINK_PATIENT', 'UNLINK_PATIENT', 'EDIT_PATIENT', 'FDG_SETTINGS'] &&
+        request.resource.data.action in ['VIEW_FILE', 'EXPORT_WORKLIST', 'PRINT_SCHEDULE', 'EXPORT_LIST', 'STAFF_CHANGE', 'NOTIFY_SLOT', 'LINK_PATIENT', 'UNLINK_PATIENT', 'EDIT_PATIENT', 'FDG_SETTINGS', 'DELETE_PATIENT'] &&
         request.resource.data.keys().hasOnly(['action', 'byUid', 'byName', 'at', 'fileRef', 'fileName', 'patientId', 'detail']);
       allow update, delete: if false;
     }

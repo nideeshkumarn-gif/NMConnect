@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useApp, useCollection } from "../data";
 import {
   Appointment, CATEGORY_LABEL, isScan, isUnplanned, Dates, MOBILITY_LABEL, PERSON_CATEGORY_LABEL, Person, RELATION_LABEL, Rules, SERVICE_TYPES,
@@ -8,6 +8,7 @@ import { Badge, Card, Chips, IconButton, Sym, Empty, Modal, Muted, PriorityField
 import { ageSex } from "./PlanList";
 import { EditPersonDialog, ReceptionAddDialog } from "./ScanDetails";
 import { LinkBanner, LinkDialog, LinkedNote } from "./Linking";
+import { describePlan, nameMatches, type DeletePlan } from "../personDelete";
 
 /**
  * Patient profiles, plus older accounts that have no profile yet. Reception records merged into an app profile
@@ -72,6 +73,8 @@ export function Patients() {
   const [filter, setFilter] = useState<"ALL" | PlanState>("ALL");
   const [linkFor, setLinkFor] = useState<Person | null>(null);
   const [editFor, setEditFor] = useState<Person | null>(null);
+  const [deleteFor, setDeleteFor] = useState<Person | null>(null);
+  const { user } = useApp();
   const { rows: allPeople } = useCollection("people");
   const mergedOf = (p: Person) => (p.id ? allPeople.filter((x) => x.mergedInto === p.id) : []);
 
@@ -104,6 +107,7 @@ export function Patients() {
         <span><Badge sym="reception" tone="info" label="Added at reception, no app yet" />Added at reception, no app yet</span>
         <span><i className="legend-sym"><Sym name="edit" /></i>Edit details</span>
         <span><i className="legend-sym"><Sym name="link" /></i>Link to app</span>
+        {user.admin && <span><i className="legend-sym"><Sym name="trash" /></i>Delete test patient (Admin)</span>}
       </div>
       <Card>
         {loading ? <Empty>Loading…</Empty> : shown.length === 0 ? <Empty>No patients found.</Empty> : (
@@ -141,6 +145,7 @@ export function Patients() {
                       <IconButton sym="edit" label={`Edit ${p.name}'s details`} onClick={() => setEditFor(p)} />
                       {reception && <IconButton sym="link" label="Link to app: the patient has the app now, add these records to it" onClick={() => setLinkFor(p)} />}
                       <button className="btn-sm" onClick={() => setScheduleFor(p)}>Schedule</button>
+                      {user.admin && <IconButton sym="trash" label={`Delete ${p.name} (test patient)`} onClick={() => setDeleteFor(p)} />}
                     </td>
                   </tr>,
                   open === k && (
@@ -166,7 +171,56 @@ export function Patients() {
       {adding && <ReceptionAddDialog onClose={() => setAdding(false)} />}
       {linkFor && <LinkDialog rec={linkFor} onClose={() => setLinkFor(null)} />}
       {editFor && <EditPersonDialog person={editFor} onClose={() => setEditFor(null)} />}
+      {deleteFor && <DeletePersonDialog person={deleteFor} onClose={() => setDeleteFor(null)} />}
     </>
+  );
+}
+
+/**
+ * Admin only: removes a test patient and everything that belongs to them. Shows what will go first, and the Admin
+ * types the patient's name to confirm. Written to the access log.
+ */
+function DeletePersonDialog({ person, onClose }: { person: Person; onClose: () => void }) {
+  const { staff, run, busy } = useApp();
+  const [plan, setPlan] = useState<DeletePlan | null>(null);
+  const [error, setError] = useState("");
+  const [typed, setTyped] = useState("");
+  useEffect(() => {
+    let live = true;
+    staff.planDeletePerson(person).then((p) => live && setPlan(p), (e: Error) => live && setError(e.message));
+    return () => { live = false; };
+  }, [staff, person]);
+  const del = async () => {
+    if (plan && await run(() => staff.deletePerson(plan), `${person.name} deleted.`)) onClose();
+  };
+  return (
+    <Modal title={`Delete test patient: ${person.name}`} onClose={onClose}>
+      <Muted>Use this only for patients made while testing. It can't be undone, so real patients' records should be corrected with Edit instead.</Muted>
+      {error ? <div className="error">{error}</div> : !plan ? <Empty>Checking what belongs to {person.name}…</Empty> : (
+        <>
+          <div className="edit-changes">
+            <b>This will remove:</b>
+            <ul>{describePlan(plan).map((l) => <li key={l}>{l}</li>)}</ul>
+          </div>
+          {plan.otherProfiles.length > 0 && (
+            <Muted>Their app account stays, because it also holds {plan.otherProfiles.join(", ")}.</Muted>
+          )}
+          {plan.accountUid && (
+            <Muted>
+              Their app login stays in Firebase until you remove it: Firebase console, Authentication, find {plan.accountEmail || "the account"}, then Delete account.
+              Until you do, that email can't be used to sign up afresh.
+            </Muted>
+          )}
+          <label className="field"><span>Type the patient's name to confirm: <b>{person.name}</b></span>
+            <input value={typed} onChange={(e) => setTyped(e.target.value)} autoFocus />
+          </label>
+        </>
+      )}
+      <div className="modal-actions">
+        <button className="btn-outline" onClick={onClose}>Cancel</button>
+        <button className="btn-danger" disabled={busy || !plan || !nameMatches(typed, person.name)} onClick={del}>Delete for good</button>
+      </div>
+    </Modal>
   );
 }
 
