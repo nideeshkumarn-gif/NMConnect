@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { staffDeleteBlock, type Row } from "../backend";
 import { useApp } from "../data";
-import { STAFF_ROLES, staffRoleLabel } from "../staffRoles";
+import { CUSTOM_TITLE_MAX, STAFF_ROLES, cleanCustomTitle, isListedTitle, staffRoleLabel } from "../staffRoles";
 import { Card, Empty, Muted, Section , ask } from "../ui";
 import { passwordHint, startingPassword } from "../password";
 
@@ -19,14 +19,45 @@ const toMember = (r: Row): Member => ({
   mustChangePassword: r.mustChangePassword === true,
 });
 
-function RoleSelect({ value, onChange, disabled, label }: { value: string; onChange: (v: string) => void; disabled?: boolean; label: string }) {
-  const known = STAFF_ROLES.some((r) => r.key === value);
+const CUSTOM = "__custom__";
+
+/**
+ * Job title: one from the list, or "Type a title…" for a custom one (e.g. Medical physicist, Head of Department).
+ * `commit` decides when a typed title is handed over: "change" on each key (the Add new staff form), "blur" when the
+ * box is left or Enter is pressed (a saved row, so each key press isn't a database write).
+ */
+function RoleSelect({ value, onChange, disabled, label, commit = "blur" }: { value: string; onChange: (v: string) => void; disabled?: boolean; label: string; commit?: "change" | "blur" }) {
+  const custom = !!value && !isListedTitle(value);
+  const [typing, setTyping] = useState(custom);
+  const [draft, setDraft] = useState(custom ? value : "");
+  useEffect(() => {
+    if (custom) { setTyping(true); setDraft((d) => (cleanCustomTitle(d) === value ? d : value)); } else if (value) setTyping(false);
+  }, [value, custom]);
+  const hand = (t: string) => { const c = cleanCustomTitle(t); if (c && c !== value) onChange(c); };
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} aria-label={label}>
-      {!value && <option value="">Choose a job title…</option>}
-      {!known && value && <option value={value}>{staffRoleLabel(value)}</option>}
-      {STAFF_ROLES.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
-    </select>
+    <span className="title-pick">
+      <select
+        value={typing ? CUSTOM : value} disabled={disabled} aria-label={label}
+        onChange={(e) => {
+          const v = e.target.value;
+          if (v === CUSTOM) { setTyping(true); setDraft(custom ? value : ""); if (commit === "change") onChange(""); return; }
+          setTyping(false); onChange(v);
+        }}
+      >
+        {!value && !typing && <option value="">Choose a job title…</option>}
+        {STAFF_ROLES.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
+        <option value={CUSTOM}>Type a title…</option>
+      </select>
+      {typing && (
+        <input
+          value={draft} disabled={disabled} maxLength={CUSTOM_TITLE_MAX} placeholder="e.g. Medical physicist" aria-label={`${label} (typed)`}
+          autoFocus={!custom}
+          onChange={(e) => { setDraft(e.target.value); if (commit === "change") onChange(cleanCustomTitle(e.target.value)); }}
+          onBlur={() => commit === "blur" && hand(draft)}
+          onKeyDown={(e) => { if (e.key === "Enter" && commit === "blur") { e.preventDefault(); hand(draft); (e.target as HTMLInputElement).blur(); } }}
+        />
+      )}
+    </span>
   );
 }
 
@@ -66,7 +97,7 @@ export function StaffAdmin() {
             Admins can manage staff, see the access log and archive old reports. Everyone else on the staff keeps every
             other ability they have today. You can't remove your own admin rights or access, so the department always has an Admin.
             If a colleague forgot their password, press Reset password to email them a link to choose a new one.
-            Made an entry with a wrong email? Press Delete entry; it shows only for someone who has never signed in.
+            Not in the job title list? Choose Type a title (also for Admins). Made an entry with a wrong email? Press Delete entry; it shows only for someone who has never signed in.
           </Muted>
         </Card>
       </Section>
@@ -186,6 +217,7 @@ function AddStaff() {
   const [password, setPassword] = useState(() => startingPassword());
   const [show, setShow] = useState(true);
   const [inUse, setInUse] = useState("");
+  const [added, setAdded] = useState(0); // starts the title picker afresh after each add
   const [made, setMade] = useState<{ name: string; email: string; password: string; title: string } | null>(null);
 
   const emailOk = /^[^\s@]+@[^\s@]+$/.test(email.trim());
@@ -207,7 +239,7 @@ function AddStaff() {
     if (already) { setInUse(f.email); return; }
     if (ok) {
       setMade({ ...f, title: staffRoleLabel(title) });
-      setName(""); setEmail(""); setTitle(""); setPassword(startingPassword()); setShow(true);
+      setName(""); setEmail(""); setTitle(""); setPassword(startingPassword()); setShow(true); setAdded((n) => n + 1);
     }
   };
 
@@ -223,7 +255,7 @@ function AddStaff() {
               <input type="email" value={email} onChange={(e) => { setEmail(e.target.value); setInUse(""); setMade(null); }} placeholder="name@example.com" autoComplete="off" spellCheck={false} />
             </label>
             <label className="field"><span>Job title</span>
-              <RoleSelect value={title} onChange={setTitle} label="Job title" />
+              <RoleSelect key={added} value={title} onChange={setTitle} label="Job title" commit="change" />
             </label>
             <label className="field"><span>Starting password</span>
               <span className="pw">

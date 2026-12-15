@@ -100,7 +100,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); outline
 textarea { resize: vertical; width: 100%; }
 
 .field { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; }
-.field > span:not(.pw) { font-size: 0.85rem; color: var(--muted); font-weight: 560; }
+.field > span:not(.pw):not(.title-pick) { font-size: 0.85rem; color: var(--muted); font-weight: 560; }
 .muted { color: var(--muted); font-size: 0.9rem; }
 .error { background: var(--bad-soft); color: var(--bad); border-radius: 10px; padding: 9px 12px; margin: 8px 0; }
 .notice { background: var(--warn-soft); color: var(--text); border-radius: 12px; padding: 10px 14px; margin: 0 0 16px; }
@@ -123,6 +123,7 @@ textarea { resize: vertical; width: 100%; }
 .pw input { flex: 1; padding-right: 64px; }
 .pw { align-items: center; }
 .pw button { position: absolute; right: 4px; font-size: 0.82rem; padding: 4px 10px; }
+.title-pick { display: flex; flex-direction: column; gap: 6px; }
 .login h1 { margin: 26px 0 10px; }
 .login > p { margin: 0 0 16px; }
 .login button[type="submit"] { margin-top: 10px; padding: 11px; }

@@ -421,3 +421,22 @@ describe("delete a wrong staff entry (round 20, Admin only)", () => {
     await assertFails(deleteDoc(doc(as("wrong1"), "users", "wrong1")));
   });
 });
+
+describe("custom job titles (round 20)", () => {
+  test("an Admin types a custom title for a colleague, a new colleague or themself", async () => {
+    const db = as(ADMIN);
+    await assertSucceeds(updateDoc(doc(db, "users", STAFF), { staffRole: "Medical physicist", staffUpdatedAt: 1, staffUpdatedBy: "Head" }));
+    await assertSucceeds(updateDoc(doc(db, "users", ADMIN), { staffRole: "Head of Department", staffUpdatedAt: 1, staffUpdatedBy: "Head" }));
+    await assertSucceeds(setDoc(doc(db, "users", "new8"), { uid: "new8", name: "Mini", email: "mini@x.in", phone: "", role: "STAFF", hospitalId: "",
+      staffRole: "Radiation safety officer", admin: false, mustChangePassword: true, createdAt: 1, createdBy: "Head", staffUpdatedAt: 1, staffUpdatedBy: "Head" }));
+  });
+  test("a title longer than 40 characters is refused", async () => {
+    const long = "x".repeat(41);
+    await assertFails(updateDoc(doc(as(ADMIN), "users", STAFF), { staffRole: long, staffUpdatedAt: 1, staffUpdatedBy: "Head" }));
+    await assertFails(setDoc(doc(as(ADMIN), "users", "new7"), { uid: "new7", name: "L", email: "l@x.in", phone: "", role: "STAFF", hospitalId: "",
+      staffRole: long, admin: false, mustChangePassword: true, createdAt: 1, createdBy: "Head", staffUpdatedAt: 1, staffUpdatedBy: "Head" }));
+  });
+  test("other staff still can't set titles", async () => {
+    await assertFails(updateDoc(doc(as(STAFF), "users", STAFF), { staffRole: "Chief" }));
+  });
+});

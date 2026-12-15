@@ -19,3 +19,17 @@ class StaffDeleteTest {
         assertNotEquals("", wrong.copy(role = "PATIENT").deleteBlock("s1"))
     }
 }
+
+class CustomTitleTest {
+    @Test fun listedKeysUseLabelsCustomTitlesStayAsTyped() {
+        assertEquals("Technologist", StaffRoles.label("TECHNOLOGIST"))
+        assertEquals("Medical physicist", StaffRoles.label("Medical physicist"))
+        assertEquals("HOD", StaffRoles.label("HOD"))
+        assertEquals("Dr. Rao · Head of Department", StaffRoles.withTitle("Dr. Rao", "Head of Department"))
+    }
+
+    @Test fun typedTitleIsTidied() {
+        assertEquals("Medical physicist", StaffRoles.cleanCustom("  Medical   physicist "))
+        assertEquals(40, StaffRoles.cleanCustom("x".repeat(60)).length)
+    }
+}

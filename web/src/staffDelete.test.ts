@@ -35,3 +35,18 @@ describe("Admin deletes a wrong staff entry", () => {
     await expect(new Staff(d).deleteStaff({ ...wrong, uid: "s4", mustChangePassword: false })).rejects.toThrow();
   });
 });
+
+import { cleanCustomTitle, staffRoleLabel, withTitle } from "./staffRoles";
+
+describe("custom job titles", () => {
+  it("shows listed keys by label and custom titles exactly as typed", () => {
+    expect(staffRoleLabel("TECHNOLOGIST")).toBe("Technologist");
+    expect(staffRoleLabel("Medical physicist")).toBe("Medical physicist");
+    expect(staffRoleLabel("HOD")).toBe("HOD");
+    expect(withTitle("Dr. Rao", "Head of Department")).toBe("Dr. Rao · Head of Department");
+  });
+  it("tidies a typed title", () => {
+    expect(cleanCustomTitle("  Medical   physicist ")).toBe("Medical physicist");
+    expect(cleanCustomTitle("x".repeat(60)).length).toBe(40);
+  });
+});
