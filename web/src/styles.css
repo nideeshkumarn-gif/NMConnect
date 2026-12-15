@@ -203,6 +203,7 @@ label.check { display: flex; gap: 8px; align-items: center; font-size: 0.9rem; c
 .table td.actions .slot { display: inline-block; text-align: center; vertical-align: middle; }
 .table td.actions .slot-call { width: 62px; }
 .table td.actions .slot-pdf { min-width: 64px; }
+.call-hint { color: var(--accent); font-weight: 600; cursor: help; }
 .table td.check { width: 34px; }
 .hist { display: flex; gap: 16px; align-items: center; padding: 4px 0; }
 

@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { badMobile, mobile10, mobileProblem, typedMobile } from "../mobile";
 import { useApp, useCollection } from "../data";
-import { telLink } from "../mobile";
 import { reportCall } from "../reportCall";
 import { usePeople } from "./Patients";
 import { Dates, Report, SERVICE_TYPES } from "../model";
@@ -69,7 +68,7 @@ export function Reports() {
                       {tab === "waiting" && (
                         <span className="slot slot-call">{(() => {
                           const call = reportCall(people, users, r);
-                          return call && <a className="btn-link" href={telLink(call.mobile)} title={`Uses the ${call.app} app, which may not alert them. Call ${call.mobile} to say the report is ready.`}>📞 Call</a>;
+                          return call && <span className="call-hint" title={`Uses the ${call.app} app, which may not alert them. Call ${call.mobile} to say the report is ready.`}>📞 Call</span>;
                         })()}</span>
                       )}
                       <span className="slot slot-pdf">
