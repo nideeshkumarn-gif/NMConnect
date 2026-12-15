@@ -199,6 +199,10 @@ label.check { display: flex; gap: 8px; align-items: center; font-size: 0.9rem; c
 .table tr.row-sub td { background: var(--surface-2); }
 .table td.actions { text-align: right; white-space: nowrap; }
 .table td.actions > * + * { margin-left: 6px; }
+/* Fixed-width action slots (Reports): Call, PDF and the button stay in columns, empty slots keep their place. */
+.table td.actions .slot { display: inline-block; text-align: center; vertical-align: middle; }
+.table td.actions .slot-call { width: 62px; }
+.table td.actions .slot-pdf { min-width: 64px; }
 .table td.check { width: 34px; }
 .hist { display: flex; gap: 16px; align-items: center; padding: 4px 0; }
 

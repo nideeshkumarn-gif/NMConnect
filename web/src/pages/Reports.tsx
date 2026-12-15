@@ -65,12 +65,17 @@ export function Reports() {
                       <td className="nowrap">{days <= 0 ? "Today" : `${days} day${days > 1 ? "s" : ""}`}</td>
                     )}
                     <td className="actions">
-                      {r.fileUrl && <OpenFileButton fileRef={r.fileUrl} label="PDF" />}
-                      {!r.fileUrl && r.archivedAt > 0 && <a className="muted" href="#storage" title={r.archivedIn}>PDF archived</a>}
-                      {tab === "waiting" && (() => {
-                        const call = reportCall(people, users, r);
-                        return call && <a className="btn-link" href={telLink(call.mobile)} title={`Uses the ${call.app} app, which may not alert them. Call ${call.mobile} to say the report is ready.`}>📞 Call</a>;
-                      })()}
+                      {/* Fixed-width slots, so Call, PDF and the button line up in columns on every row. */}
+                      {tab === "waiting" && (
+                        <span className="slot slot-call">{(() => {
+                          const call = reportCall(people, users, r);
+                          return call && <a className="btn-link" href={telLink(call.mobile)} title={`Uses the ${call.app} app, which may not alert them. Call ${call.mobile} to say the report is ready.`}>📞 Call</a>;
+                        })()}</span>
+                      )}
+                      <span className="slot slot-pdf">
+                        {r.fileUrl && <OpenFileButton fileRef={r.fileUrl} label="PDF" />}
+                        {!r.fileUrl && r.archivedAt > 0 && <a className="muted" href="#storage" title={r.archivedIn}>PDF archived</a>}
+                      </span>
                       {tab === "waiting"
                         ? <button disabled={busy} onClick={() => setCollecting(r)}>Mark collected</button>
                         : <button className="btn-text" disabled={busy} onClick={() => ask({ title: "Mark as not collected?", ok: "Undo collection" }).then((y) => y && run(() => staff.undoCollected(r), "Collection undone."))}>Undo</button>}
