@@ -69,6 +69,8 @@ interface Repository {
     suspend fun markNotificationRead(id: String)
     /** Records on the patient's own users/{uid} doc which privacy note version they accepted, and when. */
     suspend fun recordPrivacyAccepted(version: String)
+    /** Patient: which app this account uses ("ANDROID" here), so staff know who to phone when a report is ready. */
+    suspend fun recordAppUsed(app: String)
     /** Patient: the first time a report is opened (lets staff archive it sooner). */
     suspend fun markReportOpened(report: Report)
     /** Patient: asks to have an archived report back in the app. */

@@ -1,7 +1,7 @@
 /**
  * Mobile numbers (round 18): asked, saved, shown and exported as plain 10-digit Indian numbers, without +91.
  * Older records may still hold "+91 90000 01101" or "09000001101"; every reader passes them through mobile10(),
- * so they show and match as 10 digits too. +91 is added only inside a call / WhatsApp link, never shown.
+ * so they show and match as 10 digits too. +91 is added only inside a call link, never shown.
  * Same rules in the Android app: app/src/main/java/com/nmconnect/data/Mobile.kt.
  */
 
@@ -45,8 +45,6 @@ export const sameMobile = (a: string, b: string) => {
 
 /** tel: link. The phone app needs the country code, so +91 is added here only. */
 export const telLink = (m: string) => `tel:+91${mobile10(m)}`;
-/** wa.me link (country code needed, without +). */
-export const whatsAppLink = (m: string) => `https://wa.me/91${mobile10(m)}`;
 
 /** Typed but not a usable mobile yet (an empty box is fine where the mobile is optional). */
 export const badMobile = (m: string) => !!mobile10(m) && !!mobileProblem(m);

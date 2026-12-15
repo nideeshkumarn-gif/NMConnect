@@ -117,6 +117,8 @@ fun PatientApp(vm: AppViewModel) {
         else vm.checkReminders(context)
     }
     PrivacyGate(vm)
+    val uid = vm.user.collectAsStateWithLifecycle().value?.uid
+    androidx.compose.runtime.LaunchedEffect(uid) { if (uid != null) vm.recordAppUsed() }
     AppFrame(vm, nav, tabs, titles, notifications.count { !it.read }, onNotifications = { nav.navigate("notifications") }) { padding ->
         NavHost(nav, startDestination = "home") {
             composable("home") { HomeScreen(vm, nav, padding) }

@@ -12,7 +12,7 @@ const nums = (v: unknown) => (Array.isArray(v) ? v.map(Number).filter((x) => !Nu
 
 // Same defaults as the Kotlin mappers, so a half-filled document never breaks the page.
 export const mappers = {
-  users: (r: Row): UserProfile => ({ uid: r.id, name: s(r.name), email: s(r.email), phone: mobile10(s(r.phone)), role: "PATIENT", hospitalId: s(r.hospitalId) }),
+  users: (r: Row): UserProfile => ({ uid: r.id, name: s(r.name), email: s(r.email), phone: mobile10(s(r.phone)), role: "PATIENT", hospitalId: s(r.hospitalId), appUsed: s(r.appUsed) as UserProfile["appUsed"] }),
   appointments: (r: Row): Appointment => ({
     id: r.id, patientId: s(r.patientId), patientName: s(r.patientName), type: (s(r.type) || "OPD_CONSULT") as Appointment["type"],
     dateTime: n(r.dateTime), doctorName: s(r.doctorName), status: (s(r.status) || "REQUESTED") as Appointment["status"],

@@ -1,16 +1,17 @@
 import { useState } from "react";
 import { badMobile, mobile10, mobileProblem, typedMobile } from "../mobile";
 import { useApp, useCollection } from "../data";
+import { reportCall } from "../reportCall";
+import { usePeople } from "./Patients";
 import { Dates, Report, SERVICE_TYPES } from "../model";
 import { Card, Empty, Modal, Muted, OpenFileButton , ask } from "../ui";
-import { reportReadyLink } from "../reportMessage";
-import { usePeople } from "./Patients";
 
 /** Reports published in the app, and whether the ink-signed hard copy has been collected. */
 export function Reports() {
   const { staff, run, busy } = useApp();
   const { rows: reports, loading } = useCollection("reports");
   const { rows: appts } = useCollection("appointments");
+  const { rows: users } = useCollection("users");
   const { people } = usePeople();
   const [tab, setTab] = useState<"waiting" | "collected">("waiting");
   const [query, setQuery] = useState("");
@@ -32,6 +33,9 @@ export function Reports() {
         </div>
       </div>
       <input className="search" placeholder="Search patient or scan" value={query} onChange={(e) => setQuery(e.target.value)} />
+      {tab === "waiting" && waiting.some((r) => reportCall(people, users, r)) && (
+        <Muted>📞 Call: the patient uses the iPhone app, which may not alert them. Phone to say the report is ready.</Muted>
+      )}
       <Card>
         {loading ? <Empty>Loading…</Empty> : shown.length === 0 ? <Empty>{tab === "waiting" ? "Every hard copy has been collected." : "No collections recorded yet."}</Empty> : (
           <table className="table">
@@ -60,11 +64,17 @@ export function Reports() {
                       <td className="nowrap">{days <= 0 ? "Today" : `${days} day${days > 1 ? "s" : ""}`}</td>
                     )}
                     <td className="actions">
-                      {r.fileUrl && <OpenFileButton fileRef={r.fileUrl} label="PDF" />}
-                      {!r.fileUrl && r.archivedAt > 0 && <a className="muted" href="#storage" title={r.archivedIn}>PDF archived</a>}
-                      {tab === "waiting" && reportReadyLink(people, r, nameOf(r)) && (
-                        <a className="btn-link" target="_blank" rel="noreferrer" href={reportReadyLink(people, r, nameOf(r))!} title="Send &quot;report ready&quot; on WhatsApp">WhatsApp</a>
+                      {/* Fixed-width slots, so Call, PDF and the button line up in columns on every row. */}
+                      {tab === "waiting" && (
+                        <span className="slot slot-call">{(() => {
+                          const call = reportCall(people, users, r);
+                          return call && <span className="call-hint" title={`Uses the ${call.app} app, which may not alert them. Call ${call.mobile} to say the report is ready.`}>📞 Call</span>;
+                        })()}</span>
                       )}
+                      <span className="slot slot-pdf">
+                        {r.fileUrl && <OpenFileButton fileRef={r.fileUrl} label="PDF" />}
+                        {!r.fileUrl && r.archivedAt > 0 && <a className="muted" href="#storage" title={r.archivedIn}>PDF archived</a>}
+                      </span>
                       {tab === "waiting"
                         ? <button disabled={busy} onClick={() => setCollecting(r)}>Mark collected</button>
                         : <button className="btn-text" disabled={busy} onClick={() => ask({ title: "Mark as not collected?", ok: "Undo collection" }).then((y) => y && run(() => staff.undoCollected(r), "Collection undone."))}>Undo</button>}

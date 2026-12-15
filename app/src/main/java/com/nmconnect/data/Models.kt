@@ -16,6 +16,11 @@ data class UserProfile(
     val admin: Boolean = false,
     /** Set when an Admin made the account with a starting password: choose your own at first sign-in. */
     val mustChangePassword: Boolean = false,
+    /**
+     * Which patient app this account last opened: "IPHONE" / "WEB" (the patient web app) or "ANDROID".
+     * Written by the patient's own app on each start; "" if not known yet. See ReportCall.
+     */
+    val appUsed: String = "",
 )
 
 enum class ServiceCategory(val label: String) {

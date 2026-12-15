@@ -21,7 +21,8 @@ import java.util.UUID
 class DemoRepository : Repository {
     override val isDemo = true
 
-    private val demoPatient = UserProfile("p1", "Anita Sharma", "patient@demo", "9000000001", Role.PATIENT, "NM-2026-0142")
+    // Shown in the staff demo as an iPhone app user, so Report collection shows the "call" phone.
+    private val demoPatient = UserProfile("p1", "Anita Sharma", "patient@demo", "9000000001", Role.PATIENT, "NM-2026-0142", appUsed = "IPHONE")
     private val demoPatient2 = UserProfile("p2", "Rahul Menon", "rahul@demo", "9000000002", Role.PATIENT, "NM-2026-0188")
     private val demoStaff = UserProfile("s1", "Dr. K. Rao", "staff@demo", "", Role.STAFF, "", staffRole = "DOCTOR", admin = true)
     private val demoStaff2 = UserProfile("s2", "Dr. S. Iyer", "iyer@demo", "", Role.STAFF, "", staffRole = "DOCTOR")
@@ -333,6 +334,7 @@ class DemoRepository : Repository {
     }
 
     override suspend fun recordPrivacyAccepted(version: String) = Unit
+    override suspend fun recordAppUsed(app: String) = Unit
 
     override suspend fun markNotificationRead(id: String) {
         notifications.update { l -> l.map { if (it.id == id) it.copy(read = true) else it } }

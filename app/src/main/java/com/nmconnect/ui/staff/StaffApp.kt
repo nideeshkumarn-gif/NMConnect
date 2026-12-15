@@ -701,16 +701,6 @@ private fun PublishReportScreen(vm: AppViewModel, nav: NavHostController, paddin
     val a = appts.firstOrNull { it.id == id }
     var summary by rememberSaveable { mutableStateOf("") }
     var file by remember { mutableStateOf<android.net.Uri?>(null) }
-    var published by rememberSaveable { mutableStateOf(false) }
-    val whatsApp = rememberReportWhatsApp(vm)
-    val send = a?.let { whatsApp(it.personId, it.patientId, it.patientName) }
-    if (published) androidx.compose.material3.AlertDialog(
-        onDismissRequest = { published = false; nav.popBackStack() },
-        title = { Text("Report published") },
-        text = { Text("Send the patient a WhatsApp message too? It opens typed and ready; you press send.") },
-        confirmButton = { Button(onClick = { published = false; send?.invoke(); nav.popBackStack() }) { Text("Send WhatsApp") } },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = { published = false; nav.popBackStack() }) { Text("Done") } },
-    )
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { file = it }
     Screen(padding) {
         if (a == null) { item { Text("Appointment not found.") }; return@Screen }
@@ -732,8 +722,8 @@ private fun PublishReportScreen(vm: AppViewModel, nav: NavHostController, paddin
         }
         item {
             Button(
-                enabled = !busy && !published,
-                onClick = { vm.publishReport(context, a, summary.trim(), file) { if (send != null) published = true else nav.popBackStack() } },
+                enabled = !busy,
+                onClick = { vm.publishReport(context, a, summary.trim(), file) { nav.popBackStack() } },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Publish and notify patient") }
         }

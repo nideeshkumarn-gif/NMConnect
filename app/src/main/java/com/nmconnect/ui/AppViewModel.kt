@@ -135,6 +135,9 @@ class AppViewModel : ViewModel() {
         viewModelScope.launch { repo.recordPrivacyAccepted(com.nmconnect.data.PrivacyNote.VERSION) }
     }
 
+    /** Patient app start: tells staff this patient uses the Android app (it alerts them when a report is ready). */
+    fun recordAppUsed() { viewModelScope.launch { repo.recordAppUsed("ANDROID") } }
+
     fun signOut() = viewModelScope.launch { agreedAtSignUp = false; repo.signOut(); _phoneStep.value = PhoneStep.PHONE }
 
     // ----- Mobile number sign-in -----
