@@ -355,3 +355,35 @@ describe("FDG planning settings (round 18)", () => {
     await assertFails(setDoc(doc(as(ADMIN), "settings", "other"), rules(ADMIN)));
   });
 });
+
+describe("delete test patient (round 19, Admin only)", () => {
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, "followUpRequests", "q1"), { patientId: P1, status: "OPEN" });
+      await setDoc(doc(db, "followUpRequests", "q1", "replies", "rp1"), { fromUid: P1, fromStaff: false, text: "ok" });
+    });
+  });
+  test("an Admin deletes the patient record, visits, replies, staff notes and the patient's account record", async () => {
+    const db = as(ADMIN);
+    await assertSucceeds(deleteDoc(doc(db, "followUpRequests", "q1", "replies", "rp1")));
+    await assertSucceeds(deleteDoc(doc(db, "staffNotes", "s1")));
+    await assertSucceeds(deleteDoc(doc(db, "appointments", "a1")));
+    await assertSucceeds(deleteDoc(doc(db, "people", "pp1")));
+    await assertSucceeds(deleteDoc(doc(db, "users", P1)));
+    await assertSucceeds(addDoc(collection(db, "auditLog"), { action: "DELETE_PATIENT", byUid: ADMIN, byName: "Head", at: serverTimestamp(), detail: "Test: deleted" }));
+  });
+  test("an Admin can never delete a staff account this way", async () => {
+    await assertFails(deleteDoc(doc(as(ADMIN), "users", STAFF)));
+  });
+  test("other staff and patients can't delete patients, visits, replies or accounts", async () => {
+    for (const uid of [STAFF, P1]) {
+      const db = as(uid);
+      await assertFails(deleteDoc(doc(db, "people", "pp1")));
+      await assertFails(deleteDoc(doc(db, "appointments", "a1")));
+      await assertFails(deleteDoc(doc(db, "users", P1)));
+      await assertFails(deleteDoc(doc(db, "followUpRequests", "q1", "replies", "rp1")));
+    }
+    await assertFails(deleteDoc(doc(as(P1), "staffNotes", "s1")));
+  });
+});

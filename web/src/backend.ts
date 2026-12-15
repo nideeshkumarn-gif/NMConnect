@@ -6,6 +6,7 @@ import type { FileMeta } from "./storage";
 import { staffRoleLabel } from "./staffRoles";
 import { fillBlanks } from "./linking";
 import { describeChanges, personChanges } from "./personEdit";
+import { DELETE_BY_ACCOUNT, DELETE_BY_APPOINTMENT, DELETE_BY_PERSON, addRecord, auditDetail, fileRefs, samePatient, type DeletePlan } from "./personDelete";
 import { describeRuleChanges, FDG_SETTINGS_ID, type FdgRules } from "./fdgSuggest";
 
 /** Records that belong to one patient profile (personId) and move with it when staff link it to an app account. */
@@ -20,7 +21,7 @@ export type Collection =
 export type Row = Record<string, unknown> & { id: string };
 
 /** What the audit log records: a staff member opening a patient's file, or taking a patient list out of the app. */
-export type AuditAction = "VIEW_FILE" | "EXPORT_WORKLIST" | "PRINT_SCHEDULE" | "EXPORT_LIST" | "STAFF_CHANGE" | "NOTIFY_SLOT" | "LINK_PATIENT" | "UNLINK_PATIENT" | "EDIT_PATIENT" | "FDG_SETTINGS";
+export type AuditAction = "VIEW_FILE" | "EXPORT_WORKLIST" | "PRINT_SCHEDULE" | "EXPORT_LIST" | "STAFF_CHANGE" | "NOTIFY_SLOT" | "LINK_PATIENT" | "UNLINK_PATIENT" | "EDIT_PATIENT" | "FDG_SETTINGS" | "DELETE_PATIENT";
 export type AuditInfo = { fileRef?: string; fileName?: string; patientId?: string; detail?: string };
 export type AuditEntry = AuditInfo & { id: string; action: AuditAction; byUid: string; byName: string; at: number };
 
@@ -47,6 +48,8 @@ export interface Driver {
   listenSub(col: Collection, id: string, sub: string, cb: (rows: Row[]) => void, onError: (e: Error) => void): () => void;
   addSub(col: Collection, id: string, sub: string, data: Record<string, unknown>): Promise<string>;
   removeSub(col: Collection, id: string, sub: string, subId: string): Promise<void>;
+  /** A subcollection such as followUpRequests/{id}/replies, read once. */
+  readSub(col: Collection, id: string, sub: string): Promise<Row[]>;
   /** Adds `by` to a number field (safe when two people do it at once), plus any other fields. */
   increment(col: Collection, id: string, field: string, by: number, extra?: Record<string, unknown>): Promise<void>;
   /** Everyone with a staff login, for @tagging: rows with uid, name, staffRole, admin. With `includeFormer`, also
@@ -84,8 +87,8 @@ export interface Driver {
   listFiles(since: number): Promise<FileMeta[]>;
   /** How many documents a collection holds (an aggregate count: about 1 read per 1000 documents). */
   countDocs(col: string): Promise<number>;
-  /** Deletes a stored file (its chunks, then its record). */
-  deleteFile(ref: string): Promise<void>;
+  /** Deletes a stored file (its chunks, then its record). Returns its size record, or null if it was not there. */
+  deleteFile(ref: string): Promise<FileMeta | null>;
   /** Merges `data` into col/id only if its `field` still equals `expected` (missing = 0). True if written. */
   setIf(col: Collection, id: string, field: string, expected: number, data: Record<string, unknown>): Promise<boolean>;
 }
@@ -436,6 +439,99 @@ export class Staff {
     }
     this.d.audit("EDIT_PATIENT", { patientId: before.accountId, detail: `${newName}: ${describeChanges(changes)}` });
     return id;
+  }
+
+  /**
+   * Admin only: gathers everything that belongs to a (test) patient, for the Delete test patient box. Nothing is
+   * changed. The profile's scans, reports, follow-ups, therapy plans and staff notes always go, with the reception
+   * records joined into it. The app account record and what hangs off the account (uploads, change requests, app
+   * messages) go only when no other family profile is left on that account, and never for a staff account.
+   */
+  async planDeletePerson(p: Person): Promise<DeletePlan> {
+    const me = this.d.currentUser();
+    if (!me?.admin) throw new Error("Only an Admin can delete a patient.");
+    const uid = p.accountId;
+    const plan: DeletePlan = {
+      name: p.name, profileIds: [], accountUid: "", accountEmail: "", otherProfiles: [], records: [], replies: [], files: [], notifications: [], claims: [],
+    };
+    if (p.id) {
+      const fresh = await this.d.get("people", p.id);
+      if (fresh?.mergedInto) throw new Error("This record was joined to the patient's app profile. Please delete that profile instead.");
+      plan.profileIds = [p.id, ...(await this.d.query("people", "mergedInto", p.id)).map((r) => r.id)];
+    }
+    let wholeAccount = false;
+    if (uid) {
+      plan.otherProfiles = (await this.d.query("people", "accountId", uid))
+        .filter((x) => !plan.profileIds.includes(x.id) && !x.mergedInto).map((x) => String(x.name ?? ""));
+      const user = await this.d.get("users", uid);
+      // Staff accounts are never removed here (staff access is managed on Staff & roles).
+      wholeAccount = plan.otherProfiles.length === 0 && (!user || user.role === "PATIENT");
+      if (wholeAccount && user) { plan.accountUid = uid; plan.accountEmail = String(user.email ?? ""); }
+    }
+    const rows = new Map<string, Row>();
+    const take = (col: Collection, r: Row) => { addRecord(plan, col, r.id); rows.set(`${col}/${r.id}`, r); };
+    for (const pid of plan.profileIds) {
+      for (const col of DELETE_BY_PERSON) for (const r of await this.d.query(col, "personId", pid)) take(col, r);
+    }
+    if (wholeAccount) {
+      for (const col of DELETE_BY_ACCOUNT) for (const r of await this.d.query(col, "patientId", uid)) take(col, r);
+    }
+    const apptIds = plan.records.filter((r) => r.col === "appointments").map((r) => r.id);
+    for (const id of apptIds) {
+      for (const col of DELETE_BY_APPOINTMENT) {
+        for (const r of await this.d.query(col, "appointmentId", id)) if (samePatient(r, uid)) take(col, r);
+      }
+    }
+    const files = new Set<string>();
+    for (const r of rows.values()) fileRefs(r).forEach((f) => files.add(f));
+    for (const q of plan.records.filter((r) => r.col === "followUpRequests")) {
+      for (const reply of await this.d.readSub("followUpRequests", q.id, "replies")) {
+        plan.replies.push({ requestId: q.id, id: reply.id });
+        fileRefs(reply).forEach((f) => files.add(f));
+      }
+    }
+    plan.files = [...files];
+    if (wholeAccount) {
+      plan.notifications = (await this.d.query("notifications", "userId", uid)).map((r) => r.id);
+      plan.claims = (await this.d.query("openSlots", "claimedBy", uid)).map((r) => r.id);
+    }
+    return plan;
+  }
+
+  /**
+   * Admin only: deletes what planDeletePerson gathered, files first and the patient record last, then writes a
+   * DELETE_PATIENT line in the access log. If it stops half way, pressing Delete again finishes the rest.
+   */
+  async deletePerson(plan: DeletePlan) {
+    if (!this.d.currentUser()?.admin) throw new Error("Only an Admin can delete a patient.");
+    const tally = await this.d.get("appMeta", "storage");
+    const countedUntil = Number(tally?.countedUntil ?? 0);
+    let bytes = 0, chunks = 0, count = 0;
+    for (const ref of plan.files) {
+      const f = await this.d.deleteFile(ref);
+      if (f && f.createdAt <= countedUntil) { bytes += f.size; chunks += f.chunkCount; count++; }
+    }
+    if (tally && count) {
+      // Keep the storage meter right: these files were already in its tally.
+      await this.d.increment("appMeta", "storage", "fileBytes", -bytes, { updatedAt: Date.now() });
+      await this.d.increment("appMeta", "storage", "fileCount", -count);
+      await this.d.increment("appMeta", "storage", "chunkCount", -chunks);
+    }
+    for (const r of plan.replies) await this.d.removeSub("followUpRequests", r.requestId, "replies", r.id);
+    // Appointments last among the records, so nothing is left pointing at a scan that is gone.
+    const ordered = [...plan.records.filter((r) => r.col !== "appointments"), ...plan.records.filter((r) => r.col === "appointments")];
+    for (const r of ordered) await this.d.remove(r.col, r.id);
+    for (const id of plan.notifications) await this.d.remove("notifications", id);
+    for (const id of plan.claims) {
+      const slot = await this.d.get("openSlots", id);
+      if (!slot) continue;
+      await this.d.update("openSlots", id, {
+        claimedBy: "", claimedByName: "", claimedAppointmentId: "", ...(slot.status === "CLAIMED" ? { status: "OPEN" } : {}),
+      });
+    }
+    for (const id of plan.profileIds) await this.d.remove("people", id);
+    if (plan.accountUid) await this.d.remove("users", plan.accountUid);
+    this.d.audit("DELETE_PATIENT", { patientId: plan.accountUid, detail: auditDetail(plan) });
   }
 
   /** Staff fill in missing patient and scan details for the worklist. */

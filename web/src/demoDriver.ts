@@ -315,9 +315,14 @@ export class DemoDriver implements Driver {
   }
 
   async removeSub(col: Collection, id: string, sub: string, subId: string) {
-    const key = `${col}/${id}/${sub}`;
+    const key = col === "followUpRequests" && sub === "replies" ? "fur:" + id : `${col}/${id}/${sub}`;
     this.messages.set(key, (this.messages.get(key) ?? []).filter((r) => r.id !== subId));
     this.msgListeners.get(key)?.forEach((cb) => cb([...(this.messages.get(key) ?? [])]));
+  }
+
+  async readSub(col: Collection, id: string, sub: string) {
+    const key = col === "followUpRequests" && sub === "replies" ? "fur:" + id : `${col}/${id}/${sub}`;
+    return (this.messages.get(key) ?? []).map((r) => ({ ...r }));
   }
 
   async increment(col: Collection, id: string, field: string, by: number, extra: Record<string, unknown> = {}) {
@@ -410,8 +415,10 @@ export class DemoDriver implements Driver {
     return col in this.data ? this.data[col as Collection].length * 40 : 0;
   }
 
-  async deleteFile(ref: string) {
+  async deleteFile(ref: string): Promise<FileMeta | null> {
+    const f = this.files.get(ref.slice(5));
     this.files.delete(ref.slice(5));
+    return f ? { id: ref.slice(5), size: f.bytes.length, chunkCount: 1, createdAt: Date.now() } : null;
   }
 
   async setIf(col: Collection, id: string, field: string, expected: number, data: Record<string, unknown>) {

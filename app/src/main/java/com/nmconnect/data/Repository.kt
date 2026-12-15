@@ -140,6 +140,10 @@ interface Repository {
      * and each change is written to the audit log (EDIT_PATIENT).
      */
     suspend fun editPersonByStaff(before: Person, after: Person): Result<Unit>
+    /** Admin only: gathers what Delete test patient would remove (nothing changes). */
+    suspend fun planDeletePerson(person: Person): Result<DeletePlan>
+    /** Admin only: deletes what [planDeletePerson] gathered, then writes DELETE_PATIENT in the audit log. */
+    suspend fun deletePerson(plan: DeletePlan): Result<Unit>
 
     // Follow-up requests (patient sees their own; staff see all)
     fun followUpRequests(user: UserProfile): Flow<List<FollowUpRequest>>
