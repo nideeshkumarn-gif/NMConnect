@@ -149,6 +149,18 @@ export class Staff {
     return uid;
   }
 
+  /**
+   * Admin only: emails a colleague who forgot their password a Firebase link to choose a new one. Only for a current
+   * staff login (role STAFF), never a patient account; writes a STAFF_CHANGE line in the access log. Their old password
+   * keeps working until they use the link.
+   */
+  async resetStaffPassword(target: { name: string; email: string; role: string }) {
+    const email = target.email.trim().toLowerCase();
+    if (target.role !== "STAFF" || !email) throw new Error("A reset email can only be sent to a current staff login.");
+    if (!this.d.isDemo) await this.d.sendPasswordReset(email);
+    this.d.audit("STAFF_CHANGE", { detail: `${target.name}: password reset email sent (${email})` });
+  }
+
   async setStatus(a: Appointment, status: AppointmentStatus, queueNumber = a.queueNumber) {
     // statusBy: who made this change, so the day list can show "Checked in by Arun · Technologist".
     await this.d.update("appointments", a.id, { status, queueNumber, statusBy: this.d.currentUser()?.uid ?? "", statusAt: Date.now() });

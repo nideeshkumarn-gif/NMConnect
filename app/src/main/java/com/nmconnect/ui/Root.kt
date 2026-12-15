@@ -346,14 +346,27 @@ private fun PatientEmailSignIn(vm: AppViewModel, busy: Boolean) {
 private fun StaffEmailSignIn(vm: AppViewModel, busy: Boolean) {
     var email by rememberSaveable { mutableStateOf(if (vm.repo.isDemo) "staff@demo" else "") }
     var password by rememberSaveable { mutableStateOf("") }
+    var showReset by rememberSaveable { mutableStateOf(false) }
     Text("Staff sign in", style = MaterialTheme.typography.titleMedium)
     OutlinedTextField(email, { email = it }, label = { Text("Email") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
     PasswordField(password, { password = it }, "Password")
+    androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        TextButton(onClick = { showReset = true }, enabled = email.isNotBlank()) { Text("Forgot password?", maxLines = 1, softWrap = false) }
+    }
     Button(onClick = { vm.signIn(email, password) }, enabled = !busy && email.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
         Text("Sign in")
     }
-    Muted("Accounts are set up by the department administrator.")
+    Muted("Accounts are set up by the department administrator. Forgot your password? Type your email and tap Forgot password, or ask an Admin to send you a reset email.")
+    if (showReset) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showReset = false },
+            title = { Text("Reset your password") },
+            text = { Text("We'll email a link to ${email.trim()} so you can choose a new password.") },
+            confirmButton = { TextButton(onClick = { vm.resetPassword(email); showReset = false }) { Text("Send link") } },
+            dismissButton = { TextButton(onClick = { showReset = false }) { Text("Cancel") } },
+        )
+    }
 }
 
 @Composable
