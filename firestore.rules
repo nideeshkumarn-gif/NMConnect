@@ -18,7 +18,7 @@ service cloud.firestore {
     function ownsNew() { return signedIn() && request.resource.data.patientId == request.auth.uid; }
 
     match /users/{uid} {
-      // An Admin removes or restores staff access, sets job titles and admin rights of STAFF / FORMER_STAFF accounts
+      // An Admin removes or restores staff access, sets job titles (a listed key or a custom title up to 40 characters, round 20) and admin rights of STAFF / FORMER_STAFF accounts
       // only (a patient account never becomes staff: staff logins are made on Staff & roles). Only those fields, and
       // an Admin can't take away their own staff access or admin rights (so the department is never locked out).
       function adminChangesStaff(target) {
@@ -26,7 +26,7 @@ service cloud.firestore {
         return isAdmin() && resource.data.role in ['STAFF', 'FORMER_STAFF'] &&
           after.diff(resource.data).affectedKeys().hasOnly(['role', 'staffRole', 'admin', 'staffUpdatedAt', 'staffUpdatedBy']) &&
           after.role in ['STAFF', 'FORMER_STAFF'] &&
-          after.get('staffRole', '') is string && after.get('admin', false) is bool &&
+          after.get('staffRole', '') is string && after.get('staffRole', '').size() <= 40 && after.get('admin', false) is bool &&
           (after.role == 'STAFF' || after.get('admin', false) == false) &&
           (target != request.auth.uid || (after.role == 'STAFF' && after.get('admin', false) == true));
       }
@@ -39,7 +39,7 @@ service cloud.firestore {
           d.keys().hasOnly(['uid', 'name', 'email', 'phone', 'role', 'hospitalId', 'staffRole', 'admin', 'mustChangePassword',
             'createdAt', 'createdBy', 'staffUpdatedAt', 'staffUpdatedBy']) &&
           d.role == 'STAFF' && d.name is string && d.name.size() > 0 && d.email is string && d.email.size() > 3 &&
-          d.get('staffRole', '') is string && d.get('admin', false) == false && d.mustChangePassword == true;
+          d.get('staffRole', '') is string && d.get('staffRole', '').size() <= 40 && d.get('admin', false) == false && d.mustChangePassword == true;
       }
 
       allow read: if signedIn() && (request.auth.uid == uid || isStaff());
@@ -49,8 +49,11 @@ service cloud.firestore {
       allow update: if (signedIn() && request.auth.uid == uid &&
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'staffRole', 'admin'])) ||
         adminChangesStaff(uid);
-      // An Admin removes a test patient's account record (Delete test patient, round 19). Never a staff account.
-      allow delete: if isAdmin() && resource.data.role == 'PATIENT';
+      // An Admin removes a test patient's account record (Delete test patient, round 19), or a staff entry made by
+      // mistake (round 20): never signed in (mustChangePassword still true), not an Admin, and not themself.
+      allow delete: if isAdmin() && (resource.data.role == 'PATIENT' ||
+        (resource.data.role in ['STAFF', 'FORMER_STAFF'] && uid != request.auth.uid &&
+          resource.data.get('admin', false) == false && resource.data.get('mustChangePassword', false) == true));
     }
 
     match /appointments/{id} {
@@ -276,7 +279,7 @@ service cloud.firestore {
       allow read: if isAdmin();
       allow create: if isStaff() && request.resource.data.byUid == request.auth.uid &&
         request.resource.data.at == request.time &&
-        request.resource.data.action in ['VIEW_FILE', 'EXPORT_WORKLIST', 'PRINT_SCHEDULE', 'EXPORT_LIST', 'STAFF_CHANGE', 'NOTIFY_SLOT', 'LINK_PATIENT', 'UNLINK_PATIENT', 'EDIT_PATIENT', 'FDG_SETTINGS', 'DELETE_PATIENT'] &&
+        request.resource.data.action in ['VIEW_FILE', 'EXPORT_WORKLIST', 'PRINT_SCHEDULE', 'EXPORT_LIST', 'STAFF_CHANGE', 'NOTIFY_SLOT', 'LINK_PATIENT', 'UNLINK_PATIENT', 'EDIT_PATIENT', 'FDG_SETTINGS', 'DELETE_PATIENT', 'DELETE_STAFF'] &&
         request.resource.data.keys().hasOnly(['action', 'byUid', 'byName', 'at', 'fileRef', 'fileName', 'patientId', 'detail']);
       allow update, delete: if false;
     }

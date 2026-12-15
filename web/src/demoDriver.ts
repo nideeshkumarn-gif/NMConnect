@@ -61,6 +61,8 @@ export class DemoDriver implements Driver {
         { id: "s4", uid: "s4", name: "Arun Kumar", email: "arun@demo", role: "STAFF", staffRole: "TECHNOLOGIST" },
         { id: "s5", uid: "s5", name: "Dr. K. Rao", email: "rao@demo", role: "STAFF", staffRole: "DOCTOR" },
         { id: "s6", uid: "s6", name: "Priya Das", email: "priya@demo", role: "FORMER_STAFF", staffRole: "TECHNOLOGIST" },
+        // Made with a mistyped email and never signed in, so the Admin can delete it (Staff & roles).
+        { id: "s8", uid: "s8", name: "Anil Joseph", email: "anil.joseph@gmial.com", role: "STAFF", staffRole: "TECHNOLOGIST", mustChangePassword: true },
         { id: "s7", uid: "s7", name: "Ravi Menon", email: "ravi@demo", phone: "9000000007", role: "PATIENT", hospitalId: "" },
       ],
       appointments: [

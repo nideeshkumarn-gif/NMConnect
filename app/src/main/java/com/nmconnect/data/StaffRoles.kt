@@ -15,10 +15,18 @@ object StaffRoles {
         "OTHER" to "Other",
     )
 
-    /** "Technologist" for "TECHNOLOGIST"; "" when not set. An unknown key is shown as it is. */
+    /** "Technologist" for "TECHNOLOGIST"; "" when not set. Anything else is a custom title, shown exactly as typed. */
     fun label(key: String): String =
-        if (key.isBlank()) "" else all.firstOrNull { it.first == key }?.second
-            ?: key.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
+        if (key.isBlank()) "" else all.firstOrNull { it.first == key }?.second ?: key
+
+    /** Longest custom job title (the database rules allow the same). */
+    const val CUSTOM_MAX = 40
+
+    /** True when [value] is one of the list's keys (not a custom title). */
+    fun isListed(value: String): Boolean = all.any { it.first == value }
+
+    /** A typed custom title tidied for saving: single spaces, trimmed, at most [CUSTOM_MAX] characters. */
+    fun cleanCustom(t: String): String = t.replace(Regex("\\s+"), " ").trim().take(CUSTOM_MAX)
 
     /** "Arun Kumar · Technologist", or just the name. */
     fun withTitle(name: String, key: String): String = listOf(name, label(key)).filter { it.isNotBlank() }.joinToString(" · ")

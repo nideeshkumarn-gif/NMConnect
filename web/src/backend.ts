@@ -21,7 +21,7 @@ export type Collection =
 export type Row = Record<string, unknown> & { id: string };
 
 /** What the audit log records: a staff member opening a patient's file, or taking a patient list out of the app. */
-export type AuditAction = "VIEW_FILE" | "EXPORT_WORKLIST" | "PRINT_SCHEDULE" | "EXPORT_LIST" | "STAFF_CHANGE" | "NOTIFY_SLOT" | "LINK_PATIENT" | "UNLINK_PATIENT" | "EDIT_PATIENT" | "FDG_SETTINGS" | "DELETE_PATIENT";
+export type AuditAction = "VIEW_FILE" | "EXPORT_WORKLIST" | "PRINT_SCHEDULE" | "EXPORT_LIST" | "STAFF_CHANGE" | "NOTIFY_SLOT" | "LINK_PATIENT" | "UNLINK_PATIENT" | "EDIT_PATIENT" | "FDG_SETTINGS" | "DELETE_PATIENT" | "DELETE_STAFF";
 export type AuditInfo = { fileRef?: string; fileName?: string; patientId?: string; detail?: string };
 export type AuditEntry = AuditInfo & { id: string; action: AuditAction; byUid: string; byName: string; at: number };
 
@@ -162,6 +162,19 @@ export class Staff {
     if (target.role !== "STAFF" || !email) throw new Error("A reset email can only be sent to a current staff login.");
     if (!this.d.isDemo) await this.d.sendPasswordReset(email);
     this.d.audit("STAFF_CHANGE", { detail: `${target.name}: password reset email sent (${email})` });
+  }
+
+  /**
+   * Admin only: permanently deletes a staff entry that was made by mistake (usually a wrong email). Allowed only for
+   * someone who has never signed in (still has their starting password), is not an Admin and is not the person
+   * deleting; the database rules check the same. Their unused Firebase login stays (the browser can't delete another
+   * person's login without Cloud Functions) but has no access to anything. Writes a DELETE_STAFF line in the access log.
+   */
+  async deleteStaff(target: { uid: string; name: string; email: string; role: string; admin: boolean; mustChangePassword: boolean }) {
+    const why = staffDeleteBlock(target, this.d.currentUser()?.uid ?? "");
+    if (why) throw new Error(why);
+    await this.d.remove("users", target.uid);
+    this.d.audit("DELETE_STAFF", { detail: `${target.name}: staff entry deleted (${target.email.trim().toLowerCase()}), never signed in` });
   }
 
   async setStatus(a: Appointment, status: AppointmentStatus, queueNumber = a.queueNumber) {
@@ -767,4 +780,16 @@ export class Staff {
     await this.deleteBroadcasts((n) => announces(n, gone) && !left.some((h) => announces(n, h)));
     if (shouldSayOpen(gone, left)) await this.tellEveryone(Messages.openAfterAll(gone.date, gone.name));
   }
+}
+
+/**
+ * Why a staff entry can't be deleted, or "" when it can. Delete is for entries made by mistake: never signed in,
+ * not an Admin, not yourself. Anyone who has used their login stays under Access removed so past records keep their name.
+ */
+export function staffDeleteBlock(t: { uid: string; role: string; admin: boolean; mustChangePassword: boolean }, myUid: string): string {
+  if (t.uid === myUid) return "You can't delete your own staff entry.";
+  if (t.role !== "STAFF" && t.role !== "FORMER_STAFF") return "Only staff entries can be deleted here.";
+  if (t.admin) return "Take away their Admin rights first.";
+  if (!t.mustChangePassword) return "They have already signed in, so their entry is kept. Use Remove access instead.";
+  return "";
 }

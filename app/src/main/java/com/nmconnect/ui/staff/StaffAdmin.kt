@@ -48,11 +48,32 @@ import com.nmconnect.ui.common.SectionTitle
  * admin rights, remove or restore access. The database rules allow these changes only for an Admin.
  */
 
+/**
+ * Job title chips. "Other" opens a box to type their own title (e.g. Medical physicist); left empty it stays plain
+ * "Other". With [live] (the add form) each key press is handed over; otherwise a Save button hands it over, so a saved
+ * colleague isn't rewritten on every key.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TitleChips(value: String, onPick: (String) -> Unit) {
+private fun TitleChips(value: String, live: Boolean = false, onPick: (String) -> Unit) {
+    val custom = value.isNotBlank() && !StaffRoles.isListed(value)
+    val other = custom || value == "OTHER"
+    var draft by remember { mutableStateOf(if (custom) value else "") }
+    val typed = { t: String -> StaffRoles.cleanCustom(t).ifBlank { "OTHER" } }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        StaffRoles.all.forEach { (key, label) -> FilterChip(selected = value == key, onClick = { onPick(key) }, label = { Text(label) }) }
+        StaffRoles.all.forEach { (key, label) ->
+            val selected = if (key == "OTHER") other else value == key
+            FilterChip(selected = selected, onClick = { if (key == "OTHER") onPick(typed(draft)) else onPick(key) },
+                label = { Text(if (key == "OTHER") "Other (type a title)" else label) })
+        }
+    }
+    if (other) {
+        OutlinedTextField(
+            value = draft, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Their job title") }, placeholder = { Text("e.g. Medical physicist") },
+            onValueChange = { t -> draft = t.take(StaffRoles.CUSTOM_MAX); if (live) onPick(typed(draft)) },
+        )
+        if (!live) TextButton(enabled = typed(draft) != value, onClick = { onPick(typed(draft)) }) { Text("Save title") }
     }
 }
 
@@ -62,6 +83,8 @@ fun StaffAdminScreen(team: TeamViewModel, padding: PaddingValues) {
     val all by team.allStaff.collectAsStateWithLifecycle()
     val busy by team.busy.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<StaffMember?>(null) }
+    var deleting by remember { mutableStateOf<StaffMember?>(null) }
+    var deletedNote by remember { mutableStateOf("") }
 
     if (me?.admin != true) {
         LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(16.dp)) {
@@ -87,7 +110,8 @@ fun StaffAdminScreen(team: TeamViewModel, padding: PaddingValues) {
                 if (m.admin) SymBadge(Icons.Filled.Shield, SymTone.INFO, "Admin: can manage staff and see the access log")
             }
         }
-        item { Muted("Tap a name to change the job title or admin rights, or to email a password reset link. Admins can manage staff and see the access log; everyone keeps every other ability.") }
+        item { Muted("Tap a name to change the job title or admin rights, or to email a password reset link. Admins can manage staff and see the access log; everyone keeps every other ability. Made an entry with a wrong email? Tap it and choose Delete entry (only for someone who has never signed in).") }
+        if (deletedNote.isNotBlank()) item { InfoCard { Muted(deletedNote) } }
         if (former.isNotEmpty()) {
             item { SectionTitle("Access removed (${former.size})") }
             items(former, key = { it.uid }) { m ->
@@ -95,6 +119,9 @@ fun StaffAdminScreen(team: TeamViewModel, padding: PaddingValues) {
                     Text(m.name, fontWeight = FontWeight.SemiBold)
                     Muted(listOf(m.title, m.email, if (m.updatedBy.isNotBlank()) "removed by ${m.updatedBy}" else "").filter { it.isNotBlank() }.joinToString(" · "))
                     OutlinedButton(enabled = !busy, onClick = { team.changeStaff(m, role = "STAFF", detail = "staff access restored") }) { Text("Restore access") }
+                    if (m.deleteBlock(me?.uid.orEmpty()).isEmpty()) TextButton(enabled = !busy, onClick = { deleting = m }) {
+                        Text("Delete entry", color = MaterialTheme.colorScheme.error)
+                    }
                 }
             }
         }
@@ -144,9 +171,35 @@ fun StaffAdminScreen(team: TeamViewModel, padding: PaddingValues) {
                             }) { Text("Yes, remove access") }
                         }
                     }
+                    if (m.deleteBlock(me?.uid.orEmpty()).isEmpty()) {
+                        TextButton(onClick = { editing = null; deleting = m }) { Text("Delete entry (wrong email)", color = MaterialTheme.colorScheme.error) }
+                    }
                 }
             },
             confirmButton = { TextButton(onClick = { editing = null }) { Text("Done") } },
+        )
+    }
+
+    deleting?.let { m ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete ${m.name}?") },
+            text = {
+                Muted("${m.email} has never signed in. The entry is removed from every staff list for good. To add this colleague again, use Add new staff with the right email.")
+            },
+            confirmButton = {
+                Button(
+                    enabled = !busy,
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    onClick = {
+                        team.deleteStaff(m) {
+                            deleting = null
+                            deletedNote = "${m.name} was deleted. The unused login for ${m.email} stays in Firebase Authentication with no access; delete it there only if you need to reuse that email."
+                        }
+                    },
+                ) { Text("Delete entry") }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )
     }
 }
@@ -160,6 +213,7 @@ private fun AddStaffCard(team: TeamViewModel, busy: Boolean) {
     var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
+    var added by remember { mutableStateOf(0) } // starts the title picker afresh after each add
     var password by remember { mutableStateOf(Passwords.starting()) }
     var inUse by remember { mutableStateOf("") }
     var made by remember { mutableStateOf<Triple<StaffMember, String, String>?>(null) }
@@ -174,7 +228,7 @@ private fun AddStaffCard(team: TeamViewModel, busy: Boolean) {
             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth(),
         )
         Text("Job title", style = MaterialTheme.typography.labelLarge)
-        TitleChips(title) { title = it }
+        androidx.compose.runtime.key(added) { TitleChips(title, live = true) { title = it } }
         OutlinedTextField(
             password, { password = it }, label = { Text("Starting password") }, singleLine = true,
             supportingText = { Text(hint ?: "They must change it when they first sign in.") }, isError = hint != null,
@@ -185,7 +239,7 @@ private fun AddStaffCard(team: TeamViewModel, busy: Boolean) {
                 val n = name.trim(); val e = email.trim().lowercase(); val t = title; val pw = password
                 team.createStaff(n, e, t, pw, onExists = { inUse = it }) { m ->
                     made = Triple(m, e, pw)
-                    name = ""; email = ""; title = ""; password = Passwords.starting()
+                    name = ""; email = ""; title = ""; added++; password = Passwords.starting()
                 }
             }) { Text("Add staff member") }
             OutlinedButton(onClick = { password = Passwords.starting() }) { Text("New password") }
