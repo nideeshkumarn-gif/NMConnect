@@ -712,14 +712,29 @@ fun CollectionScreen(vm: AppViewModel, padding: PaddingValues) {
     var query by rememberSaveable { mutableStateOf("") }
     var marking by remember { mutableStateOf<Report?>(null) }
     val match = { r: Report -> query.isBlank() || r.patientName.contains(query, true) || r.title.contains(query, true) }
+    val people by vm.people.collectAsStateWithLifecycle()
+    val accounts by vm.patients.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val (waiting, collected) = reports.filter(match).partition { it.collectedAt == 0L }
     Screen(padding) {
         item { OutlinedTextField(query, { query = it }, label = { Text("Search patient or scan") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
         item { SectionTitle("Awaiting collection (${waiting.size})") }
         emptyState(waiting.isEmpty(), "All signed reports have been collected.")
-        if (waiting.any { it.isGamma }) item { SymbolKey(listOf(KeyItem("Hand over with the images", Icons.Filled.Image, SymTone.WARN))) }
+        val callAbout = waiting.associate { it.id to com.nmconnect.data.ReportCall.mobileFor(it, people, accounts) }
+        val keys = listOfNotNull(
+            KeyItem("Hand over with the images", Icons.Filled.Image, SymTone.WARN).takeIf { waiting.any { it.isGamma } },
+            KeyItem("iPhone app: call to say it's ready", Icons.Filled.Phone).takeIf { callAbout.values.any { it != null } },
+        )
+        if (keys.isNotEmpty()) item {
+            SymbolKey(keys, help = "Patients on the iPhone app may not get the alert that their report is ready. Tap the phone to call them.")
+        }
         itemsIndexed(waiting, key = { _, r -> r.id }) { i, r ->
             ListLine(index = i, open = false, onToggle = null, selected = false, trailing = {
+                callAbout[r.id]?.let { mobile ->
+                    SymButton(Icons.Filled.Phone, "Uses the iPhone app: call $mobile to say the report is ready") {
+                        runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse(com.nmconnect.data.Mobile.telLink(mobile)))) }
+                    }
+                }
                 SmallAction("Collected") { marking = r }
             }) {
                 Text(shortDate(r.readyAt), style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(84.dp))

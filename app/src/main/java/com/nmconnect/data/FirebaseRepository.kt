@@ -515,6 +515,11 @@ class FirebaseRepository : Repository {
         }
     }
 
+    override suspend fun recordAppUsed(app: String) {
+        val uid = auth.currentUser?.uid ?: return
+        runCatching { col("users").document(uid).set(mapOf("appUsed" to app, "appUsedAt" to now()), SetOptions.merge()).await() }
+    }
+
     // ---------- Staff actions ----------
     private suspend fun notify(userId: String, title: String, body: String) {
         if (userId.isBlank()) return // patient added by staff, without the app
@@ -959,7 +964,7 @@ private fun UserProfile.toMap() = mapOf(
 )
 private fun DocumentSnapshot.toUser() = UserProfile(
     id, str("name"), str("email"), Mobile.ten(str("phone")), enumOr(getString("role"), Role.PATIENT), str("hospitalId"),
-    str("staffRole"), getBoolean("admin") == true, getBoolean("mustChangePassword") == true,
+    str("staffRole"), getBoolean("admin") == true, getBoolean("mustChangePassword") == true, str("appUsed"),
 )
 
 private fun Appointment.toMap() = mapOf(

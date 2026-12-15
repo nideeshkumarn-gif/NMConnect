@@ -43,6 +43,12 @@ export function App({ driver }: { driver: PatientDriver }) {
     timer.current = window.setTimeout(() => setToastText(""), 4200);
   }, []);
   useEffect(() => driver.onAuth((u) => setUser(u)), [driver]);
+  // Tells staff this patient uses the iPhone (web) app, which can't alert them like the Android app: the
+  // Reports page then asks staff to call when a report is ready. Once per start; a failed write is harmless.
+  const uid = user?.uid;
+  useEffect(() => {
+    if (uid) void driver.update("users", uid, { appUsed: isIos() ? "IPHONE" : "WEB", appUsedAt: Date.now() }).catch(() => undefined);
+  }, [driver, uid]);
   const lock = useAppLock(user?.uid);
 
   const toastEl = toastText && <div className="toast" role="status" onClick={() => setToastText("")}>{toastText}</div>;

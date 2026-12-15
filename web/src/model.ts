@@ -18,7 +18,14 @@ export interface UserProfile {
   admin?: boolean;
   /** Set when an Admin creates the account with a starting password: the person must choose their own at first sign-in. */
   mustChangePassword?: boolean;
+  /**
+   * Which patient app this account last opened: "IPHONE" or "WEB" (the patient web app at /patient/, on an
+   * iPhone or another browser) or "ANDROID". Written by the patient's own app on each start; "" if not known yet.
+   */
+  appUsed?: AppUsed;
 }
+
+export type AppUsed = "" | "IPHONE" | "WEB" | "ANDROID";
 
 export type ServiceCategory = "PET" | "GAMMA" | "THERAPY" | "OPD";
 export const CATEGORY_LABEL: Record<ServiceCategory, string> = {
