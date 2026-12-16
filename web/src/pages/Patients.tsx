@@ -4,7 +4,7 @@ import {
   Appointment, CATEGORY_LABEL, isScan, isUnplanned, Dates, MOBILITY_LABEL, PERSON_CATEGORY_LABEL, Person, RELATION_LABEL, Rules, SERVICE_TYPES,
   ServiceCategory, ServiceType, Source, serviceLabel,
 } from "../model";
-import { Badge, Card, Chips, IconButton, Sym, Empty, Modal, Muted, PriorityFields, ScanChips, StatusChip, shortDate } from "../ui";
+import { Badge, Card, Chips, IconButton, Sym, Empty, Modal, Muted, PriorityFields, ScanChips, StatusChip, shortDate, DateInput } from "../ui";
 import { ageSex } from "./PlanList";
 import { EditPersonDialog, ReceptionAddDialog } from "./ScanDetails";
 import { LinkBanner, LinkDialog, LinkedNote } from "./Linking";
@@ -249,7 +249,7 @@ function Schedule({ patient, onClose }: { patient: Person; onClose: () => void }
         <ScanChips options={types} value={type} onChange={setType} />
       </div>
       <label className="field"><span>Date</span>
-        <input type="date" min={Dates.toInput(Date.now())} value={date} onChange={(e) => setDate(e.target.value)} />
+        <DateInput min={Dates.toInput(Date.now())} value={date} onChange={setDate} />
       </label>
       {dateError && <div className="error">{dateError}</div>}
       <div className="field"><span>Time</span>

@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useState } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 import { useApp } from "./data";
 import type { AppointmentStatus, LocalFile, Source } from "./model";
 import { Dates, MAX_FILE_BYTES, SERVICE_TYPES, SOURCE_LABEL, STATUS_LABEL, serviceGroup, serviceLabel, serviceMatches } from "./model";
@@ -273,6 +273,51 @@ export function AskHost() {
         </form>
       </div>
     </div>
+  );
+}
+
+/**
+ * A date box that always reads day first, dd/mm/yyyy, whatever the computer's language (the browser's own date box
+ * follows the computer and shows mm/dd/yyyy on many). Type the date, or press the calendar to pick it.
+ * [value], [min] and [max] are "yyyy-mm-dd", the same as an <input type="date">, so pages keep their state as it was;
+ * [onChange] gets "yyyy-mm-dd", or "" when the box is cleared. A date outside [min]..[max] is marked and not passed on.
+ */
+export function DateInput({ value, onChange, min, max, disabled, label }: {
+  value: string; onChange: (v: string) => void; min?: string; max?: string; disabled?: boolean; label?: string;
+}) {
+  const [text, setText] = useState(() => Dates.isoToDmy(value));
+  const picker = useRef<HTMLInputElement>(null);
+  // Follow a change made elsewhere (the calendar, or the page clearing the box after Add).
+  useEffect(() => { if (Dates.dmyToIso(text) !== value) setText(Dates.isoToDmy(value)); }, [value]);
+  const iso = Dates.dmyToIso(text);
+  const outside = !!iso && ((!!min && iso < min) || (!!max && iso > max));
+  const bad = text.trim() !== "" && (!iso || outside);
+  const hint = outside
+    ? (min && iso < min ? `Please pick ${Dates.isoToDmy(min)} or later` : `Please pick ${Dates.isoToDmy(max ?? "")} or earlier`)
+    : "Type the date as dd/mm/yyyy, or pick it from the calendar";
+  const open = () => {
+    const el = picker.current;
+    if (!el) return;
+    try { el.showPicker(); } catch { el.focus(); el.click(); }
+  };
+  return (
+    <span className="date-input">
+      <input type="text" inputMode="numeric" autoComplete="off" placeholder="dd/mm/yyyy" maxLength={10} value={text} disabled={disabled}
+        aria-label={label} aria-invalid={bad || undefined} title={hint} className={bad ? "need" : undefined}
+        onChange={(e) => {
+          const t = Dates.typedDmy(e.target.value);
+          setText(t);
+          const v = Dates.dmyToIso(t);
+          if (v && !((min && v < min) || (max && v > max))) onChange(v);
+          else if (!t.trim()) onChange("");
+        }}
+        onBlur={() => { if (!iso && text.trim()) setText(Dates.isoToDmy(value)); }} />
+      <button type="button" className="date-pick" title="Pick from the calendar" aria-label="Pick from the calendar" disabled={disabled} onClick={open}>
+        <Sym name="calendar" />
+      </button>
+      <input ref={picker} type="date" className="date-native" tabIndex={-1} aria-hidden value={value} min={min} max={max} disabled={disabled}
+        onChange={(e) => { onChange(e.target.value); setText(Dates.isoToDmy(e.target.value)); }} />
+    </span>
   );
 }
 

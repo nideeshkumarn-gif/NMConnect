@@ -4,7 +4,7 @@ import {
   Appointment, CATEGORY_LABEL, Dates, OpenSlot, Rules, SERVICE_TYPES, ServiceType, Source, byPriority, dayKind, isScan, isUnplanned,
   isUrgent, scanDayFor, serviceLabel, slotRecipients,
 } from "../model";
-import { Badge, Card, Empty, IconButton, Modal, Muted, OpenFileButton, PriorityFields, PriorityTag, ScanKindTag, Section, Sym, TimeSelect, shortDate , ask } from "../ui";
+import { Badge, Card, Empty, IconButton, Modal, Muted, OpenFileButton, PriorityFields, PriorityTag, ScanKindTag, Section, Sym, TimeSelect, shortDate , ask, DateInput } from "../ui";
 import { PlanningCalendar } from "./Calendar";
 import { PatientBoard } from "./PlanList";
 import { ReceptionAddDialog } from "./ScanDetails";
@@ -277,7 +277,7 @@ function Group({ type, list, date, setDate, onCalendar }: {
         </tbody>
       </table>
       <div className="plan-bar">
-        <input type="date" min={Dates.toInput(Date.now())} value={date} onChange={(e) => setDate(e.target.value)} aria-label="Scan date" />
+        <DateInput min={Dates.toInput(Date.now())} value={date} onChange={setDate} label="Scan date" />
         <TimeSelect value={slot} onChange={setSlot} allowEmpty />
         <select value={doctor} onChange={(e) => setDoctor(e.target.value)} aria-label="Doctor">
           <option value="">Doctor (optional)</option>

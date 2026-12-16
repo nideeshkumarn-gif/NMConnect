@@ -65,9 +65,17 @@ service cloud.firestore {
         request.resource.data.get('queueNumber', 0) == 0);
       // Only an Admin deletes a visit (Delete test patient); staff decline or cancel instead.
       allow delete: if isAdmin();
-      // A patient may only confirm they will come ("Yes, I'll come").
+      // A patient may only confirm they will come ("Yes, I'll come"), or carry a name they corrected in their own
+      // app onto the visit: patientName only, and only the current name of the visit's profile, which is theirs.
+      function nameFromOwnProfile() {
+        let pid = resource.data.get('personId', '');
+        return pid is string && pid != '' &&
+          get(/databases/$(database)/documents/people/$(pid)).data.accountId == request.auth.uid &&
+          request.resource.data.patientName == get(/databases/$(database)/documents/people/$(pid)).data.name;
+      }
       allow update: if isStaff() ||
-        (ownsExisting() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['patientConfirmedAt']));
+        (ownsExisting() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['patientConfirmedAt'])) ||
+        (ownsExisting() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['patientName']) && nameFromOwnProfile());
     }
 
     // Patient profiles. One login (accountId) can hold several: self, spouse, parents, children.

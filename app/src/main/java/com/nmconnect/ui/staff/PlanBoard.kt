@@ -306,6 +306,7 @@ fun UnplanButton(vm: AppViewModel, a: Appointment, busy: Boolean) {
         onDismissRequest = { open = false },
         title = { Text("Unplan ${a.patientName}") },
         text = {
+            com.nmconnect.ui.common.DialogFitsKeyboard()
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Muted("${a.type.label} · now ${Dates.dateTime(a.dateTime)}")
                 Text("Goes back to the unplanned list. The old time is offered to others waiting.")

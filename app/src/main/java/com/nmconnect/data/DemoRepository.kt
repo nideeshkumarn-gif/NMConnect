@@ -237,9 +237,17 @@ class DemoRepository : Repository {
     }
 
     override suspend fun savePerson(user: UserProfile, person: Person): Result<Unit> {
+        val before = people.value.firstOrNull { person.id.isNotEmpty() && it.id == person.id }
+        val p = person.copy(name = person.name.trim())
         people.update { l ->
-            if (person.id.isNotEmpty() && l.any { it.id == person.id }) l.map { if (it.id == person.id) person else it }
-            else l + person.copy(id = id(), accountId = user.uid, createdAt = now())
+            if (before != null) l.map { if (it.id == p.id) p else it }
+            else l + p.copy(id = id(), accountId = user.uid, createdAt = now())
+        }
+        // A corrected name also shows on that person's scan requests and visits, as in FirebaseRepository.
+        if (before != null && before.name.trim() != p.name && p.name.isNotEmpty()) {
+            appointments.update { l ->
+                l.map { if (it.personId == before.id && it.patientName.trim() == before.name.trim()) it.copy(patientName = p.name) else it }
+            }
         }
         return Result.success(Unit)
     }

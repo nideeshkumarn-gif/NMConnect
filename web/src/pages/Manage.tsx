@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useApp, useCollection } from "../data";
 import { DAY_NAMES, Dates, Doctor } from "../model";
-import { Card, Empty, Muted, Section , ask } from "../ui";
+import { Card, Empty, Muted, Section , ask, DateInput } from "../ui";
 import type { AuditAction, AuditEntry } from "../backend";
 import { ThemePicker } from "../theme";
 import { ChangePasswordForm } from "./ChangePassword";
@@ -30,7 +30,7 @@ export function Manage() {
           <Card>
             <b>Add a holiday</b>
             <div className="row">
-              <input type="date" min={Dates.toInput(Date.now())} value={hDate} onChange={(e) => setHDate(e.target.value)} aria-label="Holiday date" />
+              <DateInput min={Dates.toInput(Date.now())} value={hDate} onChange={setHDate} label="Holiday date" />
               <input placeholder="Name, e.g. Onam" value={hName} onChange={(e) => setHName(e.target.value)} style={{ flex: 1 }} />
             </div>
             <Muted>Every patient gets a short heads-up when you add one.</Muted>

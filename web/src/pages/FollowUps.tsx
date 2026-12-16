@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useApp, useCollection, useReplies } from "../data";
 import { Appointment, Dates, FollowUp, FollowUpRequest, Messages, isScan, serviceLabel } from "../model";
-import { Card, Chips, Empty, Modal, Muted, OpenFileButton, readFile, shortDate } from "../ui";
+import { Card, Chips, Empty, Modal, Muted, OpenFileButton, readFile, shortDate, DateInput } from "../ui";
 
 /** Scans done this long ago without any follow-up record are suggested for a first follow-up. */
 const FIRST_AFTER_DAYS = 7;
@@ -110,7 +110,7 @@ function Editor({ row, onClose }: { row: Row; onClose: () => void }) {
       <label className="field"><span>Notes</span><textarea rows={3} value={f.notes} onChange={set("notes")} /></label>
       <div className="row">
         <label className="field" style={{ margin: 0 }}><span>Next follow-up</span>
-          <input type="date" value={next} onChange={(e) => setNext(e.target.value)} />
+          <DateInput value={next} onChange={setNext} />
         </label>
         <label className="switch" style={{ marginTop: 22 }}>
           <input type="checkbox" checked={f.status === "CLOSED"} onChange={(e) => setF({ ...f, status: e.target.checked ? "CLOSED" : "OPEN" })} />

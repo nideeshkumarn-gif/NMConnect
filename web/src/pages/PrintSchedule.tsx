@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useApp, useCollection } from "../data";
 import { Appointment, Dates, PERSON_CATEGORY_LABEL, PET_CATEGORY_LABEL, RELATION_LABEL, SERVICE_TYPES, SOURCE_LABEL, isScan, serviceLabel } from "../model";
-import { Modal } from "../ui";
+import { Modal, DateInput } from "../ui";
 import { ageSex } from "./PlanList";
 import { isFor, usePeople } from "./Patients";
 
@@ -18,8 +18,8 @@ export function PrintScheduleDialog({ onClose }: { onClose: () => void }) {
   return (
     <Modal title="Print appointment schedule" onClose={onClose}>
       <div className="row">
-        <label className="field" style={{ margin: 0 }}><span>From</span><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label className="field" style={{ margin: 0 }}><span>To</span><input type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} /></label>
+        <label className="field" style={{ margin: 0 }}><span>From</span><DateInput value={from} onChange={setFrom} /></label>
+        <label className="field" style={{ margin: 0 }}><span>To</span><DateInput value={to} min={from} onChange={setTo} /></label>
         <label className="field" style={{ margin: 0 }}><span>Scans</span>
           <select value={kind} onChange={(e) => setKind(e.target.value as Kind)}>
             <option value="ALL">PET and gamma</option><option value="PET">PET only</option><option value="GAMMA">Gamma only</option>

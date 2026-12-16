@@ -3,7 +3,7 @@ import { useApp, useCollection } from "../data";
 import {
   CYCLE_STATUS_LABEL, Cycle, CycleStatus, DOC_KIND_LABEL, Dates, INVESTIGATION_CHIPS, Person, THERAPY_TYPES, TherapyPlan, serviceLabel,
 } from "../model";
-import { Card, Chips, Empty, Modal, Muted, OpenFileButton } from "../ui";
+import { Card, Chips, Empty, Modal, Muted, OpenFileButton, DateInput } from "../ui";
 import { usePeople } from "./Patients";
 
 const nextCycle = (p: TherapyPlan) => p.cycles.find((c) => c.status === "PLANNED" || c.status === "POSTPONED");
@@ -133,10 +133,10 @@ function PlanEditor({ plan, onClose }: { plan: TherapyPlan | null; onClose: () =
                 <tr key={c.number}>
                   <td><b>{c.number}</b></td>
                   <td>
-                    <input type="date" value={c.date ? Dates.toInput(c.date) : ""} disabled={c.status === "DONE"}
-                      onChange={(e) => {
+                    <DateInput value={c.date ? Dates.toInput(c.date) : ""} disabled={c.status === "DONE"}
+                      onChange={(v) => {
                         const [h, m] = hm.split(":").map(Number);
-                        setCycle(i, { date: e.target.value ? Dates.at(Dates.fromInput(e.target.value), h, m) : 0, ...(c.status === "POSTPONED" && e.target.value ? { status: "PLANNED" } : {}) });
+                        setCycle(i, { date: v ? Dates.at(Dates.fromInput(v), h, m) : 0, ...(c.status === "POSTPONED" && v ? { status: "PLANNED" } : {}) });
                       }} />
                   </td>
                   <td>

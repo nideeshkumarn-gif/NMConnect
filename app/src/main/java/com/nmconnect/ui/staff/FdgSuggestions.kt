@@ -183,6 +183,7 @@ private fun LimitsDialog(vm: AppViewModel, a: Appointment, busy: Boolean, onClos
         onDismissRequest = onClose,
         title = { Text("Planning limits: ${a.patientName}") },
         text = {
+            com.nmconnect.ui.common.DialogFitsKeyboard()
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Muted("Patient is from")
                 WrapChips(PatientSource.entries.toList(), source, { it.label }) { source = it }

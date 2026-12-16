@@ -174,6 +174,25 @@ describe("patient writes are limited", () => {
     await assertFails(updateDoc(doc(as(P1), "appointments", "a1"), { status: "CONFIRMED" }));
     await assertFails(updateDoc(doc(as(P1), "appointments", "a2"), { patientConfirmedAt: 1 }));
   });
+  test("can copy a corrected name from own profile onto own visit, and nothing else", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, "people", "pp1"), { accountId: P1, name: "Kanhaya Tiwari" });
+      await setDoc(doc(db, "people", "pp2"), { accountId: P2, name: "Someone Else" });
+      await setDoc(doc(db, "appointments", "a3"), { patientId: P1, personId: "pp1", patientName: "Kanhaya Tiwri", type: "PET_CT_FDG", dateTime: 0, status: "REQUESTED" });
+      await setDoc(doc(db, "appointments", "a4"), { patientId: P1, personId: "pp2", patientName: "Kanhaya Tiwri", type: "PET_CT_FDG", dateTime: 0, status: "REQUESTED" });
+      await setDoc(doc(db, "appointments", "a5"), { patientId: P2, personId: "pp1", patientName: "Kanhaya Tiwri", type: "PET_CT_FDG", dateTime: 0, status: "REQUESTED" });
+    });
+    const db = as(P1);
+    await assertSucceeds(updateDoc(doc(db, "appointments", "a3"), { patientName: "Kanhaya Tiwari" }));
+    // Only the profile's own name, and only that field.
+    await assertFails(updateDoc(doc(db, "appointments", "a3"), { patientName: "Anyone" }));
+    await assertFails(updateDoc(doc(db, "appointments", "a3"), { patientName: "Kanhaya Tiwari", status: "CONFIRMED" }));
+    // Not through someone else's profile, not on someone else's visit, not on a visit with no profile.
+    await assertFails(updateDoc(doc(db, "appointments", "a4"), { patientName: "Someone Else" }));
+    await assertFails(updateDoc(doc(db, "appointments", "a5"), { patientName: "Kanhaya Tiwari" }));
+    await assertFails(updateDoc(doc(db, "appointments", "a1"), { patientName: "Patient One" }));
+  });
   test("cannot write reports or notifications", async () => {
     await assertFails(setDoc(doc(as(P1), "reports", "r9"), { patientId: P1 }));
     await assertFails(updateDoc(doc(as(P1), "reports", "r1"), { title: "x" }));
