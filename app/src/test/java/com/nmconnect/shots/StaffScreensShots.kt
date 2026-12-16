@@ -31,6 +31,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+/** An ordinary phone screen, for pictures where height matters (the drag calendar panel). */
+private const val PHONE = "w360dp-h740dp-xhdpi"
+
 /** Starts only what the staff screens need, with the demo data (no Firebase, no background work). */
 class ShotApp : Application() {
     override fun onCreate() {
@@ -122,7 +125,11 @@ class StaffScreensShots {
 
     @Test fun storage() { open("Manage"); runCatching { rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("Storage & archive")) }; open("Storage & archive"); shot("17-storage") }
 
-    /** Hold a waiting patient's line, drag it onto a day (picture while dragging), let go (picture of the plan dialog). */
+    /**
+     * Hold a waiting patient's line, drag it onto a day (picture while dragging), let go (picture of the plan dialog).
+     * Taken at an ordinary phone height (360 x 740 dp): the calendar panel must show the whole month there.
+     */
+    @Config(qualifiers = PHONE)
     @Test fun planningDragDrop() {
         open("Planning")
         val today = java.time.LocalDate.now()
@@ -130,17 +137,40 @@ class StaffScreensShots {
         val root = rule.onRoot()
         runCatching {
             val from = rule.onAllNodes(hasText("⠿", substring = true) and hasClickAction()).onFirst().fetchSemanticsNode().boundsInRoot.center
-            root.performTouchInput { down(from); advanceEventTime(1_000); moveTo(Offset(from.x, from.y + 120f)) }
-            rule.waitForIdle() // the calendar scrolls into view as the drag starts
+            root.performTouchInput { down(from); advanceEventTime(1_000); moveTo(Offset(from.x, from.y + 60f)) }
+            rule.waitForIdle() // the calendar panel opens at the bottom
+            shot("19a-planning-drag-started")
+            // The panel is drawn after the list, so its days come last.
             val day = rule.onAllNodes(hasText("$target") and hasClickAction()).onLast().fetchSemanticsNode().boundsInRoot.center
-            // On the day, then the thumb slides on down below it: the same day stays chosen (only left-right matters).
-            root.performTouchInput { moveTo(Offset(day.x, day.y - 10f)); moveTo(day); moveTo(Offset(day.x, day.y + 120f)) }
+            root.performTouchInput { moveTo(Offset(day.x, day.y - 30f)); moveTo(day) }
         }
         shot("19-planning-dragging")
         runCatching { root.performTouchInput { up() } }
         shot("20-planning-dropped")
         tryTap("Plan and notify")
         shot("21-planning-undo")
+    }
+
+    /** While dragging, resting on › turns the panel to next month. */
+    @Config(qualifiers = PHONE)
+    @Test fun planningDragNextMonth() {
+        open("Planning")
+        val root = rule.onRoot()
+        runCatching {
+            val from = rule.onAllNodes(hasText("⠿", substring = true) and hasClickAction()).onFirst().fetchSemanticsNode().boundsInRoot.center
+            root.performTouchInput { down(from); advanceEventTime(1_000); moveTo(Offset(from.x, from.y + 60f)) }
+            rule.waitForIdle()
+            val next = rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Next month (rest here)")).onFirst().fetchSemanticsNode().boundsInRoot.center
+            rule.mainClock.autoAdvance = false
+            root.performTouchInput { moveTo(next) }
+            rule.mainClock.advanceTimeBy(800)
+            val mid = rule.onAllNodes(hasText("15") and hasClickAction()).onLast().fetchSemanticsNode().boundsInRoot.center
+            root.performTouchInput { moveTo(mid) }
+            rule.mainClock.advanceTimeBy(100)
+        }
+        rule.onRoot().captureRoboImage("build/staff-screens/26-planning-drag-next-month.png")
+        runCatching { root.performTouchInput { up() } }
+        rule.mainClock.autoAdvance = true
     }
 
     /** A planned patient's line opened under a calendar day: Time, Move day, Unplan, Requisition... each on one line. */
@@ -185,7 +215,8 @@ class StaffScreensShots {
         screen("24-other-time")
     }
 
-    /** A planned patient held in a calendar day's list and dragged onto another day, as on the web. */
+    /** A planned patient held in a calendar day's list and dragged onto another day, as on the web (phone height). */
+    @Config(qualifiers = PHONE)
     @Test fun planningDragFromDay() {
         open("Planning")
         val booked = SemanticsMatcher("booked day") { n ->

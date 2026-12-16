@@ -163,7 +163,7 @@ fun canDragToDay(a: Appointment) = planState(a) == PlanState.UNPLANNED || canMov
 
 /**
  * The patient list above the planning calendar. Two ways to give a date, as on the web:
- * hold a line and drag it onto a day in the calendar below ([onDragStart]), or
+ * hold a line and drag it onto a day in the calendar panel that opens ([onDragStart]), or
  * tap "Give a date" (or "Move day"), which opens a window to pick or type the date, then the time.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -196,8 +196,8 @@ fun PatientBoard(
                 KeyItem("PET", custom = { ScanKindTag(com.nmconnect.data.ServiceType.PET_CT_FDG) }),
                 KeyItem("Gamma", custom = { ScanKindTag(com.nmconnect.data.ServiceType.BONE_SCAN) }),
             ) + patientKey + KeyItem("Missing details", Syms.missing, SymTone.WARN),
-            help = if (show == PlanState.UNPLANNED) "Hold a line (⠿) and drag it onto a day in the calendar below, or open the line and tap “Give a date” to pick or type the date. Tap a line to open it."
-            else "Hold a line (⠿) and drag it onto the new day below, or open the line and tap “Move day” to pick or type the date. “Time” changes only the time. “Unplan” puts the patient back on the unplanned list.",
+            help = if (show == PlanState.UNPLANNED) "Hold a line (⠿): a calendar opens at the bottom; drag the patient onto a day (rest on ‹ › to change month), or open the line and tap “Give a date” to pick or type the date. Tap a line to open it."
+            else "Hold a line (⠿): a calendar opens at the bottom; drag the patient onto the new day (rest on ‹ › to change month), or open the line and tap “Move day” to pick or type the date. “Time” changes only the time. “Unplan” puts the patient back on the unplanned list.",
         )
         if (list.isEmpty()) Muted(if (show == PlanState.UNPLANNED) "Nobody waiting for a date." else "No upcoming planned scans.")
         shown.forEachIndexed { i, a ->
