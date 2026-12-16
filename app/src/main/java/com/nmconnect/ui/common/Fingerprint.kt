@@ -154,9 +154,9 @@ object FingerprintSignIn {
             }
 
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                // "Use password" is reported to the negative button's listener, not here.
                 val quiet = errorCode == BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED ||
-                    errorCode == BiometricPrompt.BIOMETRIC_ERROR_CANCELED ||
-                    errorCode == BiometricPrompt.BIOMETRIC_ERROR_NEGATIVE_BUTTON
+                    errorCode == BiometricPrompt.BIOMETRIC_ERROR_CANCELED
                 onProblem(if (quiet) "" else errString.toString())
             }
         }
