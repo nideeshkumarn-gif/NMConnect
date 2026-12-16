@@ -1002,7 +1002,7 @@ private fun PersonScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
         category = self?.category ?: com.nmconnect.data.PersonCategory.SERVICE,
         servingName = self?.servingName.orEmpty(), servingRank = self?.servingRank.orEmpty(),
         relation = com.nmconnect.data.Relation.SPOUSE, mobile = user?.phone.orEmpty(),
-        sex = com.nmconnect.data.Names.sexFor(com.nmconnect.data.Relation.SPOUSE, self?.category ?? com.nmconnect.data.PersonCategory.SERVICE)
+        sex = com.nmconnect.data.Names.sexFor(com.nmconnect.data.Relation.SPOUSE, self?.category ?: com.nmconnect.data.PersonCategory.SERVICE)
             ?: com.nmconnect.data.Sex.MALE,
     )
     val form = com.nmconnect.ui.common.rememberPersonForm(initial, id + (existing != null))
