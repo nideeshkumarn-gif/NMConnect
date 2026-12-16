@@ -753,6 +753,12 @@ class FirebaseRepository : Repository {
         }
     }
 
+    override suspend fun attachRequisition(appointment: Appointment, requisition: LocalFile): Result<Unit> = runCatching {
+        // Saved under the same owner as the request, so a patient who uses the app can open it from their visit.
+        val url = saveFile(appointment.patientId, requisition)
+        col("appointments").document(appointment.id).update(mapOf("requisitionUrl" to url, "requisitionName" to requisition.name)).await()
+    }
+
     override suspend fun addScanPatient(person: Person, appointment: Appointment, requisition: LocalFile?): Result<Unit> = runCatching {
         if (appointment.isPlanned) Rules.validateDate(appointment.dateTime, holidays().first())?.let { error(it) }
         val pRef = if (person.id.isBlank()) col("people").document() else col("people").document(person.id)
