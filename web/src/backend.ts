@@ -8,6 +8,7 @@ import { fillBlanks } from "./linking";
 import { describeChanges, personChanges } from "./personEdit";
 import { DELETE_BY_ACCOUNT, DELETE_BY_APPOINTMENT, DELETE_BY_PERSON, addRecord, auditDetail, fileRefs, samePatient, type DeletePlan } from "./personDelete";
 import { describeRuleChanges, FDG_SETTINGS_ID, type FdgRules } from "./fdgSuggest";
+import { AuditText } from "./auditLog";
 
 /** Records that belong to one patient profile (personId) and move with it when staff link it to an app account. */
 const PERSON_RECORDS = ["appointments", "reports", "followUpRequests", "followUps", "therapyPlans"] as const;
@@ -20,8 +21,10 @@ export type Collection =
 
 export type Row = Record<string, unknown> & { id: string };
 
-/** What the audit log records: a staff member opening a patient's file, or taking a patient list out of the app. */
-export type AuditAction = "VIEW_FILE" | "EXPORT_WORKLIST" | "PRINT_SCHEDULE" | "EXPORT_LIST" | "STAFF_CHANGE" | "NOTIFY_SLOT" | "LINK_PATIENT" | "UNLINK_PATIENT" | "EDIT_PATIENT" | "FDG_SETTINGS" | "DELETE_PATIENT" | "DELETE_STAFF";
+/** What the audit log records: a staff member opening a patient's file, taking a patient list out of the app, or booking and changing visits. */
+export type AuditAction = "VIEW_FILE" | "EXPORT_WORKLIST" | "PRINT_SCHEDULE" | "EXPORT_LIST" | "STAFF_CHANGE" | "NOTIFY_SLOT" | "LINK_PATIENT" | "UNLINK_PATIENT" | "EDIT_PATIENT" | "FDG_SETTINGS" | "DELETE_PATIENT" | "DELETE_STAFF"
+  // Who added a patient, gave, moved, took off or cancelled an appointment, changed a visit's status or answered a request.
+  | "ADD_PATIENT" | "BOOK" | "WAITLIST" | "CHANGE_DATE" | "CHANGE_TIME" | "UNPLAN" | "CANCEL" | "STATUS" | "ANSWER_REQUEST";
 export type AuditInfo = { fileRef?: string; fileName?: string; patientId?: string; detail?: string };
 export type AuditEntry = AuditInfo & { id: string; action: AuditAction; byUid: string; byName: string; at: number };
 
@@ -184,6 +187,7 @@ export class Staff {
     if (msg) await this.notify(a.patientId, msg);
     const ward = status === "CONFIRMED" && a.dateTime > 0 ? Messages.wardNote(a.source) : null;
     if (ward) await this.notify(a.patientId, ward);
+    if (status !== a.status) this.d.audit(status === "CANCELLED" ? "CANCEL" : "STATUS", { detail: AuditText.status(a, status) });
   }
 
   async schedule(person: Person, type: ServiceType, dateTime: number, doctorName: string, notes: string, holidays: Holiday[], source: Source, priorityReason: string, details: Partial<ScanDetails> = {}) {
@@ -195,6 +199,7 @@ export class Staff {
       personId: person.id, source, priorityReason, patientConfirmedAt: 0, ...NO_SCAN_DETAILS, ...details,
     };
     await this.d.add("appointments", appt);
+    this.d.audit("BOOK", { detail: AuditText.booked(appt) });
     await this.notify(person.accountId, [Messages.scheduledTitle(type), Messages.scheduledBody(type, dateTime)]);
     const ward = Messages.wardNote(source);
     if (ward) await this.notify(person.accountId, ward);
@@ -220,6 +225,7 @@ export class Staff {
 
   async resolveRequest(r: ChangeRequest, approve: boolean, staffNote: string) {
     await this.d.update("changeRequests", r.id, { status: approve ? "APPROVED" : "DECLINED", staffNote });
+    this.d.audit("ANSWER_REQUEST", { detail: AuditText.answered(r, approve) });
     if (approve && r.kind === "CHANGE_DOCTOR") {
       // Same date and status, another doctor.
       await this.d.update("appointments", r.appointmentId, { doctorId: r.newDoctorId, doctorName: r.newDoctorName });
@@ -302,6 +308,7 @@ export class Staff {
 
   private async confirmAt(a: Appointment, dateTime: number, doctorName: string) {
     await this.d.update("appointments", a.id, { dateTime, doctorName, status: "CONFIRMED" });
+    this.d.audit(a.dateTime ? "CHANGE_DATE" : "BOOK", { detail: a.dateTime ? AuditText.moved(a, dateTime) : AuditText.booked(a, dateTime) });
     await this.notify(a.patientId, [Messages.scheduledTitle(a.type), Messages.scheduledBody(a.type, dateTime)]);
     const ward = Messages.wardNote(a.source);
     if (ward) await this.notify(a.patientId, ward);
@@ -313,6 +320,7 @@ export class Staff {
     if (err) throw new Error(err);
     if (dateTime === a.dateTime) throw new Error("That's the same date and time.");
     await this.d.update("appointments", a.id, { dateTime, patientConfirmedAt: 0 });
+    this.d.audit("CHANGE_DATE", { detail: AuditText.moved(a, dateTime, reason) });
     if (isScan(a.type) && a.dateTime > Date.now()) await this.openSlot(a);
     await this.notify(a.patientId, Messages.appointmentMoved(a, dateTime, reason));
     const ward = Messages.wardNote(a.source);
@@ -324,6 +332,7 @@ export class Staff {
     if (!a.dateTime || dateTime === a.dateTime) return;
     if (!Dates.sameDay(a.dateTime, dateTime)) throw new Error("Use Move to change the date.");
     await this.d.update("appointments", a.id, { dateTime, patientConfirmedAt: 0 });
+    this.d.audit("CHANGE_TIME", { detail: AuditText.moved(a, dateTime) });
     await this.notify(a.patientId, Messages.timeChanged(a, dateTime));
   }
 
@@ -334,6 +343,7 @@ export class Staff {
   async unplan(a: Appointment, reason: string) {
     if (!a.dateTime) return;
     await this.d.update("appointments", a.id, { dateTime: 0, status: "REQUESTED", queueNumber: 0, patientConfirmedAt: 0 });
+    this.d.audit("UNPLAN", { detail: AuditText.unplanned(a, reason) });
     if (isScan(a.type) && a.dateTime > Date.now()) await this.openSlot(a);
     await this.notify(a.patientId, Messages.appointmentUnplanned(a, reason));
   }
@@ -572,6 +582,7 @@ export class Staff {
   async addPatientAtReception(person: Person, type: ServiceType | null, source: Source, priorityReason: string, details: ScanDetails, notes: string) {
     if (!person.name.trim()) throw new Error("Please enter the patient's name.");
     const personId = person.id ? (await this.savePerson(person), person.id) : await this.savePerson({ ...person, addedByStaff: !person.accountId });
+    if (!person.id) this.d.audit("ADD_PATIENT", { detail: AuditText.added(person.name) });
     if (!type) return;
     const appt: Omit<Appointment, "id"> = {
       patientId: person.accountId, patientName: person.name, type, dateTime: 0, doctorName: "",
@@ -579,12 +590,14 @@ export class Staff {
       personId, source, priorityReason, patientConfirmedAt: 0, ...NO_SCAN_DETAILS, ...details,
     };
     await this.d.add("appointments", appt);
+    this.d.audit("WAITLIST", { detail: AuditText.waitlisted(appt) });
   }
 
   /** Adds a patient by hand for a scan on a given day (no app account needed). */
   async addPatientForScan(person: Person, type: ServiceType, dateTime: number, source: Source, priorityReason: string, details: ScanDetails, holidays: Holiday[]) {
     if (!person.name.trim()) throw new Error("Please enter the patient's name.");
     const personId = person.id || await this.savePerson({ ...person, addedByStaff: !person.accountId });
+    if (!person.id) this.d.audit("ADD_PATIENT", { detail: AuditText.added(person.name) });
     await this.schedule({ ...person, id: personId }, type, dateTime, "", "", holidays, source, priorityReason, details);
   }
 

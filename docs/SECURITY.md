@@ -12,9 +12,13 @@ Plain-language summary of how patient data is protected, and what to do after a 
 
 ## Audit log (`auditLog`)
 The staff dashboard and staff Android app add an entry whenever someone opens a patient's file (report, document, requisition form,
-teleconsult file), exports a worklist or prints a schedule. Entries carry the staff member's uid and name and the server's time.
-Staff can read them (dashboard: Settings → Access log); nobody can change or delete them. Roughly one small write per file opened,
-well inside the free Spark plan (20,000 writes a day).
+teleconsult file), exports a worklist or prints a schedule, and whenever someone on the staff adds a patient, gives an appointment,
+changes its date or time, takes a scan off its date, cancels it, changes a visit's status (checked in, done, no-show) or answers a
+patient's request. Entries carry the staff member's uid and name and the server's time; dates in the details are dd/mm/yyyy.
+Only an Admin can read them (dashboard: Settings → Access log; Staff Android app: Manage → Access log); nobody can change or
+delete them. Things patients do in their own app (registering, asking for a scan) are not in it, because patients can't write to it.
+Entries start from the day the updated rules are published; earlier changes weren't recorded. Roughly one small write per file
+opened or visit changed, well inside the free Spark plan (20,000 writes a day).
 
 ## Apps
 | | Staff web | Patient iPhone web app | Staff Android | Patient Android |
