@@ -866,9 +866,11 @@ private fun DoctorForm(vm: AppViewModel, existing: com.nmconnect.data.Doctor?, o
     var designation by rememberSaveable(key) { mutableStateOf(existing?.designation.orEmpty()) }
     var hours by rememberSaveable(key) { mutableStateOf(existing?.hours ?: "9:00 AM – 1:00 PM") }
     var days by rememberSaveable(key) { mutableStateOf(existing?.opdDays ?: listOf<Int>()) }
+    var tried by remember(key) { mutableStateOf(false) }
     val dayNames = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        OutlinedTextField(name, { name = it }, label = { Text("Name (e.g. Dr. A. Kumar)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(name, { name = com.nmconnect.data.Names.titleCase(it) }, label = { Text("Name (e.g. Dr. A. Kumar)") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+            isError = tried && name.isBlank())
         OutlinedTextField(designation, { designation = it }, label = { Text("Designation") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(hours, { hours = it }, label = { Text("OPD hours") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         Muted("OPD days")
@@ -883,13 +885,19 @@ private fun DoctorForm(vm: AppViewModel, existing: com.nmconnect.data.Doctor?, o
             }
         }
         Button(
-            enabled = name.isNotBlank() && days.isNotEmpty(),
             onClick = {
+                tried = true
+                if (name.isBlank() || days.isEmpty()) return@Button
+                tried = false
                 val base = existing ?: com.nmconnect.data.Doctor(availableToday = true)
                 vm.saveDoctor(base.copy(name = name.trim(), designation = designation.trim(), hours = hours.trim(), opdDays = days.sorted()))
                 if (existing == null) { name = ""; designation = ""; days = emptyList() }
                 onSaved()
             },
         ) { Text(if (existing == null) "Add doctor" else "Save changes") }
+        if (tried && (name.isBlank() || days.isEmpty())) Text(
+            if (name.isBlank()) "Please fill in the name marked in red" + (if (days.isEmpty()) " and choose the OPD days." else ".") else "Please choose the OPD days.",
+            color = MaterialTheme.colorScheme.error,
+        )
     }
 }

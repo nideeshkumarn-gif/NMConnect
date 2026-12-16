@@ -217,15 +217,17 @@ private fun AddStaffCard(team: TeamViewModel, busy: Boolean) {
     var password by remember { mutableStateOf(Passwords.starting()) }
     var inUse by remember { mutableStateOf("") }
     var made by remember { mutableStateOf<Triple<StaffMember, String, String>?>(null) }
+    var tried by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val hint = Passwords.hint(password, email)
     val emailOk = Regex("^[^\\s@]+@[^\\s@]+$").matches(email.trim())
     InfoCard {
         Text("Add new staff", style = MaterialTheme.typography.titleMedium)
-        OutlinedTextField(name, { name = it; made = null }, label = { Text("Full name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(name, { name = com.nmconnect.data.Names.titleCase(it); made = null }, label = { Text("Full name") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            isError = tried && name.isBlank())
         OutlinedTextField(
             email, { email = it; inUse = ""; made = null }, label = { Text("Email (they sign in with this)") },
-            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth(),
+            singleLine = true, isError = tried && !emailOk, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth(),
         )
         Text("Job title", style = MaterialTheme.typography.labelLarge)
         androidx.compose.runtime.key(added) { TitleChips(title, live = true) { title = it } }
@@ -235,7 +237,10 @@ private fun AddStaffCard(team: TeamViewModel, busy: Boolean) {
             modifier = Modifier.fillMaxWidth(),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = !busy && name.isNotBlank() && emailOk && title.isNotBlank() && hint == null, onClick = {
+            Button(enabled = !busy, onClick = {
+                tried = true
+                if (name.isBlank() || !emailOk || title.isBlank() || hint != null) return@Button
+                tried = false
                 val n = name.trim(); val e = email.trim().lowercase(); val t = title; val pw = password
                 team.createStaff(n, e, t, pw, onExists = { inUse = it }) { m ->
                     made = Triple(m, e, pw)
@@ -244,6 +249,11 @@ private fun AddStaffCard(team: TeamViewModel, busy: Boolean) {
             }) { Text("Add staff member") }
             OutlinedButton(onClick = { password = Passwords.starting() }) { Text("New password") }
         }
+        if (tried && (name.isBlank() || !emailOk || title.isBlank())) Text(
+            if (name.isBlank() || !emailOk) "Please fill in the boxes marked in red" + (if (title.isBlank()) " and choose a job title." else ".")
+            else "Please choose a job title.",
+            color = MaterialTheme.colorScheme.error,
+        )
         Muted("This makes their login and gives staff access in one step. Give them the email and starting password in person.")
         made?.let { (m, e, pw) ->
             InfoCard {

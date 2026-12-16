@@ -385,6 +385,7 @@ button.btn-rec { background: var(--bad); border-color: var(--bad); color: #fff; 
 .grid3 { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); column-gap: 14px; }
 .grid3 .field { margin: 8px 0; }
 input.need, select.need { border-color: var(--warn-strong); background: color-mix(in srgb, var(--warn-soft) 45%, var(--surface)); }
+input.missing, select.missing { border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad); background: var(--surface); }
 .bad-text { color: var(--bad); }
 
 /* Drag and drop planning */
