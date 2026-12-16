@@ -2,7 +2,7 @@ package com.nmconnect.ui
 
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -133,7 +133,7 @@ fun goToTab(nav: NavHostController, route: String, home: String) {
  * keyboard ([imePadding]) and the tabs step aside while typing. Every page scrolls, so the field being typed in
  * (and everything under it) can be seen and reached above the keyboard.
  */
-@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppFrame(
     vm: AppViewModel,
@@ -153,7 +153,8 @@ fun AppFrame(
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route?.substringBefore("/") ?: tabs.first().route
     val isTab = tabs.any { it.route == route }
-    val typing = androidx.compose.foundation.layout.WindowInsets.isImeVisible
+    // The keyboard's real height, not isImeVisible: that reads true until the window first reports its insets.
+    val typing = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
 
     Scaffold(
         modifier = Modifier.imePadding(),
