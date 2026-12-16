@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -83,6 +84,7 @@ fun NMConnectRoot(vm: AppViewModel = viewModel()) {
         role == Role.PATIENT -> PatientApp(vm)
         else -> StaffApp(vm)
     }
+    if (role == appAudience && user?.mustChangePassword != true) FingerprintOffer(vm)
     // Crop and adjust: drawn over the whole app (not in a pop-up), so it always fits between the phone's bars.
     com.nmconnect.ui.common.ImageEditorHost()
     }
@@ -329,6 +331,7 @@ private fun PatientEmailSignIn(vm: AppViewModel, busy: Boolean) {
         Button(onClick = { vm.signIn(email, password) }, enabled = !busy && email.isNotBlank(), modifier = Modifier.fillMaxWidth().height(52.dp)) {
             Text("Sign in")
         }
+        FingerprintSignInButton(vm, busy)
         androidx.compose.material3.OutlinedButton(onClick = { vm.setRegistering(true) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
             Text("Create an account", maxLines = 1)
         }
@@ -359,6 +362,7 @@ private fun StaffEmailSignIn(vm: AppViewModel, busy: Boolean) {
     Button(onClick = { vm.signIn(email, password) }, enabled = !busy && email.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
         Text("Sign in")
     }
+    FingerprintSignInButton(vm, busy)
     Muted("Accounts are set up by the department administrator. Forgot your password? Type your email and tap Forgot password, or ask an Admin to send you a reset email.")
     if (showReset) {
         androidx.compose.material3.AlertDialog(
@@ -394,7 +398,7 @@ fun NotificationsScreen(vm: AppViewModel, padding: PaddingValues, onOpen: ((Stri
 }
 
 @Composable
-fun AppearanceScreen(padding: PaddingValues) {
+fun AppearanceScreen(padding: PaddingValues, vm: AppViewModel) {
     val mode by com.nmconnect.ui.common.ThemeSettings.mode.collectAsStateWithLifecycle()
     val palette by com.nmconnect.ui.common.ThemeSettings.palette.collectAsStateWithLifecycle()
     androidx.compose.foundation.lazy.LazyColumn(
@@ -428,6 +432,8 @@ fun AppearanceScreen(padding: PaddingValues) {
         item { Muted("Your choice is saved on this phone.") }
         item { com.nmconnect.ui.common.SectionTitle("App lock") }
         item { AppLockCard() }
+        item { com.nmconnect.ui.common.SectionTitle("Fingerprint sign-in") }
+        item { FingerprintCard(vm) }
     }
 }
 
@@ -477,5 +483,139 @@ fun PasswordField(value: String, onChange: (String) -> Unit, label: String) {
                 )
             }
         },
+    )
+}
+
+/**
+ * "Sign in with fingerprint" under the password box, when this phone has a saved fingerprint sign-in.
+ * It asks for the fingerprint by itself once when the sign-in page opens (for example after the staff app's
+ * 30-minute sign-out); "Use password" closes it.
+ */
+@Composable
+private fun FingerprintSignInButton(vm: AppViewModel, busy: Boolean) {
+    val context = LocalContext.current
+    val saved by com.nmconnect.ui.common.FingerprintSignIn.savedEmail.collectAsStateWithLifecycle()
+    val email = saved ?: return
+    if (!com.nmconnect.ui.common.FingerprintSignIn.available(context)) return
+    var problem by remember { mutableStateOf("") }
+    val ask = {
+        context.findActivity()?.let { activity ->
+            problem = ""
+            com.nmconnect.ui.common.FingerprintSignIn.open(activity, { e, pw -> vm.signInWithFingerprint(e, pw) }, { problem = it })
+        }
+        Unit
+    }
+    var askedOnce by rememberSaveable { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(email) {
+        if (!askedOnce) { askedOnce = true; ask() }
+    }
+    androidx.compose.material3.OutlinedButton(onClick = ask, enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+        Icon(Icons.Filled.Fingerprint, null)
+        Spacer(Modifier.width(8.dp))
+        Text("Sign in with fingerprint", maxLines = 1)
+    }
+    Muted("As $email")
+    if (problem.isNotBlank()) Text(problem, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+}
+
+/** After a password sign-in: "Sign in with your fingerprint next time?" Asked once per email; Settings can turn it on later. */
+@Composable
+private fun FingerprintOffer(vm: AppViewModel) {
+    val context = LocalContext.current
+    val offer by vm.fingerprintOffer.collectAsStateWithLifecycle()
+    val saved by com.nmconnect.ui.common.FingerprintSignIn.savedEmail.collectAsStateWithLifecycle()
+    val (email, password) = offer ?: return
+    val fp = com.nmconnect.ui.common.FingerprintSignIn
+    if (!fp.available(context) || saved.equals(email, ignoreCase = true) || fp.declined(email) || email.isBlank()) {
+        androidx.compose.runtime.LaunchedEffect(offer) { vm.clearFingerprintOffer() }
+        return
+    }
+    var problem by remember(offer) { mutableStateOf("") }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = {},
+        icon = { Icon(Icons.Filled.Fingerprint, null) },
+        title = { Text("Sign in with your fingerprint next time?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("No need to type your password: touch the fingerprint sensor to sign in as $email.")
+                Muted(
+                    "Turn this on only on your own phone. Anyone whose fingerprint is saved on this phone could then sign in as you." +
+                        (if (saved != null) " It replaces the fingerprint sign-in for $saved." else ""),
+                )
+                if (problem.isNotBlank()) Text(problem, color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                context.findActivity()?.let { activity ->
+                    fp.turnOn(activity, email, password) { result ->
+                        when (result) {
+                            null -> vm.clearFingerprintOffer()
+                            "" -> Unit
+                            else -> problem = result
+                        }
+                    }
+                }
+            }) { Text("Use fingerprint") }
+        },
+        dismissButton = { TextButton(onClick = { fp.decline(email); vm.clearFingerprintOffer() }) { Text("Not now") } },
+    )
+}
+
+/** Settings: fingerprint sign-in on or off for the signed-in email. Turning it on asks for the password first. */
+@Composable
+private fun FingerprintCard(vm: AppViewModel) {
+    val context = LocalContext.current
+    val user by vm.user.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    val saved by com.nmconnect.ui.common.FingerprintSignIn.savedEmail.collectAsStateWithLifecycle()
+    val email = user?.email.orEmpty()
+    val fp = com.nmconnect.ui.common.FingerprintSignIn
+    var asking by remember { mutableStateOf(false) }
+    var password by remember { mutableStateOf("") }
+    var problem by remember { mutableStateOf("") }
+    InfoCard(highlight = saved != null) {
+        when {
+            email.isBlank() -> Muted("Fingerprint sign-in works with an email and password login.")
+            !fp.available(context) -> {
+                Text("Add a fingerprint to your phone first", fontWeight = FontWeight.SemiBold)
+                Muted("Needs Android 10 or newer, with a fingerprint saved in the phone's Settings → Security.")
+            }
+            saved.equals(email, ignoreCase = true) -> {
+                Text("On for $email ✓", fontWeight = FontWeight.SemiBold)
+                Muted("Touch the fingerprint sensor on the sign-in page instead of typing your password.")
+                TextButton(onClick = { fp.forget() }) { Text("Turn off") }
+            }
+            else -> {
+                Text("Sign in with your fingerprint", fontWeight = FontWeight.SemiBold)
+                Muted("No need to type your password each time. Turn this on only on your own phone: anyone whose fingerprint is saved on it could sign in as you.")
+                if (saved != null) Muted("This phone has it on for $saved; turning it on here replaces that.")
+                Button(onClick = { asking = true; password = ""; problem = "" }, enabled = !busy) { Text("Turn on") }
+                if (problem.isNotBlank()) Text(problem, color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+    if (asking) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { asking = false },
+        title = { Text("Your password") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Type your password once. It is kept on this phone, locked by your fingerprint.")
+                PasswordField(password, { password = it }, "Password")
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy && password.isNotEmpty(), onClick = {
+                val pw = password
+                vm.checkPassword(pw) {
+                    asking = false
+                    password = ""
+                    context.findActivity()?.let { activity ->
+                        fp.turnOn(activity, email, pw) { result -> problem = result.orEmpty() }
+                    }
+                }
+            }) { Text("Next") }
+        },
+        dismissButton = { TextButton(onClick = { asking = false; password = "" }) { Text("Cancel") } },
     )
 }

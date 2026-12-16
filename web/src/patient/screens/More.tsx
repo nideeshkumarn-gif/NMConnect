@@ -7,7 +7,7 @@ import { DepartmentInfo, PrepGuide, RadiationSafety } from "../guides";
 import { emptyPerson, PersonFields, personFormHint, usePersonForm } from "../PersonForm";
 import { back, go } from "../router";
 import { useApp } from "../store";
-import { hasPin, pinOk, removePin, setPin } from "../lock";
+import { faceIdAvailable, hasFaceId, hasPin, pinOk, removeFaceId, removePin, setPin, turnOnFaceId } from "../lock";
 import { loadTheme, MODE_LABEL, Mode, PALETTES, PaletteKey, saveTheme } from "../theme";
 import { Bullets, Card, Chips, Empty, Field, Icon, Muted, Row, SectionTitle, SoftIcon, Title } from "../ui";
 
@@ -280,6 +280,19 @@ export function AppLockScreen() {
   const [pin, setPinText] = useState("");
   const [again, setAgain] = useState("");
   const digits = (v: string) => v.replace(/\D/g, "").slice(0, 6);
+  const [bio, setBio] = useState(() => hasFaceId(user.uid));
+  const [canBio, setCanBio] = useState(false);
+  useEffect(() => { void faceIdAvailable().then(setCanBio); }, []);
+  const bioOn = async () => {
+    try {
+      if (await turnOnFaceId(user.uid, user.email || user.name)) {
+        setBio(true);
+        toast("Face ID / Touch ID is on. It opens NMConnect; the PIN still works too.");
+      }
+    } catch {
+      toast("Face ID / Touch ID couldn't be turned on. Please check it is set up in the iPhone's Settings.");
+    }
+  };
   const save = async () => {
     await setPin(user.uid, pin);
     setOn(true); setPinText(""); setAgain("");
@@ -294,7 +307,7 @@ export function AppLockScreen() {
           and after it has been away for a minute. The PIN stays on this phone only. If you forget it, just sign in again.
         </Muted>
         {on ? (
-          <button className="btn-outline" onClick={() => { removePin(user.uid); setOn(false); toast("App lock is off."); }}>Turn off app lock</button>
+          <button className="btn-outline" onClick={() => { removePin(user.uid); setOn(false); setBio(false); toast("App lock is off."); }}>Turn off app lock</button>
         ) : (
           <>
             <Field label="Choose a PIN (4 to 6 numbers)">
@@ -308,6 +321,20 @@ export function AppLockScreen() {
           </>
         )}
       </Card>
+      {on && canBio && (
+        <Card highlight={bio}>
+          <Title>{bio ? "Face ID / Touch ID is on ✓" : "Open it with Face ID / Touch ID"}</Title>
+          <Muted>
+            Instead of typing the PIN, look at the phone or touch the sensor. Your face or fingerprint is checked by the iPhone
+            itself and never leaves it. The PIN still works if Face ID / Touch ID doesn't.
+          </Muted>
+          {bio ? (
+            <button className="btn-outline" onClick={() => { removeFaceId(user.uid); setBio(false); toast("Face ID / Touch ID is off. The PIN still opens the app."); }}>Turn off Face ID / Touch ID</button>
+          ) : (
+            <button className="btn" onClick={() => void bioOn()}>Use Face ID / Touch ID</button>
+          )}
+        </Card>
+      )}
     </div>
   );
 }
