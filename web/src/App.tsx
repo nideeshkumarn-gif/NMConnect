@@ -1,5 +1,5 @@
 import { FirstPassword } from "./pages/ChangePassword";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Driver } from "./backend";
 import { Staff } from "./backend";
 import { AppCtx, useApp, useCollection, useMyConsults } from "./data";
@@ -223,8 +223,10 @@ function Shell({ driver, user }: { driver: Driver; user: UserProfile }) {
           <Nav page={page} />
           <div className="side-foot">
             <div className="who"><b>{user.name || user.email}</b>{(user.staffRole || user.admin) && <small>{[staffRoleLabel(user.staffRole), user.admin ? "Admin" : ""].filter(Boolean).join(" · ")}</small>}<small>{user.email}</small></div>
-            <ShareAppButton />
-            <button className="btn-outline" onClick={() => driver.signOut()}>Sign out</button>
+            <div className="side-actions">
+              <ShareAppButton />
+              <button className="btn-outline" onClick={() => driver.signOut()}>Sign out</button>
+            </div>
           </div>
         </aside>
         <main className="main">
@@ -246,6 +248,25 @@ function Nav({ page }: { page: PageKey }) {
   const { rows: consults } = useMyConsults();
   const { user } = useApp();
   const team = useTeamBadge();
+  // On short screens the menu scrolls on its own: keep the open page's item in sight.
+  // A soft fade at the top or bottom edge shows that more items are hidden there.
+  const navRef = useRef<HTMLElement>(null);
+  const [more, setMore] = useState({ up: false, down: false });
+  const checkMore = useCallback(() => {
+    const n = navRef.current;
+    if (!n) return;
+    const up = n.scrollTop > 2;
+    const down = n.scrollTop + n.clientHeight < n.scrollHeight - 2;
+    setMore((m) => (m.up === up && m.down === down ? m : { up, down }));
+  }, []);
+  useEffect(() => {
+    navRef.current?.querySelector("a.on")?.scrollIntoView({ block: "nearest" });
+    checkMore();
+  }, [page, checkMore]);
+  useEffect(() => {
+    window.addEventListener("resize", checkMore);
+    return () => window.removeEventListener("resize", checkMore);
+  }, [checkMore]);
   const badges: Partial<Record<PageKey, number>> = {
     planning: appts.filter((a) => isUnplanned(a) && isScan(a.type)).length + slots.filter((x) => x.status === "CLAIMED" || (x.status === "NEW" && x.dateTime > Date.now())).length,
     requests: appts.filter((a) => a.status === "REQUESTED" && a.dateTime > 0).length + reqs.filter((r) => r.status === "PENDING").length,
@@ -255,9 +276,9 @@ function Nav({ page }: { page: PageKey }) {
     team,
   };
   return (
-    <nav>
+    <nav ref={navRef} onScroll={checkMore} className={`${more.up ? "more-up" : ""} ${more.down ? "more-down" : ""}`}>
       {(Object.keys(PAGES) as PageKey[]).filter((k) => k !== "staff" || user.admin).map((k) => (
-        <a key={k} href={`#${k}`} className={k === page ? "on" : ""} title={PAGES[k].label}>
+        <a key={k} href={`#${k}`} className={k === page ? "on" : ""} title={PAGES[k].label} aria-current={k === page ? "page" : undefined}>
           <Icon name={k} />
           <span className="nav-label">{PAGES[k].label}</span>
           {!!badges[k] && <span className="badge">{badges[k]}</span>}
