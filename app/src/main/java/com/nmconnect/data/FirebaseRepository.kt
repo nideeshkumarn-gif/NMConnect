@@ -230,13 +230,33 @@ class FirebaseRepository : Repository {
 
     override suspend fun savePerson(user: UserProfile, person: Person): Result<Unit> = runCatching {
         val ref = if (person.id.isBlank()) col("people").document() else col("people").document(person.id)
+        val before = if (person.id.isBlank()) null else ref.get().await().takeIf { it.exists() }?.toPerson()
         val p = person.copy(
             id = ref.id,
+            name = person.name.trim(),
             accountId = person.accountId.ifBlank { user.uid },
             createdAt = if (person.createdAt == 0L) now() else person.createdAt,
         )
         // Merge: keeps fields this app doesn't know about (e.g. the link details written by the web dashboard).
         ref.set(p.toMap(), SetOptions.merge()).await()
+        if (before != null) {
+            if (user.role == Role.STAFF) copyNewName(before, p) else copyNewNameToOwnVisits(user, before, p)
+        }
+    }
+
+    /**
+     * The patient corrected a name in their own app: their scan requests and visits for that person carry the new
+     * spelling too, so staff, the worklist and the reporting apps see it. Their other details (age, hospital ID, rank,
+     * unit…) are read from the profile itself, so they are already up to date everywhere.
+     * The rules let a patient change only patientName, and only to the profile's current name.
+     */
+    private suspend fun copyNewNameToOwnVisits(user: UserProfile, before: Person, after: Person) {
+        val newName = after.name.trim()
+        if (before.id.isBlank() || before.name.trim() == newName || newName.isEmpty()) return
+        for (d in col("appointments").whereEqualTo("patientId", user.uid).whereEqualTo("personId", before.id).get().await().documents) {
+            val n = d.getString("patientName") ?: continue
+            if (n.trim() == before.name.trim()) d.reference.update("patientName", newName).await()
+        }
     }
 
     override suspend fun confirmAttendance(appointment: Appointment): Result<Unit> = runCatching {

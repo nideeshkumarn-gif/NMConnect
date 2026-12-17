@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useApp, useCollection } from "../data";
 import { Appointment, Dates, serviceLabel } from "../model";
-import { Badge, Card, Empty, Muted, PriorityTag, ScanName, Section, StatusChip, Sym , ask } from "../ui";
+import { Badge, Card, Empty, Muted, PriorityTag, ScanName, Section, StatusChip, Sym , ask, DateInput } from "../ui";
 import { MobilityChip, usePeople } from "./Patients";
 import { PublishReport } from "./PublishReport";
 import { NotesButton } from "./Team";
@@ -60,7 +60,7 @@ export function DayList() {
         <button className="btn-outline icon" onClick={() => setDay(Dates.addDays(day, -1))} aria-label="Previous day">‹</button>
         <h1>{isToday ? "Today, " : ""}{Dates.date(day)}</h1>
         <button className="btn-outline icon" onClick={() => setDay(Dates.addDays(day, 1))} aria-label="Next day">›</button>
-        <input type="date" value={Dates.toInput(day)} onChange={(e) => e.target.value && setDay(Dates.fromInput(e.target.value))} aria-label="Pick a date" />
+        <DateInput value={Dates.toInput(day)} onChange={(v) => v && setDay(Dates.fromInput(v))} label="Pick a date" />
         {!isToday && <button className="btn-text" onClick={() => setDay(Dates.today())}>Back to today</button>}
       </div>
 

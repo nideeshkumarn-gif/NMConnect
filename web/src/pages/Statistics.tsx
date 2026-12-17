@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useApp, useCollection, useMyConsults } from "../data";
 import { Dates } from "../model";
 import type { UserProfile } from "../model";
-import { Card, Empty, Modal, Muted, Sym } from "../ui";
+import { Card, Empty, Modal, Muted, Sym, DateInput } from "../ui";
 import { usePeople } from "./Patients";
 import type { DrillItem, Preset, StatRange, StatRow, StatTable, Stats } from "../stats";
 import { PRESET_LABEL, computeStats, drillCsv, presetRange, rangeLabel, statsCsv, statsFileName } from "../stats";
@@ -67,9 +67,9 @@ export function Statistics() {
         </div>
         {preset === "CUSTOM" && (
           <span className="row" style={{ marginTop: 0 }}>
-            <input type="date" aria-label="From" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
+            <DateInput label="From" value={from} max={to} onChange={setFrom} />
             <span className="muted">to</span>
-            <input type="date" aria-label="To" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
+            <DateInput label="To" value={to} min={from} onChange={setTo} />
           </span>
         )}
       </div>

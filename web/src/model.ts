@@ -577,6 +577,28 @@ export const Dates = {
     const p = (n: number) => String(n).padStart(2, "0");
     return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
   },
+  /** "2027-01-31" (an <input type="date"> value) as people write it here: "31/01/2027". "" stays "". */
+  isoToDmy(v: string) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+    return m ? `${m[3]}/${m[2]}/${m[1]}` : "";
+  },
+  /** "31/01/2027" (also 31-1-2027 or 31.01.2027) to "2027-01-31", or "" if it isn't a real day. Always day first. */
+  dmyToIso(v: string) {
+    const m = /^\s*(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\s*$/.exec(v);
+    if (!m) return "";
+    const [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    const dt = new Date(y, mo - 1, d);
+    if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return "";
+    const p = (n: number) => String(n).padStart(2, "0");
+    return `${y}-${p(mo)}-${p(d)}`;
+  },
+  /** What a date box shows while typing: digits get their slashes as they come ("3101" → "31/01"). */
+  typedDmy(raw: string) {
+    if (/[^\d/.\- ]/.test(raw)) return raw.slice(0, 10);
+    if (/[/.\- ]/.test(raw)) return raw.replace(/[.\- ]/g, "/").slice(0, 10);
+    const d = raw.slice(0, 8);
+    return d.length > 4 ? `${d.slice(0, 2)}/${d.slice(2, 4)}/${d.slice(4)}` : d.length > 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d;
+  },
   /** Local midnight from an <input type="date"> value. */
   fromInput(v: string) {
     const [y, m, d] = v.split("-").map(Number);

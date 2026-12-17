@@ -6,7 +6,7 @@ import {
   PET_CATEGORY_LABEL, PetCategory, SERVICE_TYPES, SEX_LABEL, ScanDetails, ServiceType, Sex, Source, serviceLabel,
 } from "../model";
 import { GAMMA_INDICATIONS, PET_INDICATIONS, RANKS, REFERRER_RANKS, SPECIALITIES } from "../reporterLists";
-import { Badge, Modal, Muted, PriorityFields, ask } from "../ui";
+import { Badge, Modal, Muted, PriorityFields, ask, DateInput } from "../ui";
 import { editWarning, personChanges } from "../personEdit";
 import { isFor, usePeople } from "./Patients";
 import { SCAN_GROUPS } from "./Calendar";
@@ -283,7 +283,7 @@ export function ReceptionAddDialog({ onClose }: { onClose: () => void }) {
           <PriorityFields source={source} reason={reason} onSource={setSource} onReason={setReason} />
           <div className="row">
             <label className="field" style={{ margin: 0 }}><span>Date (optional)</span>
-              <input type="date" min={Dates.toInput(Date.now())} value={date} onChange={(e) => setDate(e.target.value)} />
+              <DateInput min={Dates.toInput(Date.now())} value={date} onChange={setDate} />
             </label>
             {date && <label className="field" style={{ margin: 0 }}><span>Time</span><input type="time" value={time} onChange={(e) => setTime(e.target.value)} /></label>}
             {date && <button type="button" className="btn-text" onClick={() => setDate("")}>Clear date</button>}

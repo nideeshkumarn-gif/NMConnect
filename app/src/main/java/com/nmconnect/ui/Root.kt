@@ -1,6 +1,8 @@
 package com.nmconnect.ui
 
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -125,7 +127,12 @@ fun goToTab(nav: NavHostController, route: String, home: String) {
     }
 }
 
-/** Shared frame for the patient and staff apps: top bar, bottom tabs, snackbar messages. */
+/**
+ * Shared frame for the patient and staff apps: top bar, bottom tabs, snackbar messages.
+ * The app draws edge to edge, so the window does not shrink for the keyboard by itself: the frame ends above the
+ * keyboard ([imePadding]) and the tabs step aside while typing. Every page scrolls, so the field being typed in
+ * (and everything under it) can be seen and reached above the keyboard.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppFrame(
@@ -146,8 +153,11 @@ fun AppFrame(
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route?.substringBefore("/") ?: tabs.first().route
     val isTab = tabs.any { it.route == route }
+    // The keyboard's real height, not isImeVisible: that reads true until the window first reports its insets.
+    val typing = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
 
     Scaffold(
+        modifier = Modifier.imePadding(),
         topBar = {
             TopAppBar(
                 title = { Text(com.nmconnect.ui.common.tr(titles[route] ?: "NMConnect"), style = MaterialTheme.typography.titleLarge) },
@@ -168,7 +178,7 @@ fun AppFrame(
             )
         },
         bottomBar = {
-            if (isTab) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+            if (isTab && !typing) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                 tabs.forEach { t ->
                     NavigationBarItem(
                         selected = route == t.route,

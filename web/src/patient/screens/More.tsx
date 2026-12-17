@@ -249,7 +249,7 @@ export function FamilyScreen() {
 }
 
 export function PersonScreen({ id }: { id: string }) {
-  const { people, user, act, run, busy, loaded } = useApp();
+  const { people, user, act, run, busy, loaded, appointments } = useApp();
   const existing = id === "new" ? undefined : id === "self" ? people.find((p) => !p.id) : people.find((p) => p.id === id);
   if (!loaded) return <div className="screen"><Muted>Loading…</Muted></div>;
   const self = people.find((p) => p.relation === "SELF");
@@ -257,7 +257,7 @@ export function PersonScreen({ id }: { id: string }) {
     category: self?.category ?? "SERVICE", servingName: self?.servingName ?? "", servingRank: self?.servingRank ?? "",
     serviceNumber: self?.serviceNumber ?? "", unit: self?.unit ?? "", relation: "SPOUSE", mobile: user.phone,
   });
-  return <PersonEditor key={id} initial={initial} isNew={id === "new"} save={(p) => run(() => act.savePerson(p), p.id ? "Saved" : `Added ${p.name.split(" ")[0]}`)} busy={busy} />;
+  return <PersonEditor key={id} initial={initial} isNew={id === "new"} save={(p) => run(() => act.savePerson(p, existing, appointments), p.id ? "Saved" : `Added ${p.name.split(" ")[0]}`)} busy={busy} />;
 }
 
 function PersonEditor({ initial, isNew, save, busy }: { initial: ReturnType<typeof emptyPerson>; isNew: boolean; save: (p: ReturnType<typeof emptyPerson>) => Promise<unknown>; busy: boolean }) {

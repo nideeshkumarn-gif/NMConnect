@@ -181,6 +181,7 @@ private fun DeletePersonDialog(plan: com.nmconnect.data.DeletePlan, busy: Boolea
         onDismissRequest = onClose,
         title = { Text("Delete test patient: ${plan.name}") },
         text = {
+            com.nmconnect.ui.common.DialogFitsKeyboard()
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Only for patients made while testing. It can't be undone; correct real patients with Save changes instead.")
                 Text("This will remove:", fontWeight = FontWeight.SemiBold)

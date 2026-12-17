@@ -95,11 +95,26 @@ export class PatientActions {
     });
   }
 
-  savePerson(p: Person) {
+  /**
+   * Saves a family profile. [before] is the profile as it was and [visits] the patient's own appointments: a
+   * corrected name is carried onto that person's scan requests and visits that still show the old spelling, as in
+   * FirebaseRepository.kt. Their other details (age, hospital ID, rank, unit…) are read from the profile itself.
+   */
+  async savePerson(p: Person, before?: Person, visits: Appointment[] = []) {
     // Link details are written by staff only (round 16); the driver merges, so they are kept as they are.
     const { mergedInto: _m, linkedAccountId: _l, linkedAt: _a, linkedByName: _b, ...rest } = strip(p);
-    const data = { ...rest, accountId: p.accountId || this.uid, createdAt: p.createdAt || Date.now() };
-    return this.d.set("people", p.id || null, data);
+    const name = p.name.trim();
+    const data = { ...rest, name, accountId: p.accountId || this.uid, createdAt: p.createdAt || Date.now() };
+    const id = await this.d.set("people", p.id || null, data);
+    const oldName = before?.name.trim() ?? "";
+    if (before?.id && oldName && name && oldName !== name) {
+      for (const a of visits) {
+        if (a.personId === before.id && a.patientId === this.uid && a.patientName.trim() === oldName) {
+          await this.d.update("appointments", a.id, { patientName: name });
+        }
+      }
+    }
+    return id;
   }
 
   async uploadDocument(kind: DocKind, file: LocalFile, note: string) {

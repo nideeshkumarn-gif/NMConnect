@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useApp, useCollection } from "../data";
 import { Appointment, Dates, PET_CATEGORY_LABEL, Source, scanDayFor } from "../model";
 import { FDG_SETTINGS_ID, FdgRules, POOL_LABEL, Suggestion, rulesFrom, suggestFdgDates } from "../fdgSuggest";
-import { Badge, Card, Empty, IconButton, Modal, Muted, PriorityFields, PriorityTag, Sym, TimeSelect, shortDate , ask } from "../ui";
+import { Badge, Card, Empty, IconButton, Modal, Muted, PriorityFields, PriorityTag, Sym, TimeSelect, shortDate , ask, DateInput } from "../ui";
 import { dragAppt } from "./Calendar";
 
 /** Rules in force: Settings → FDG planning, or the defaults (3 OPD + 3 ward/ICU, 8:30 AM...). */
@@ -195,15 +195,15 @@ function LimitsDialog({ a, onClose }: { a: Appointment; onClose: () => void }) {
       <Muted>A reason for priority marks the patient as urgent (+50).</Muted>
       {source !== "OPD" && (
         <label className="field"><span>Expected discharge (scan must be on or before)</span>
-          <input type="date" value={discharge} min={Dates.toInput(Date.now())} onChange={(e) => setDischarge(e.target.value)} />
+          <DateInput value={discharge} min={Dates.toInput(Date.now())} onChange={setDischarge} />
         </label>
       )}
       <label className="field"><span>Not before (e.g. after chemotherapy)</span>
-        <input type="date" value={notBefore} min={Dates.toInput(Date.now())} onChange={(e) => setNotBefore(e.target.value)} />
+        <DateInput value={notBefore} min={Dates.toInput(Date.now())} onChange={setNotBefore} />
       </label>
       <div className="field"><span>Days the patient can't come</span>
         <div className="row" style={{ marginTop: 0 }}>
-          <input type="date" value={awayPick} min={Dates.toInput(Date.now())} onChange={(e) => setAwayPick(e.target.value)} aria-label="Day the patient can't come" />
+          <DateInput value={awayPick} min={Dates.toInput(Date.now())} onChange={setAwayPick} label="Day the patient can't come" />
           <button className="btn-outline" disabled={!awayPick} onClick={() => { const d = Dates.fromInput(awayPick); if (!away.includes(d)) setAway([...away, d]); setAwayPick(""); }}>Add</button>
         </div>
         <div className="chips">

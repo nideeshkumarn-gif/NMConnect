@@ -4,7 +4,7 @@ import { useApp, useCollection } from "../data";
 import {
   Appointment, DAY_NAMES, Dates, Messages, PET_CATEGORY_LABEL, Rules, SERVICE_TYPES, ServiceType, dayKind, isScan, scanDayFor, serviceGroup, serviceLabel,
 } from "../model";
-import { Card, Modal, Muted, OpenFileButton, PriorityTag, StatusChip, TimeSelect, ask } from "../ui";
+import { Card, Modal, Muted, OpenFileButton, PriorityTag, StatusChip, TimeSelect, ask, DateInput } from "../ui";
 import { downloadText, worklistCsv, worklistFileName } from "../worklist";
 import { AddPatientDialog, DetailsDialog, MissingTag } from "./ScanDetails";
 import { isFor, servingLine, usePeople } from "./Patients";
@@ -254,7 +254,7 @@ function MoveDialog({ a, day: initialDay = 0, onClose }: { a: Appointment; day?:
       <Muted>{serviceLabel(a.type)} · now {Dates.dateTime(a.dateTime)}</Muted>
       <div className="row">
         <label className="field" style={{ margin: 0 }}><span>New date</span>
-          <input type="date" min={Dates.toInput(Date.now())} value={day} onChange={(e) => setDay(e.target.value)} />
+          <DateInput min={Dates.toInput(Date.now())} value={day} onChange={setDay} />
         </label>
         <label className="field" style={{ margin: 0 }}><span>Time</span>
           <input type="time" value={time} onChange={(e) => setTime(e.target.value)} />

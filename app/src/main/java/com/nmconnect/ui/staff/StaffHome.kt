@@ -1047,6 +1047,7 @@ private fun CollectDialog(r: Report, onDismiss: () -> Unit, onSave: (String, Str
         onDismissRequest = onDismiss,
         title = { Text("Report collected") },
         text = {
+            com.nmconnect.ui.common.DialogFitsKeyboard()
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("${r.patientName} · ${r.title}")
                 ChoiceChips(listOf(true, false), self, { if (it) "By the patient" else "By someone else" }) { self = it }
@@ -1223,6 +1224,7 @@ internal fun MoveDialog(vm: AppViewModel, a: Appointment, config: ScanDays, busy
         onDismissRequest = onClose,
         title = { Text("Move ${a.patientName}") },
         text = {
+            com.nmconnect.ui.common.DialogFitsKeyboard()
             Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Muted("Now: ${Dates.dateTime(a.dateTime)}")
                 DateField("New date", date, { date = it }, selectable = { d ->

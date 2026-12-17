@@ -83,6 +83,7 @@ fun ComboField(label: String, value: String, options: List<String>, modifier: Mo
             onDismissRequest = { open = false },
             title = { Text(label) },
             text = {
+                com.nmconnect.ui.common.DialogFitsKeyboard()
                 Column {
                     OutlinedTextField(q, { q = it }, placeholder = { Text("Search") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     LazyColumn(Modifier.padding(top = 8.dp).height(360.dp)) {

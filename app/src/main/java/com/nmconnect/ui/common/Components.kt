@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -33,7 +34,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.Composable
@@ -137,6 +137,20 @@ fun Bullets(items: List<String>) {
     }
 }
 
+/**
+ * Put inside a dialog that has a text box: the dialog then fits in the space above the keyboard (its list or form
+ * scrolls) instead of the keyboard covering the lower half of it.
+ */
+@Composable
+fun DialogFitsKeyboard() {
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(view) {
+        (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+            ?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        onDispose { }
+    }
+}
+
 /** A button that opens the Material date picker and reports the chosen local date. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -149,17 +163,21 @@ fun DateField(
 ) {
     var open by remember { mutableStateOf(false) }
     OutlinedButton(onClick = { open = true }, modifier = modifier.fillMaxWidth()) {
-        Text(if (value == null) label else "$label: ${Dates.date(Dates.millis(value))}")
+        Text(if (value == null) label else "$label: ${Dates.pickedDay(value)}")
     }
     if (open) {
-        val state = rememberDatePickerState(
-            // Opens on the date already chosen. The pencil in the picker switches to typing the date in.
-            initialSelectedDateMillis = value?.atStartOfDay(java.time.ZoneOffset.UTC)?.toInstant()?.toEpochMilli(),
-            selectableDates = object : SelectableDates {
-                override fun isSelectableDate(utcTimeMillis: Long): Boolean =
-                    selectable?.invoke(Dates.fromPickerUtc(utcTimeMillis)) ?: true
-            }
-        )
+        val state = remember {
+            androidx.compose.material3.DatePickerState(
+                // Day first whatever the phone's language: typing a date (the pencil in the picker) is DD/MM/YYYY.
+                locale = Dates.dayFirstLocale,
+                // Opens on the date already chosen.
+                initialSelectedDateMillis = value?.atStartOfDay(java.time.ZoneOffset.UTC)?.toInstant()?.toEpochMilli(),
+                selectableDates = object : SelectableDates {
+                    override fun isSelectableDate(utcTimeMillis: Long): Boolean =
+                        selectable?.invoke(Dates.fromPickerUtc(utcTimeMillis)) ?: true
+                },
+            )
+        }
         DatePickerDialog(
             onDismissRequest = { open = false },
             confirmButton = {
@@ -352,9 +370,10 @@ fun <T> SearchPicker(
         onDismissRequest = { open = false },
         title = { Text(title) },
         text = {
+            DialogFitsKeyboard()
             Column {
                 androidx.compose.material3.OutlinedTextField(q, { q = it }, placeholder = { Text("Search") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                androidx.compose.foundation.lazy.LazyColumn(Modifier.padding(top = 8.dp).height(360.dp)) {
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.padding(top = 8.dp).heightIn(max = 360.dp)) {
                     val words = searchWords(q)
                     val shown = options.filter { o ->
                         val hay = searchWords(label(o) + " " + (group?.invoke(o) ?: "") + " " + keywords(o)).joinToString(" ")

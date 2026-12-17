@@ -100,7 +100,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); outline
 textarea { resize: vertical; width: 100%; }
 
 .field { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; }
-.field > span:not(.pw):not(.title-pick) { font-size: 0.85rem; color: var(--muted); font-weight: 560; }
+.field > span:not(.pw):not(.title-pick):not(.date-input) { font-size: 0.85rem; color: var(--muted); font-weight: 560; }
 .muted { color: var(--muted); font-size: 0.9rem; }
 .error { background: var(--bad-soft); color: var(--bad); border-radius: 10px; padding: 9px 12px; margin: 8px 0; }
 .notice { background: var(--warn-soft); color: var(--text); border-radius: 12px; padding: 10px 14px; margin: 0 0 16px; }
@@ -700,7 +700,7 @@ label.check input { margin-top: 3px; }
 .stats-head { align-items: flex-end; margin-bottom: 10px; }
 .stats-head button .sym, .modal-actions .sym { width: 15px; height: 15px; vertical-align: -2px; }
 .stats-range { margin: 0 0 6px; }
-.stats-range input[type="date"] { padding: 4px 8px; }
+.stats-range .date-input input { padding: 4px 8px; padding-right: 36px; }
 .stat-tiles { margin: 14px 0 16px; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
 .stat-tile { padding: 12px 14px; }
 .stat-tile b { font-size: 1.6rem; }
@@ -783,3 +783,12 @@ label.check input { margin-top: 3px; }
 /* Reporting time: usual times, or "Other time…" with a box for any time. */
 .time-select { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .time-select input[type="time"] { width: 130px; }
+
+/* Day-first date box (DateInput): typed dd/mm/yyyy, with a calendar button over its right end. */
+.date-input { position: relative; display: inline-flex; align-items: center; min-width: 0; max-width: 100%; }
+.date-input input[type="text"] { width: 10.5em; min-width: 0; padding-right: 38px; font-variant-numeric: tabular-nums; }
+.field > .date-input { align-self: flex-start; }
+.date-input .date-pick { position: absolute; right: 3px; padding: 4px 7px; background: none; border-color: transparent; color: var(--accent); line-height: 1; }
+.date-input .date-pick:hover:not(:disabled) { background: var(--accent-soft); border-color: transparent; }
+.date-input .date-pick .sym { width: 16px; height: 16px; }
+.date-input .date-native { position: absolute; right: 0; bottom: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
