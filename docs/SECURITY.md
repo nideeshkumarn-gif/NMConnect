@@ -32,6 +32,9 @@ opened or visit changed, well inside the free Spark plan (20,000 writes a day).
 
 - New passwords: at least 8 characters, letters and a number, not a very common password, not the email name.
 - Hosting sends strict security headers (Content-Security-Policy, HSTS, X-Frame-Options DENY, no referrer, no indexing).
+  The only outside sources allowed are Google's sign-in script and window (apis.google.com, the Firebase sign-in page,
+  accounts.google.com) for the patients' "Continue with Google", which is also why Cross-Origin-Opener-Policy is
+  same-origin-allow-popups.
 - No passwords, keys or service accounts are in the repository. The Firebase web config (API key) is public by design;
   the rules above are what protect the data.
 
