@@ -464,3 +464,95 @@ describe("custom job titles (round 20)", () => {
     await assertFails(updateDoc(doc(as(STAFF), "users", STAFF), { staffRole: "Chief" }));
   });
 });
+
+describe("notices to patients (round 21)", () => {
+  const notice = (uid) => ({ title: "FDG PET-CT paused", text: "Isotope not available. We will tell you when it restarts.", createdAt: 1, authorUid: uid, authorName: "Dr Staff", endedAt: 0, endedBy: "", notificationId: "" });
+  test("staff post, end and remove a notice; every signed-in patient reads it", async () => {
+    const ref = doc(as(STAFF), "patientNotices", "pn1");
+    await assertSucceeds(setDoc(ref, notice(STAFF)));
+    await assertSucceeds(getDoc(doc(as(P1), "patientNotices", "pn1")));
+    await assertSucceeds(getDocs(collection(as(P2), "patientNotices")));
+    await assertSucceeds(updateDoc(doc(as(ADMIN), "patientNotices", "pn1"), { endedAt: 5, endedBy: "Head" }));
+    await assertSucceeds(deleteDoc(doc(as(STAFF), "patientNotices", "pn1")));
+  });
+  test("patients can't post, change or remove notices; nobody signed out reads them", async () => {
+    await assertFails(setDoc(doc(as(P1), "patientNotices", "pn2"), notice(P1)));
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), "patientNotices", "pn3"), notice(STAFF)));
+    await assertFails(updateDoc(doc(as(P1), "patientNotices", "pn3"), { endedAt: 5 }));
+    await assertFails(deleteDoc(doc(as(P1), "patientNotices", "pn3")));
+    await assertFails(getDoc(doc(anon(), "patientNotices", "pn3")));
+  });
+  test("staff can't post in someone else's name or post an ended notice", async () => {
+    await assertFails(setDoc(doc(as(STAFF), "patientNotices", "pn4"), notice(ADMIN)));
+    await assertFails(setDoc(doc(as(STAFF), "patientNotices", "pn5"), { ...notice(STAFF), endedAt: 3 }));
+    await assertFails(setDoc(doc(as(STAFF), "patientNotices", "pn6"), { ...notice(STAFF), title: "" }));
+  });
+});
+
+describe("questions from patients (round 21)", () => {
+  const question = (uid) => ({ patientId: uid, personId: "pp1", patientName: "Patient One", mobile: "9876543210", topic: "", text: "Is the FDG scan available next week?",
+    status: "OPEN", createdAt: 1, lastMessageAt: 1, lastFromStaff: false, lastPreview: "Is the FDG scan available next week?", lastByName: "Patient One", closedBy: "" });
+  const seed = () => env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, "enquiries", "q1"), question(P1));
+    await setDoc(doc(db, "enquiries", "q1", "messages", "m1"), { fromUid: P1, fromStaff: false, fromName: "Patient One", text: "Is the FDG scan available next week?", createdAt: 1 });
+  });
+  test("a patient asks a question and writes its first message", async () => {
+    const db = as(P1);
+    await assertSucceeds(setDoc(doc(db, "enquiries", "q9"), question(P1)));
+    await assertSucceeds(setDoc(doc(db, "enquiries", "q9", "messages", "m1"), { fromUid: P1, fromStaff: false, fromName: "Patient One", text: "Hello", createdAt: 1 }));
+  });
+  test("a patient can't ask in another patient's name, as answered, or with extra fields", async () => {
+    await assertFails(setDoc(doc(as(P2), "enquiries", "q8"), question(P1)));
+    await assertFails(setDoc(doc(as(P1), "enquiries", "q7"), { ...question(P1), status: "ANSWERED" }));
+    await assertFails(setDoc(doc(as(P1), "enquiries", "q6"), { ...question(P1), admin: true }));
+    await assertFails(setDoc(doc(as(P1), "enquiries", "q5"), { ...question(P1), text: "" }));
+  });
+  test("only the patient who asked and staff read the question and its messages", async () => {
+    await seed();
+    await assertSucceeds(getDoc(doc(as(P1), "enquiries", "q1")));
+    await assertSucceeds(getDocs(collection(as(P1), "enquiries", "q1", "messages")));
+    await assertSucceeds(getDocs(query(collection(as(P1), "enquiries"), where("patientId", "==", P1))));
+    await assertSucceeds(getDoc(doc(as(STAFF), "enquiries", "q1")));
+    await assertSucceeds(getDocs(collection(as(STAFF), "enquiries", "q1", "messages")));
+    await assertFails(getDoc(doc(as(P2), "enquiries", "q1")));
+    await assertFails(getDocs(collection(as(P2), "enquiries", "q1", "messages")));
+    await assertFails(getDocs(collection(as(P2), "enquiries")));
+  });
+  test("any staff member replies and marks it answered", async () => {
+    await seed();
+    const db = as(STAFF);
+    await assertSucceeds(setDoc(doc(db, "enquiries", "q1", "messages", "m2"), { fromUid: STAFF, fromStaff: true, fromName: "Dr Staff", text: "Not yet, we will tell you.", createdAt: 2 }));
+    await assertSucceeds(updateDoc(doc(db, "enquiries", "q1"), { status: "ANSWERED", lastMessageAt: 2, lastFromStaff: true, lastPreview: "Not yet", lastByName: "Dr Staff" }));
+  });
+  test("a patient can't write as staff, mark it answered or write in someone else's question", async () => {
+    await seed();
+    await assertFails(setDoc(doc(as(P1), "enquiries", "q1", "messages", "m3"), { fromUid: P1, fromStaff: true, fromName: "Patient One", text: "x", createdAt: 2 }));
+    await assertFails(updateDoc(doc(as(P1), "enquiries", "q1"), { status: "ANSWERED", lastFromStaff: true }));
+    await assertFails(updateDoc(doc(as(P1), "enquiries", "q1"), { patientId: P2 }));
+    await assertFails(setDoc(doc(as(P2), "enquiries", "q1", "messages", "m4"), { fromUid: P2, fromStaff: false, fromName: "Patient Two", text: "x", createdAt: 2 }));
+    await assertFails(updateDoc(doc(as(P2), "enquiries", "q1"), { status: "CLOSED" }));
+  });
+  test("the patient writes again or closes their own question", async () => {
+    await seed();
+    const db = as(P1);
+    await assertSucceeds(setDoc(doc(db, "enquiries", "q1", "messages", "m5"), { fromUid: P1, fromStaff: false, fromName: "Patient One", text: "Thank you", createdAt: 3 }));
+    await assertSucceeds(updateDoc(doc(db, "enquiries", "q1"), { status: "OPEN", lastMessageAt: 3, lastFromStaff: false, lastPreview: "Thank you", lastByName: "Patient One" }));
+    await assertSucceeds(updateDoc(doc(db, "enquiries", "q1"), { status: "CLOSED", closedBy: "Patient One" }));
+  });
+  test("the patient closes a question after staff answered, but can't mark it answered", async () => {
+    await seed();
+    await assertSucceeds(updateDoc(doc(as(STAFF), "enquiries", "q1"), { status: "ANSWERED", lastFromStaff: true, lastMessageAt: 2 }));
+    await assertSucceeds(updateDoc(doc(as(P1), "enquiries", "q1"), { status: "CLOSED", closedBy: "Patient One" }));
+    await assertFails(updateDoc(doc(as(P1), "enquiries", "q1"), { status: "ANSWERED" }));
+  });
+  test("messages can't be changed; only an Admin removes them", async () => {
+    await seed();
+    await assertFails(updateDoc(doc(as(P1), "enquiries", "q1", "messages", "m1"), { text: "edited" }));
+    await assertFails(updateDoc(doc(as(STAFF), "enquiries", "q1", "messages", "m1"), { text: "edited" }));
+    await assertFails(deleteDoc(doc(as(STAFF), "enquiries", "q1", "messages", "m1")));
+    await assertFails(deleteDoc(doc(as(P1), "enquiries", "q1")));
+    await assertSucceeds(deleteDoc(doc(as(ADMIN), "enquiries", "q1", "messages", "m1")));
+    await assertSucceeds(deleteDoc(doc(as(ADMIN), "enquiries", "q1")));
+  });
+});

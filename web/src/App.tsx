@@ -20,6 +20,7 @@ import { staffRoleLabel } from "./staffRoles";
 import { Teleconsult, awaitingReply } from "./pages/Teleconsult";
 import { Therapy } from "./pages/Therapy";
 import { Requests } from "./pages/Requests";
+import { PatientDesk, useDeskBadge } from "./pages/PatientDesk";
 import { ShareAppButton, TeamBoard, useTeamBadge } from "./pages/Team";
 import { Icon } from "./theme";
 import { AskHost } from "./ui";
@@ -33,6 +34,7 @@ const PAGES = {
   followups: { label: "Follow-ups", Page: FollowUps },
   teleconsult: { label: "Teleconsult", Page: Teleconsult },
   requests: { label: "OPD & requests", Page: Requests },
+  desk: { label: "Patient questions", Page: PatientDesk },
   therapy: { label: "Therapy planning", Page: Therapy },
   patients: { label: "Patients", Page: Patients },
   stats: { label: "Statistics", Page: Statistics },
@@ -248,6 +250,7 @@ function Nav({ page }: { page: PageKey }) {
   const { rows: consults } = useMyConsults();
   const { user } = useApp();
   const team = useTeamBadge();
+  const desk = useDeskBadge();
   // On short screens the menu scrolls on its own: keep the open page's item in sight.
   // A soft fade at the top or bottom edge shows that more items are hidden there.
   const navRef = useRef<HTMLElement>(null);
@@ -274,6 +277,7 @@ function Nav({ page }: { page: PageKey }) {
     followups: due.length,
     teleconsult: consults.filter((c) => awaitingReply(c, user.uid)).length,
     team,
+    desk,
   };
   return (
     <nav ref={navRef} onScroll={checkMore} className={`${more.up ? "more-up" : ""} ${more.down ? "more-down" : ""}`}>

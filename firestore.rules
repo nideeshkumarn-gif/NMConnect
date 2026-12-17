@@ -244,6 +244,52 @@ service cloud.firestore {
       }
     }
 
+    // Notices to patients (round 21): e.g. "FDG PET-CT scans are paused because the isotope hasn't arrived".
+    // Every signed-in patient reads them; only staff post, end (endedAt) or remove them.
+    match /patientNotices/{id} {
+      allow read: if signedIn();
+      allow create: if isStaff() && request.resource.data.authorUid == request.auth.uid &&
+        request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 120 &&
+        request.resource.data.text is string && request.resource.data.text.size() <= 2000 &&
+        request.resource.data.get('endedAt', 0) == 0;
+      allow update: if isStaff() && request.resource.data.authorUid == resource.data.authorUid &&
+        request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 120 &&
+        request.resource.data.text is string && request.resource.data.text.size() <= 2000;
+      allow delete: if isStaff();
+    }
+
+    // General questions from patients (round 21). The patient (patientId) asks; any staff member reads and replies.
+    // status: OPEN (waiting for the department), ANSWERED (staff wrote last) or CLOSED.
+    function enquiryFields() {
+      return ['patientId', 'personId', 'patientName', 'mobile', 'topic', 'text', 'status', 'createdAt', 'lastMessageAt',
+        'lastFromStaff', 'lastPreview', 'lastByName', 'closedBy'];
+    }
+    match /enquiries/{enquiryId} {
+      allow read: if isStaff() || ownsExisting();
+      allow create: if ownsNew() && request.resource.data.keys().hasOnly(enquiryFields()) &&
+        request.resource.data.status == 'OPEN' && request.resource.data.lastFromStaff == false &&
+        request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 2000;
+      // Staff answer or close any question. The patient writes again (back to OPEN) or closes their own; never who it belongs to.
+      allow update: if (isStaff() && request.resource.data.patientId == resource.data.patientId) ||
+        (ownsExisting() &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'lastMessageAt', 'lastFromStaff', 'lastPreview', 'lastByName', 'closedBy']) &&
+         request.resource.data.status in ['OPEN', 'CLOSED'] &&
+         (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastFromStaff']) || request.resource.data.lastFromStaff == false));
+      allow delete: if isAdmin();
+
+      match /messages/{messageId} {
+        function enquiry() { return get(/databases/$(database)/documents/enquiries/$(enquiryId)).data; }
+        allow read: if isStaff() || (signedIn() && enquiry().patientId == request.auth.uid);
+        allow create: if request.resource.data.fromUid == request.auth.uid &&
+          request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 2000 &&
+          ((isStaff() && request.resource.data.fromStaff == true) ||
+           (signedIn() && enquiry().patientId == request.auth.uid && request.resource.data.fromStaff == false));
+        // Messages stay as written; an Admin removes them only with a deleted test patient.
+        allow update: if false;
+        allow delete: if isAdmin();
+      }
+    }
+
     // Therapy cycles (Lu-177 PSMA / DOTATATE etc.), managed by any staff member.
     match /therapyPlans/{id} {
       allow read: if isStaff() || ownsExisting();

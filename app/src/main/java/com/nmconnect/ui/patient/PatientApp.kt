@@ -95,6 +95,7 @@ private val tabs = listOf(
 )
 
 private val titles = mapOf(
+    "ask" to "Ask us a question", "enquiry" to "Your question",
     "home" to "NMConnect", "appointments" to "Your visits", "reports" to "Your reports", "more" to "More for you",
     "book" to "Book a visit", "scan" to "Scan request", "opd" to "See a doctor (OPD)", "change" to "Change your visit", "therapy" to "Your therapy",
     "documents" to "Send us documents", "followups" to "Follow-up", "followup" to "Follow-up", "language" to "Language", "doctors" to "Our doctors", "prep" to "Getting ready",
@@ -106,6 +107,7 @@ private val titles = mapOf(
 @Composable
 fun PatientApp(vm: AppViewModel) {
     val nav = rememberNavController()
+    val desk: com.nmconnect.ui.common.DeskViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val notifications by vm.notifications.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.checkReminders(context) }
@@ -121,7 +123,7 @@ fun PatientApp(vm: AppViewModel) {
     androidx.compose.runtime.LaunchedEffect(uid) { if (uid != null) vm.recordAppUsed() }
     AppFrame(vm, nav, tabs, titles, notifications.count { !it.read }, onNotifications = { nav.navigate("notifications") }) { padding ->
         NavHost(nav, startDestination = "home") {
-            composable("home") { HomeScreen(vm, nav, padding) }
+            composable("home") { HomeScreen(vm, nav, padding, desk) }
             composable("appointments") { AppointmentsScreen(vm, nav, padding) }
             composable("reports") { ReportsScreen(vm, padding) }
             composable("more") { MoreScreen(nav, padding) }
@@ -148,6 +150,8 @@ fun PatientApp(vm: AppViewModel) {
             composable("followup/{id}") { e -> com.nmconnect.ui.common.FollowUpThread(vm, padding, e.arguments?.getString("id").orEmpty(), asStaff = false) }
             composable("family") { FamilyScreen(vm, nav, padding) }
             composable("person/{id}") { e -> PersonScreen(vm, nav, padding, e.arguments?.getString("id").orEmpty()) }
+            composable("ask") { com.nmconnect.ui.common.AskUsScreen(desk, nav, padding, vm.people.collectAsStateWithLifecycle().value) }
+            composable("enquiry/{id}") { e -> com.nmconnect.ui.common.EnquiryThreadScreen(desk, padding, e.arguments?.getString("id").orEmpty(), asStaff = false) }
         }
     }
 }
@@ -187,7 +191,7 @@ private fun SoftIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, tint
 }
 
 @Composable
-private fun HomeScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues) {
+private fun HomeScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues, desk: com.nmconnect.ui.common.DeskViewModel) {
     val user by vm.user.collectAsStateWithLifecycle()
     val appts by vm.appointments.collectAsStateWithLifecycle()
     val reports by vm.reports.collectAsStateWithLifecycle()
@@ -213,6 +217,8 @@ private fun HomeScreen(vm: AppViewModel, nav: NavHostController, padding: Paddin
         }
 
         item { com.nmconnect.ui.common.UpdateBanner() }
+        item { com.nmconnect.ui.common.PatientNoticeCards(desk) }
+        item { com.nmconnect.ui.common.EnquiryReplyCards(desk, nav) }
         item { ConfirmCards(vm, nav) }
         item { FollowUpCards(vm, nav) }
         item { ConsultReplies(vm, nav) }
@@ -313,6 +319,10 @@ private fun HomeScreen(vm: AppViewModel, nav: NavHostController, padding: Paddin
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     HelpTile("Doctors & holidays", Icons.Filled.Groups, Modifier.weight(1f)) { nav.navigate("doctors") }
                     HelpTile("Call or visit us", Icons.Filled.Call, Modifier.weight(1f)) { nav.navigate("contact") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    com.nmconnect.ui.common.AskUsTile(Modifier.weight(1f)) { nav.navigate("ask") }
+                    Spacer(Modifier.weight(1f))
                 }
             }
         }

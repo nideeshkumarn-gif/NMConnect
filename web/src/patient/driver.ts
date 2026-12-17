@@ -30,6 +30,9 @@ export interface PatientDriver {
   listenMessages(consultId: string, cb: (rows: Row[]) => void, onError: (e: Error) => void): () => void;
   messagesOnce(consultId: string): Promise<Row[]>;
   addMessage(consultId: string, data: Record<string, unknown>): Promise<string>;
+  /** A subcollection such as enquiries/{id}/messages, live. */
+  listenSub(col: Collection, id: string, sub: string, cb: (rows: Row[]) => void, onError: (e: Error) => void): () => void;
+  addSub(col: Collection, id: string, sub: string, data: Record<string, unknown>): Promise<string>;
   get(col: Collection, id: string): Promise<Row | null>;
   add(col: Collection, data: Record<string, unknown>): Promise<string>;
   update(col: Collection, id: string, patch: Record<string, unknown>): Promise<void>;
@@ -158,6 +161,14 @@ export class PatientFirebaseDriver implements PatientDriver {
 
   async addMessage(consultId: string, data: Record<string, unknown>) {
     return (await addDoc(collection(this.db, "consults", consultId, "messages"), data)).id;
+  }
+
+  listenSub(col: Collection, id: string, sub: string, cb: (rows: Row[]) => void, onError: (e: Error) => void) {
+    return onSnapshot(collection(this.db, col, id, sub), (snap) => cb(snap.docs.map((d) => ({ ...d.data(), id: d.id }))), onError);
+  }
+
+  async addSub(col: Collection, id: string, sub: string, data: Record<string, unknown>) {
+    return (await addDoc(collection(this.db, col, id, sub), data)).id;
   }
 
   async get(col: Collection, id: string) {

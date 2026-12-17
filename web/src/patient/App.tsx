@@ -6,6 +6,7 @@ import { back, go, tab, useRoute } from "./router";
 import { AuthScreen } from "./screens/Auth";
 import { ConsultChat, ConsultsScreen, NewConsultScreen } from "./screens/Consult";
 import { HomeScreen } from "./screens/Home";
+import { EnquiriesScreen, EnquiryChat } from "./screens/Desk";
 import {
   AppearanceScreen, AppLockScreen, ContactScreen, DoctorsScreen, DocumentsScreen, FamilyScreen, MoreScreen, NotificationsScreen, PersonScreen,
   PrepScreen, RemindersScreen, SafetyScreen,
@@ -31,6 +32,7 @@ const TITLES: Record<string, string> = {
   otherdoctor: "See another doctor", therapy: "Your therapy", documents: "Send us documents", doctors: "Our doctors", prep: "Getting ready",
   safety: "Staying safe after", contact: "Reach us", notifications: "Messages for you", appearance: "Appearance", lock: "App lock", family: "Patients on this account",
   person: "Patient details", consults: "Teleconsultation", newconsult: "Ask a doctor", consult: "Teleconsultation", reminders: "Reminders on iPhone", privacy: "Your privacy",
+  ask: "Ask us a question", enquiry: "Your question",
 };
 
 export function App({ driver }: { driver: PatientDriver }) {
@@ -107,11 +109,13 @@ function Shell() {
     case "privacy": screen = <PrivacyScreen />; break;
     case "family": screen = <FamilyScreen />; break;
     case "person": screen = <PersonScreen key={arg} id={arg ?? "new"} />; break;
+    case "ask": screen = <EnquiriesScreen />; break;
+    case "enquiry": screen = <EnquiryChat key={arg} id={arg ?? ""} />; break;
     default: screen = <HomeScreen />;
   }
 
   return (
-    <div className={`app ${page === "consult" ? "app-chat" : ""}`}>
+    <div className={`app ${page === "consult" || page === "enquiry" ? "app-chat" : ""}`}>
       <header className="topbar">
         {isTab ? <span className="topbar-spacer" /> : (
           <button className="icon-btn" aria-label="Back" onClick={() => back()}><Icon name="back" /></button>
