@@ -481,11 +481,13 @@ private fun PlanGroupCard(vm: AppViewModel, type: ServiceType, list: List<Appoin
                 },
             ) {
                 androidx.compose.material3.Checkbox(a.id in selected, { on -> selected = if (on) selected + a.id else selected - a.id })
-                Text(
-                    listOfNotNull(a.patientName, p?.takeIf { it.age > 0 }?.let { "${it.age}${it.sex.label.first()}" }).joinToString(" · "),
-                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
+                Column(Modifier.weight(1f, fill = false)) {
+                    Text(
+                        listOfNotNull(a.patientName, p?.takeIf { it.age > 0 }?.let { "${it.age}${it.sex.label.first()}" }).joinToString(" · "),
+                        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                    LocationNote(p)
+                }
                 PatientSymbols(a, p)
             }
         }
@@ -641,6 +643,7 @@ private fun PatientsScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
                 },
                 details = {
                     p?.let { Muted(it.summary) }
+                    p?.locationText?.takeIf { it.isNotBlank() }?.let { Muted("Location: $it") }
                     servingLine(p)?.let { Muted(it) }
                     listOf(r.hospitalId, r.phone).filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.let { Muted(it.joinToString(" · ")) }
                     if (p?.addedByStaff == true && r.accountId.isBlank()) Muted("Added at reception, no app login yet")
@@ -648,11 +651,13 @@ private fun PatientsScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
                     if (scans.isEmpty()) Muted("No scan waiting or planned.")
                 },
             ) {
-                Text(
-                    listOfNotNull(r.name, p?.takeIf { it.age > 0 }?.let { "${it.age}${it.sex.label.first()}" }).joinToString(" · "),
-                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
+                Column(Modifier.weight(1f, fill = false)) {
+                    Text(
+                        listOfNotNull(r.name, p?.takeIf { it.age > 0 }?.let { "${it.age}${it.sex.label.first()}" }).joinToString(" · "),
+                        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                    LocationNote(p)
+                }
                 MobilitySymbol(p)
                 if (p?.addedByStaff == true && r.accountId.isBlank()) SymBadge(Syms.reception, SymTone.INFO, "Added at reception, no app login yet")
                 scans.take(2).forEach { a -> Box(Modifier.padding(start = 4.dp)) { PlanBadge(a, withScan = false, short = true) } }

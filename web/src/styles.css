@@ -599,6 +599,9 @@ label.check input { margin-top: 3px; }
 .one-line-rows .pl-name .link-btn { display: inline-block; padding: 0; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .one-line-rows .scan-cell { max-width: 200px; }
 .one-line-rows .one-line { max-width: 150px; }
+.one-line-rows .loc-cell { max-width: 170px; }
+.pt-loc { min-width: 110px; }
+.table .pt-loc .clip { max-width: 170px; }
 .one-line-rows td.icon-actions { display: table-cell; }
 .one-line-rows td.icon-actions > * + * { margin-left: 6px; }
 .pl-detail > td { padding-top: 0 !important; white-space: normal !important; }

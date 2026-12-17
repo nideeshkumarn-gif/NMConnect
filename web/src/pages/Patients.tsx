@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useApp, useCollection } from "../data";
 import {
   Appointment, CATEGORY_LABEL, isScan, isUnplanned, Dates, MOBILITY_LABEL, PERSON_CATEGORY_LABEL, Person, RELATION_LABEL, Rules, SERVICE_TYPES,
-  ServiceCategory, ServiceType, Source, serviceLabel,
+  ServiceCategory, ServiceType, Source, locationText, serviceLabel, shortServiceLabel,
 } from "../model";
 import { Badge, Card, Chips, IconButton, Sym, Empty, Modal, Muted, PriorityFields, ScanChips, StatusChip, shortDate, DateInput } from "../ui";
 import { ageSex } from "./PlanList";
@@ -59,8 +59,8 @@ export function PlanBadge({ a }: { a: Appointment }) {
   const st = planState(a);
   if (!st) return null;
   return st === "unplanned"
-    ? <span className="pl-badge pl-unplanned" title={`Not planned yet · ${serviceLabel(a.type)}`}>Unplanned · {serviceLabel(a.type)}</span>
-    : <span className="pl-badge pl-planned" title={`${Dates.dateTime(a.dateTime)} · ${serviceLabel(a.type)}`}>{shortDate(a.dateTime)} · {serviceLabel(a.type)}</span>;
+    ? <span className="pl-badge pl-unplanned" title={`Not planned yet · ${serviceLabel(a.type)}`}>Unplanned · {shortServiceLabel(a.type)}</span>
+    : <span className="pl-badge pl-planned" title={`${Dates.dateTime(a.dateTime)} · ${serviceLabel(a.type)}`}>{shortDate(a.dateTime)} · {shortServiceLabel(a.type)}</span>;
 }
 
 export function Patients() {
@@ -112,7 +112,7 @@ export function Patients() {
       <Card>
         {loading ? <Empty>Loading…</Empty> : shown.length === 0 ? <Empty>No patients found.</Empty> : (
           <div className="table-scroll"><table className="table dense">
-            <thead><tr><th>Name</th><th>Age</th><th>Category</th><th>Mobile / ID</th><th>Scan</th><th>Visits</th><th /></tr></thead>
+            <thead><tr><th>Name</th><th>Age</th><th>Category</th><th title="Where the patient is staying, and time to reach the hospital">Location</th><th>Mobile / ID</th><th>Scan</th><th>Visits</th><th /></tr></thead>
             <tbody>
               {shown.map((p) => {
                 const k = personKey(p);
@@ -134,6 +134,7 @@ export function Patients() {
                       <span className="clip">{PERSON_CATEGORY_LABEL[p.category]}{service && <span className="muted"> · {service}</span>}</span>
                       {unit && <span className="muted clip">{unit}</span>}
                     </td>
+                    <td className="pt-loc">{locationText(p) ? <span className="clip" title={locationText(p)}>{locationText(p)}</span> : <span className="muted" title="Residence not filled in">—</span>}</td>
                     <td className="nowrap">{p.mobile}{p.hospitalId && <span className="muted clip">{p.hospitalId}</span>}</td>
                     <td className="pt-scan">{scans.map((a) => <div key={a.id}><PlanBadge a={a} /></div>)}</td>
                     <td>
@@ -150,7 +151,7 @@ export function Patients() {
                   </tr>,
                   open === k && (
                     <tr key={k + "h"} className="row-sub">
-                      <td colSpan={7}>
+                      <td colSpan={8}>
                         {history.length === 0 ? <Muted>No appointments yet.</Muted> : history.map((a) => (
                           <div key={a.id} className="hist">
                             <span className="nowrap">{a.dateTime ? Dates.dateTime(a.dateTime) : "Date not planned yet"}</span>

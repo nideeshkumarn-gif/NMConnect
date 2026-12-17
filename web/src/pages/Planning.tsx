@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useApp, useCollection } from "../data";
 import {
   Appointment, CATEGORY_LABEL, Dates, OpenSlot, Rules, SERVICE_TYPES, ServiceType, Source, byPriority, dayKind, isScan, isUnplanned,
-  isUrgent, scanDayFor, serviceLabel, slotRecipients,
+  isUrgent, locationText, scanDayFor, serviceLabel, slotRecipients,
 } from "../model";
 import { Badge, Card, Empty, IconButton, Modal, Muted, OpenFileButton, PriorityFields, PriorityTag, ScanKindTag, Section, Sym, TimeSelect, shortDate , ask, DateInput } from "../ui";
 import { PlanningCalendar } from "./Calendar";
@@ -253,7 +253,7 @@ function Group({ type, list, date, setDate, onCalendar }: {
                 onChange={(e) => setSelected(new Set(e.target.checked ? list.map((a) => a.id) : []))}
               />
             </th>
-            <th>Patient</th><th>Requested</th><th>Notes</th><th />
+            <th>Patient</th><th title="Where the patient is staying, and time to reach the hospital">Location</th><th>Requested</th><th>Notes</th><th />
           </tr>
         </thead>
         <tbody>
@@ -265,6 +265,7 @@ function Group({ type, list, date, setDate, onCalendar }: {
                 <PriorityTag a={a} icons />
                 {(() => { const p = people.find((x) => x.id && x.id === a.personId); return p ? <MobilityChip m={p.mobility} icon /> : null; })()}
               </td>
+              <td>{(() => { const loc = locationText(people.find((x) => x.id && x.id === a.personId)); return loc ? <span className="one-line loc-cell" title={loc}>{loc}</span> : <span className="muted" title="Residence not filled in">—</span>; })()}</td>
               <td className="nowrap">{a.createdAt ? shortDate(a.createdAt) : ""}</td>
               <td>{a.notes ? <span className="one-line muted" title={a.notes}>{a.notes}</span> : null}</td>
               <td className="actions nowrap icon-actions">
