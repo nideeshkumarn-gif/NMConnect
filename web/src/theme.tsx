@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 export type Mode = "system" | "light" | "dark";
 export const ACCENTS = {
@@ -10,8 +10,9 @@ export const ACCENTS = {
 export type Accent = keyof typeof ACCENTS;
 
 const media = window.matchMedia("(prefers-color-scheme: dark)");
+// Light until the user picks otherwise in the picker (not the computer's dark mode).
 const load = () => ({
-  mode: (localStorage.getItem("nm.mode") as Mode) || "system",
+  mode: (localStorage.getItem("nm.mode") as Mode) || "light",
   accent: (localStorage.getItem("nm.accent") as Accent) || "terracotta",
 });
 
@@ -28,12 +29,14 @@ export function initTheme() {
 }
 
 export function ThemePicker() {
-  const [t, setT] = useState(load);
-  useEffect(() => {
-    localStorage.setItem("nm.mode", t.mode);
-    localStorage.setItem("nm.accent", t.accent);
-    apply(t);
-  }, [t]);
+  const [t, setTheme] = useState(load);
+  // Saved only when the user taps a choice, so opening the picker never fixes a mode they did not pick.
+  const setT = (next: typeof t) => {
+    if (next.mode !== t.mode) localStorage.setItem("nm.mode", next.mode);
+    if (next.accent !== t.accent) localStorage.setItem("nm.accent", next.accent);
+    setTheme(next);
+    apply(next);
+  };
   return (
     <div className="theme-picker">
       <span className="theme-label">Mode</span>
