@@ -126,6 +126,11 @@ interface Repository {
     suspend fun askForFollowUp(appointment: Appointment, message: String = Messages.FOLLOW_UP_DEFAULT): Result<Unit>
     /** Staff: saves the patient's details and the scan details; links a new profile to the appointment if it had none. */
     suspend fun saveScanDetails(appointment: Appointment, person: Person): Result<Unit>
+    /**
+     * Staff: attach a requisition form to a scan request that is already on the list, e.g. one added on the web
+     * dashboard without a form, or a clearer copy of the form. The earlier file, if any, is kept.
+     */
+    suspend fun attachRequisition(appointment: Appointment, requisition: LocalFile): Result<Unit>
     /** Staff: adds a patient for a scan by hand (an app patient's profile, or a new patient without the app). */
     suspend fun addScanPatient(person: Person, appointment: Appointment, requisition: LocalFile? = null): Result<Unit>
     /** Staff: moves a planned appointment to another day and tells the patient gently. */

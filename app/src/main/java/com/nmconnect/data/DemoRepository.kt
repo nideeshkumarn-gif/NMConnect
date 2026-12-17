@@ -529,6 +529,12 @@ class DemoRepository : Repository {
         return Result.success(Unit)
     }
 
+    override suspend fun attachRequisition(appointment: Appointment, requisition: LocalFile): Result<Unit> {
+        val url = keep(requisition)
+        appointments.update { l -> l.map { if (it.id == appointment.id) it.copy(requisitionUrl = url, requisitionName = requisition.name) else it } }
+        return Result.success(Unit)
+    }
+
     override suspend fun addScanPatient(person: Person, appointment: Appointment, requisition: LocalFile?): Result<Unit> {
         if (appointment.isPlanned) Rules.validateDate(appointment.dateTime, holidays.value)?.let { return Result.failure(IllegalArgumentException(it)) }
         val p = if (person.id.isBlank()) person.copy(id = id(), accountId = "", addedByStaff = true, createdAt = now()) else person

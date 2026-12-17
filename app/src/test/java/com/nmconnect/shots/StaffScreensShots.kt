@@ -237,4 +237,19 @@ class StaffScreensShots {
     }
 
     @Test fun addPatient() { open("Patients"); tap("+ Add patient"); shot("18-add-patient") }
+
+    /** A waiting scan with no form (e.g. added on the web): "Add requisition" opens its details at the form section. */
+    @Test fun addRequisition() {
+        open("Planning")
+        runCatching {
+            val lines = rule.onAllNodes(hasText("⠿", substring = true) and hasClickAction()).fetchSemanticsNodes().size
+            for (i in 0 until lines) {
+                rule.onAllNodes(hasText("⠿", substring = true) and hasClickAction())[i].performClick(); rule.waitForIdle()
+                if (rule.onAllNodes(hasText("Add requisition") and hasClickAction()).fetchSemanticsNodes().isNotEmpty()) break
+            }
+            tap("Add requisition")
+            rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("No requisition form yet."))
+        }.onFailure { println("addRequisition: $it") }
+        shot("27-add-requisition")
+    }
 }

@@ -206,6 +206,7 @@ fun PlanPatientRow(
         ActionRow {
             actions()
             if (a.requisitionUrl.isNotBlank()) RowAction("Requisition") { vm.openFile(context, a.requisitionUrl) }
+            else if (onDetails != null) RowAction("Add requisition", onClick = onDetails)
             NotesButton(a)
             if (onDetails != null) RowAction(if (missing.isEmpty()) "Edit details" else "Fill details", onClick = onDetails)
         }
