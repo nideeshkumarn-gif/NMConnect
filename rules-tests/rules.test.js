@@ -247,6 +247,11 @@ describe("staff", () => {
     await assertFails(addDoc(collection(db, "auditLog"), { action: "VIEW_FILE", byUid: "someoneElse", at: serverTimestamp() }));
     await assertFails(addDoc(collection(db, "auditLog"), { action: "VIEW_FILE", byUid: STAFF, at: 12345 }));
     await assertFails(addDoc(collection(db, "auditLog"), { action: "ANYTHING", byUid: STAFF, at: serverTimestamp() }));
+    for (const action of ["ADD_PATIENT", "BOOK", "WAITLIST", "CHANGE_DATE", "CHANGE_TIME", "UNPLAN", "CANCEL", "STATUS", "ANSWER_REQUEST"]) {
+      await assertSucceeds(addDoc(collection(db, "auditLog"), { action, byUid: STAFF, byName: "Dr Staff", at: serverTimestamp(), detail: "Asha Roy: Bone scan on 18/12/2026, 9:30 AM" }));
+      // A patient can't write in the log, even about their own visit.
+      await assertFails(addDoc(collection(as(P1), "auditLog"), { action, byUid: P1, byName: "Patient", at: serverTimestamp() }));
+    }
     await assertFails(updateDoc(doc(db, "auditLog", "l1"), { action: "EXPORT_LIST" }));
     await assertFails(deleteDoc(doc(db, "auditLog", "l1")));
     await assertFails(getDocs(collection(db, "auditLog"))); // only an Admin reads the log

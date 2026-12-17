@@ -422,6 +422,15 @@ class FirebaseRepository : Repository {
         col("auditLog").add(data)
     }
 
+    override fun auditLog(max: Int): Flow<List<AuditEntry>> =
+        listen(col("auditLog").orderBy("at", Query.Direction.DESCENDING).limit(max.toLong())) {
+            AuditEntry(
+                id = it.id, action = it.str("action"), byUid = it.str("byUid"), byName = it.str("byName"),
+                at = it.getTimestamp("at")?.toDate()?.time ?: 0L, fileName = it.str("fileName"),
+                patientId = it.str("patientId"), detail = it.str("detail"),
+            )
+        }
+
     override suspend fun uploadDocument(user: UserProfile, kind: DocKind, file: LocalFile, note: String): Result<Unit> = runCatching {
         val url = saveFile(user.uid, file)
         val ref = col("documents").document()

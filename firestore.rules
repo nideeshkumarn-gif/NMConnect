@@ -281,13 +281,15 @@ service cloud.firestore {
       }
     }
 
-    // Audit log: who on the staff opened or exported patient files and lists, or corrected a patient's details. Append-only:
+    // Audit log: who on the staff opened or exported patient files and lists, corrected a patient's details, added a patient,
+    // or gave, moved, took off or cancelled an appointment, changed a visit's status or answered a request. Append-only:
     // staff add entries in their own name with the server's time; nobody can change or delete them.
     match /auditLog/{id} {
       allow read: if isAdmin();
       allow create: if isStaff() && request.resource.data.byUid == request.auth.uid &&
         request.resource.data.at == request.time &&
-        request.resource.data.action in ['VIEW_FILE', 'EXPORT_WORKLIST', 'PRINT_SCHEDULE', 'EXPORT_LIST', 'STAFF_CHANGE', 'NOTIFY_SLOT', 'LINK_PATIENT', 'UNLINK_PATIENT', 'EDIT_PATIENT', 'FDG_SETTINGS', 'DELETE_PATIENT', 'DELETE_STAFF'] &&
+        request.resource.data.action in ['VIEW_FILE', 'EXPORT_WORKLIST', 'PRINT_SCHEDULE', 'EXPORT_LIST', 'STAFF_CHANGE', 'NOTIFY_SLOT', 'LINK_PATIENT', 'UNLINK_PATIENT', 'EDIT_PATIENT', 'FDG_SETTINGS', 'DELETE_PATIENT', 'DELETE_STAFF',
+          'ADD_PATIENT', 'BOOK', 'WAITLIST', 'CHANGE_DATE', 'CHANGE_TIME', 'UNPLAN', 'CANCEL', 'STATUS', 'ANSWER_REQUEST'] &&
         request.resource.data.keys().hasOnly(['action', 'byUid', 'byName', 'at', 'fileRef', 'fileName', 'patientId', 'detail']);
       allow update, delete: if false;
     }
