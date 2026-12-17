@@ -236,7 +236,15 @@ private fun AuthScreen(vm: AppViewModel) {
         when {
             !isPatientApp -> StaffEmailSignIn(vm, busy)
             com.nmconnect.BuildConfig.PATIENT_PHONE_LOGIN -> PatientPhoneSignIn(vm, step, busy)
-            else -> PatientEmailSignIn(vm, busy)
+            else -> {
+                val googleName by vm.googleNewName.collectAsStateWithLifecycle()
+                val newWithGoogle = googleName
+                if (newWithGoogle != null) com.nmconnect.ui.common.GoogleProfileStep(vm, busy, newWithGoogle)
+                else {
+                    PatientEmailSignIn(vm, busy)
+                    com.nmconnect.ui.common.GoogleSignInButton(vm, busy)
+                }
+            }
         }
 
         message?.let { Text(it, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center) }

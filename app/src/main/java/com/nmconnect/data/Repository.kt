@@ -34,6 +34,13 @@ interface Repository {
     suspend fun verifyOtp(code: String): Result<UserProfile?>
     suspend fun completePatientProfile(name: String, hospitalId: String): Result<UserProfile>
 
+    // Google sign-in (patient app). signInWithGoogle returns null for a new patient, who then
+    // gives their name and mobile number (completeGoogleProfile). Demo mode has no Google sign-in.
+    suspend fun signInWithGoogle(idToken: String): Result<UserProfile?> =
+        Result.failure(UnsupportedOperationException("Google sign-in isn't available in this version."))
+    suspend fun completeGoogleProfile(person: Person): Result<UserProfile> =
+        Result.failure(UnsupportedOperationException("Google sign-in isn't available in this version."))
+
     fun appointments(user: UserProfile): Flow<List<Appointment>>
     /** One fresh read of the user's appointments, for background reminders. */
     suspend fun appointmentsOnce(user: UserProfile): List<Appointment> = appointments(user).first()

@@ -3,6 +3,7 @@ import { mobile10 } from "../mobile";
 import {
   browserLocalPersistence, createUserWithEmailAndPassword, getAuth, indexedDBLocalPersistence, initializeAuth,
   onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signOut,
+  GoogleAuthProvider, getRedirectResult, signInWithPopup, signInWithRedirect,
 } from "firebase/auth";
 import {
   Bytes, addDoc, collection, doc, getDoc, getDocs, initializeFirestore, onSnapshot, orderBy, persistentLocalCache, query, terminate, clearIndexedDbPersistence, setDoc,
@@ -26,6 +27,13 @@ export interface PatientDriver {
   register(email: string, password: string, person: Omit<Person, "id" | "accountId" | "createdAt">): Promise<UserProfile>;
   signOut(): Promise<void>;
   sendPasswordReset(email: string): Promise<void>;
+  /** "Continue with Google" (live app only). Resolves null for a new patient, who then gives their name and mobile. */
+  signInWithGoogle?(): Promise<UserProfile | null>;
+  /** A Google sign-in that still needs the patient's name and mobile (after a redirect, or a sign-up left half done). */
+  googleWaiting?(): Promise<GoogleNewcomer | null>;
+  completeGoogleProfile?(person: Omit<Person, "id" | "accountId" | "createdAt">): Promise<UserProfile>;
+  /** "Not now" on the Google sign-up step: signs the Google account out again. */
+  cancelGoogle?(): Promise<void>;
   listen(col: Collection, cb: (rows: Row[]) => void, onError: (e: Error) => void, filter?: Where): () => void;
   listenMessages(consultId: string, cb: (rows: Row[]) => void, onError: (e: Error) => void): () => void;
   messagesOnce(consultId: string): Promise<Row[]>;
@@ -40,6 +48,8 @@ export interface PatientDriver {
   saveFile(patientId: string, file: LocalFile): Promise<string>;
   fetchFile(ref: string): Promise<LocalFile>;
 }
+
+export type GoogleNewcomer = { name: string; email: string };
 
 const CHUNK_BYTES = 700 * 1024; // same as the Android app
 const CLEAR_FLAG = "nmp.clearCacheOnStart";
@@ -120,6 +130,61 @@ export class PatientFirebaseDriver implements PatientDriver {
     await setDoc(doc(this.db, "users", profile.uid), { ...profile });
     await addDoc(collection(this.db, "people"), { ...person, accountId: profile.uid, createdAt: Date.now() });
     return profile;
+  }
+
+  // ---------- Google sign-in (patients) ----------
+  private googleUser() {
+    const u = this.auth.currentUser;
+    return u && u.providerData.some((p) => p.providerId === "google.com") ? u : null;
+  }
+
+  private async patientOrNull(uid: string) {
+    const p = await this.profile(uid);
+    if (p && p.role !== "PATIENT") {
+      await signOut(this.auth);
+      throw new Error(NOT_PATIENT);
+    }
+    return p;
+  }
+
+  async signInWithGoogle(): Promise<UserProfile | null> {
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: "select_account" });
+    try {
+      const res = await signInWithPopup(this.auth, provider);
+      return await this.patientOrNull(res.user.uid);
+    } catch (e) {
+      const code = (e as { code?: string }).code ?? "";
+      // Home-screen apps and some browsers can't open a pop-up: go to Google's page and come back instead.
+      if (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment") {
+        await signInWithRedirect(this.auth, provider);
+        return new Promise<never>(() => undefined); // the page is leaving for Google
+      }
+      throw e;
+    }
+  }
+
+  async googleWaiting(): Promise<GoogleNewcomer | null> {
+    await getRedirectResult(this.auth); // shows a failed return from Google's page as an error
+    await this.auth.authStateReady();
+    const u = this.googleUser();
+    if (!u || (await this.patientOrNull(u.uid))) return null;
+    return { name: u.displayName ?? "", email: u.email ?? "" };
+  }
+
+  async completeGoogleProfile(person: Omit<Person, "id" | "accountId" | "createdAt">) {
+    const u = this.googleUser();
+    if (!u) throw new Error("Please sign in with Google again.");
+    const profile: UserProfile = {
+      uid: u.uid, name: person.name, email: u.email ?? "", phone: person.mobile, role: "PATIENT", hospitalId: person.hospitalId,
+    };
+    await setDoc(doc(this.db, "users", profile.uid), { ...profile });
+    await addDoc(collection(this.db, "people"), { ...person, accountId: profile.uid, createdAt: Date.now() });
+    return profile;
+  }
+
+  async cancelGoogle() {
+    await signOut(this.auth);
   }
 
   /** Signs out and wipes this phone's offline copy of the patient's data, then starts the app afresh. */
