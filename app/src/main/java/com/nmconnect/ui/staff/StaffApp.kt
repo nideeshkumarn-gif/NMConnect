@@ -104,6 +104,7 @@ private val titles = mapOf(
     "team" to "Team board", "post" to "Team board", "notes" to "Staff notes", "staffnotes" to "Staff notes",
     "staffadmin" to "Staff & roles", "storage" to "Storage & archive", "stats" to "Statistics", "fdgsettings" to "FDG planning", "password" to "Change password",
     "accesslog" to "Access log",
+    "testitems" to "Remove test items",
 )
 
 @Composable
@@ -159,6 +160,7 @@ fun StaffApp(vm: AppViewModel) {
             composable("staffadmin") { StaffAdminScreen(team, padding) }
             composable("storage") { StorageScreen(vm, padding) }
             composable("accesslog") { AccessLogScreen(vm, padding) }
+            composable("testitems") { TestItemsScreen(vm, padding) }
             composable("fdgsettings") { FdgSettingsScreen(vm, padding) }
             composable("stats") { StatisticsScreen(vm, padding) }
             composable("password") { com.nmconnect.ui.common.ChangePasswordScreen(vm, vm.user.value?.email.orEmpty(), padding) }
@@ -850,6 +852,13 @@ private fun ManageScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
                 headlineContent = { Text("Access log") },
                 supportingContent = { Text("Who added a patient, gave, moved or cancelled an appointment, or opened a file, with the date and time") },
                 modifier = Modifier.clickable { nav.navigate("accesslog") },
+            )
+        }
+        if (user?.admin == true) item {
+            androidx.compose.material3.ListItem(
+                headlineContent = { Text("Remove test items") },
+                supportingContent = { Text("Delete notices, patient questions, teleconsultations, follow-up questions and team posts made while testing") },
+                modifier = Modifier.clickable { nav.navigate("testitems") },
             )
         }
         item {

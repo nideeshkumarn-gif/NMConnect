@@ -172,6 +172,7 @@ label.check { display: flex; gap: 8px; align-items: center; font-size: 0.9rem; c
 /* Theme picker */
 .theme-picker { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 12px 16px; justify-items: start; }
 .theme-label { color: var(--muted); font-size: 0.9rem; }
+.test-kinds { flex-wrap: wrap; margin: 10px 0; }
 .seg-sm { display: inline-flex; background: var(--surface-2); border-radius: 10px; padding: 3px; gap: 2px; }
 .seg-sm button { background: transparent; border: none; color: var(--muted); padding: 4px 10px; border-radius: 8px; font-size: 0.84rem; }
 .seg-sm button:hover:not(:disabled) { background: var(--surface); border: none; }
