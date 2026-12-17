@@ -1002,18 +1002,22 @@ private fun PersonScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
         category = self?.category ?: com.nmconnect.data.PersonCategory.SERVICE,
         servingName = self?.servingName.orEmpty(), servingRank = self?.servingRank.orEmpty(),
         relation = com.nmconnect.data.Relation.SPOUSE, mobile = user?.phone.orEmpty(),
+        sex = com.nmconnect.data.Names.sexFor(com.nmconnect.data.Relation.SPOUSE, self?.category ?: com.nmconnect.data.PersonCategory.SERVICE)
+            ?: com.nmconnect.data.Sex.MALE,
     )
     val form = com.nmconnect.ui.common.rememberPersonForm(initial, id + (existing != null))
     Screen(padding) {
         item { com.nmconnect.ui.common.PersonFields(form) }
         item {
             Button(
-                enabled = !busy && form.isValid,
-                onClick = { vm.savePerson(form.build()) { nav.popBackStack() } },
+                enabled = !busy,
+                onClick = { if (form.check()) vm.savePerson(form.build()) { nav.popBackStack() } },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(if (id == "new") "Add patient" else "Save") }
         }
-        if (!form.isValid) item { Muted("Please fill in the name, age, a 10-digit mobile number" + if (form.isMilitary) ", and the serving person's name." else ".") }
+        if (form.showMissing && !form.isValid) item {
+            Text(com.nmconnect.ui.common.FILL_RED_BOXES, color = MaterialTheme.colorScheme.error)
+        }
     }
 }
 

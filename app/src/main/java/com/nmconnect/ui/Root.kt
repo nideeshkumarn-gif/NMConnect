@@ -261,6 +261,7 @@ private fun PatientPhoneSignIn(vm: AppViewModel, step: AppViewModel.PhoneStep, b
     var name by rememberSaveable { mutableStateOf("") }
     var hospitalId by rememberSaveable { mutableStateOf("") }
     var consent by rememberSaveable { mutableStateOf(false) }
+    var triedProfile by rememberSaveable { mutableStateOf(false) }
 
     when (step) {
         AppViewModel.PhoneStep.PHONE -> {
@@ -289,15 +290,17 @@ private fun PatientPhoneSignIn(vm: AppViewModel, step: AppViewModel.PhoneStep, b
             }
         }
         AppViewModel.PhoneStep.PROFILE -> {
-            OutlinedTextField(name, { name = it }, label = { Text("Your name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(name, { name = com.nmconnect.data.Names.titleCase(it) }, label = { Text("Your name") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                isError = triedProfile && name.isBlank(), supportingText = if (triedProfile && name.isBlank()) { { Text("Please enter your name.") } } else null)
             OutlinedTextField(hospitalId, { hospitalId = it }, label = { Text("Hospital ID / UHID (if you have one)") },
                 modifier = Modifier.fillMaxWidth(), singleLine = true)
             com.nmconnect.ui.common.PrivacyConsentRow(consent) { consent = it }
             Button(
-                onClick = { vm.completeProfile(name.trim(), hospitalId.trim()) },
-                enabled = !busy && consent && name.isNotBlank(),
+                onClick = { triedProfile = true; if (consent && name.isNotBlank()) vm.completeProfile(name.trim(), hospitalId.trim()) },
+                enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Get started") }
+            if (triedProfile && !consent) Text(com.nmconnect.ui.common.TICK_TO_AGREE, color = MaterialTheme.colorScheme.error)
         }
     }
 }
@@ -311,16 +314,20 @@ private fun PatientEmailSignIn(vm: AppViewModel, busy: Boolean) {
     var password by rememberSaveable { mutableStateOf("") }
     var consent by rememberSaveable { mutableStateOf(false) }
     var showReset by rememberSaveable { mutableStateOf(false) }
+    var tried by rememberSaveable { mutableStateOf(false) }
 
     if (registering) {
-        OutlinedTextField(name, { name = it }, label = { Text("Your name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(name, { name = com.nmconnect.data.Names.titleCase(it) }, label = { Text("Your name") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+            isError = tried && name.isBlank(), supportingText = if (tried && name.isBlank()) { { Text("Please enter your name.") } } else null)
+        val mobileRed = com.nmconnect.data.Mobile.isBad(mobile) || (tried && !com.nmconnect.data.Mobile.isValid(mobile))
         OutlinedTextField(mobile, { mobile = com.nmconnect.data.Mobile.typed(it) }, label = { Text("Mobile number (10 digits)") },
             modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            isError = com.nmconnect.data.Mobile.isBad(mobile),
-            supportingText = { if (com.nmconnect.data.Mobile.isBad(mobile)) Text(com.nmconnect.data.Mobile.problem(mobile)) })
+            isError = mobileRed,
+            supportingText = if (mobileRed) { { Text(com.nmconnect.data.Mobile.problem(mobile)) } } else null)
         Muted("That's all for now. You can add the patient's details, and family members, after signing in.")
     }
     OutlinedTextField(email, { email = it }, label = { Text("Email") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+        isError = registering && tried && email.isBlank(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
     PasswordField(password, { password = it }, if (registering) "Choose a password (8+ characters, letters and a number)" else "Password")
     val pwHint = if (registering && password.isNotEmpty()) com.nmconnect.ui.common.Passwords.hint(password, email) else null
@@ -329,10 +336,21 @@ private fun PatientEmailSignIn(vm: AppViewModel, busy: Boolean) {
     if (registering) {
         com.nmconnect.ui.common.PrivacyConsentRow(consent) { consent = it }
         Button(
-            onClick = { vm.register(email.trim(), password, com.nmconnect.data.Person(name = name.trim(), mobile = com.nmconnect.data.Mobile.ten(mobile))) },
-            enabled = !busy && consent && name.isNotBlank() && com.nmconnect.data.Mobile.isValid(mobile) && email.isNotBlank() && com.nmconnect.ui.common.Passwords.hint(password, email) == null,
+            onClick = {
+                tried = true
+                val ok = consent && name.isNotBlank() && com.nmconnect.data.Mobile.isValid(mobile) && email.isNotBlank() &&
+                    com.nmconnect.ui.common.Passwords.hint(password, email) == null
+                if (ok) vm.register(email.trim(), password, com.nmconnect.data.Person(name = name.trim(), mobile = com.nmconnect.data.Mobile.ten(mobile)))
+            },
+            enabled = !busy,
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Create my account") }
+        if (tried) {
+            val pwProblem = com.nmconnect.ui.common.Passwords.hint(password, email)
+            if (name.isBlank() || !com.nmconnect.data.Mobile.isValid(mobile) || email.isBlank()) Text(com.nmconnect.ui.common.FILL_RED_BOXES, color = MaterialTheme.colorScheme.error)
+            if (pwProblem != null) Text(pwProblem, color = MaterialTheme.colorScheme.error)
+            if (!consent) Text(com.nmconnect.ui.common.TICK_TO_AGREE, color = MaterialTheme.colorScheme.error)
+        }
         TextButton(onClick = { vm.setRegistering(false) }) { Text("I already have an account") }
     } else {
         androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {

@@ -129,7 +129,7 @@ fun ScanFields(f: ScanForm, type: ServiceType, askWhere: Boolean = true) {
         }
         OutlinedTextField(f.diagnosis, { f.diagnosis = it }, label = { Text("Diagnosis") }, modifier = Modifier.fillMaxWidth())
         ComboField("Indication", f.indication, ReporterLists.indications(type)) { f.indication = it }
-        OutlinedTextField(f.referrerName, { f.referrerName = it }, label = { Text("Referring doctor") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(f.referrerName, { f.referrerName = com.nmconnect.data.Names.titleCase(it) }, label = { Text("Referring doctor") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ComboField("Referrer rank", f.referrerRank, ReporterLists.referrerRanks, Modifier.weight(1f)) { f.referrerRank = it }
             OutlinedTextField(f.previousScanId, { f.previousScanId = it }, label = { Text("Previous scan ID") }, singleLine = true, modifier = Modifier.weight(1f))
