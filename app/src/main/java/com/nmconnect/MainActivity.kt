@@ -1,6 +1,7 @@
 package com.nmconnect
 
 import android.app.KeyguardManager
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
@@ -130,10 +131,35 @@ class MainActivity : ComponentActivity() {
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 
-    /** Shows the phone's own lock screen (PIN, pattern, password or fingerprint). */
+    /**
+     * Asks for the fingerprint first (Android 11 and newer), with the phone's PIN, pattern or password as the
+     * fallback. Older phones show the phone's own lock screen.
+     */
     @Suppress("DEPRECATION")
     private fun askToUnlock() {
         if (unlocking) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val auth = android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            val started = runCatching {
+                android.hardware.biometrics.BiometricPrompt.Builder(this)
+                    .setTitle("NMConnect is locked")
+                    .setSubtitle(if (SecuritySettings.isStaffApp) "Unlock to see patients' details" else "Unlock to see your visits and reports")
+                    .setAllowedAuthenticators(auth)
+                    .build()
+                    .authenticate(android.os.CancellationSignal(), mainExecutor, object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+                        override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult) {
+                            unlocking = false
+                            locked.value = false
+                        }
+
+                        override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                            unlocking = false // stays locked; the Unlock button asks again
+                        }
+                    })
+            }.isSuccess
+            if (started) { unlocking = true; return }
+        }
         val km = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
         val intent = km.createConfirmDeviceCredentialIntent("NMConnect is locked", "Unlock to see patients' details")
         if (intent == null) { locked.value = false; return } // no screen lock on this phone any more
@@ -153,7 +179,7 @@ private fun LockScreen(onUnlock: () -> Unit) {
             com.nmconnect.ui.common.CareIllustration(Modifier.size(96.dp))
             Text("NMConnect is locked", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
             Text(
-                "Use your phone's PIN, pattern or fingerprint to open it. This keeps " +
+                "Use your fingerprint, or the phone's PIN or pattern, to open it. This keeps " +
                     (if (SecuritySettings.isStaffApp) "patients' details" else "your visits and reports") + " private.",
                 style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
             )

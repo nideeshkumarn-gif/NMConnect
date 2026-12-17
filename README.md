@@ -29,6 +29,13 @@ so what staff do (confirm, reschedule, publish a report) shows up for the patien
 - **Schedule therapy** or scans for a patient
 - Set **doctor availability** and notes, add or remove **holidays** (patients are notified)
 
+## Fingerprint sign-in
+- **Android (patient and staff apps):** after signing in with the password, the app offers "Sign in with your fingerprint
+  next time?". The password is then kept on that phone only, locked by a key in the phone's secure hardware that opens
+  only with a fingerprint. Adding or removing a fingerprint on the phone switches it off. Settings → Appearance turns it
+  on or off. Needs Android 10 or newer. The app lock also asks for the fingerprint first (Android 11 and newer).
+- **iPhone (web app):** with the app lock's PIN on, More → App lock can add Face ID / Touch ID to open it.
+
 ## Two apps
 - **NMConnect** for patients (patient login only), shared by QR code: see [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md)
 - **NMConnect Staff** for department phones (staff login only)

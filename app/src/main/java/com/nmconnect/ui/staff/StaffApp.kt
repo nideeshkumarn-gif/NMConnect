@@ -145,7 +145,7 @@ fun StaffApp(vm: AppViewModel) {
             composable("report/{id}") { e -> PublishReportScreen(vm, nav, padding, e.arguments?.getString("id").orEmpty()) }
             composable("schedule/{uid}") { e -> ScheduleScreen(vm, nav, padding, e.arguments?.getString("uid").orEmpty()) }
             composable("notifications") { NotificationsScreen(vm, padding) { link -> nav.navigate(link) } }
-            composable("appearance") { com.nmconnect.ui.AppearanceScreen(padding) }
+            composable("appearance") { com.nmconnect.ui.AppearanceScreen(padding, vm) }
             composable("team") { TeamBoardScreen(team, nav, padding) }
             composable("post/{id}") { e -> TeamPostScreen(team, nav, padding, e.arguments?.getString("id").orEmpty()) }
             composable("notes/{id}") { e -> PatientNotesScreen(vm, team, padding, e.arguments?.getString("id").orEmpty()) }

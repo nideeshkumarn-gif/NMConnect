@@ -116,9 +116,45 @@ class AppViewModel : ViewModel() {
 
     private fun me(): UserProfile = user.value ?: error("Not signed in")
 
-    fun signIn(email: String, password: String) = act(null) { repo.signIn(email, password) }
+    fun signIn(email: String, password: String) = act(null, { _fingerprintOffer.value = email.trim() to password }) { repo.signIn(email, password) }
+
+    /**
+     * After a password sign-in, the email and password wait here (in memory only) until the person answers
+     * "Sign in with your fingerprint next time?". Cleared on sign-out.
+     */
+    private val _fingerprintOffer = MutableStateFlow<Pair<String, String>?>(null)
+    val fingerprintOffer = _fingerprintOffer.asStateFlow()
+    fun clearFingerprintOffer() { _fingerprintOffer.value = null }
+
+    /** Signs in with the email and password opened by the fingerprint. A changed password turns fingerprint sign-in off. */
+    fun signInWithFingerprint(email: String, password: String) {
+        viewModelScope.launch {
+            _busy.value = true
+            val r = repo.signIn(email, password)
+            _busy.value = false
+            r.onFailure { e ->
+                val name = e::class.java.simpleName
+                if ("InvalidCredentials" in name || "InvalidUser" in name) {
+                    com.nmconnect.ui.common.FingerprintSignIn.forget()
+                    _message.value = "Your password has changed since fingerprint sign-in was turned on. Please sign in with your password; the app will offer the fingerprint again."
+                } else _message.value = friendly(e)
+            }
+        }
+    }
+
+    /** Settings: checks the password before fingerprint sign-in is turned on. */
+    fun checkPassword(password: String, onOk: () -> Unit) = act(null, onOk) { repo.verifyPassword(password) }
+
     fun changePassword(current: String, new: String, onDone: () -> Unit) =
-        act("Your password is changed. Use the new one next time you sign in.", onDone) { repo.changePassword(current, new) }
+        act("Your password is changed. Use the new one next time you sign in.", {
+            // A fingerprint sign-in saved with the old password would no longer work: offer it again with the new one.
+            val email = user.value?.email.orEmpty()
+            if (email.isNotBlank() && com.nmconnect.ui.common.FingerprintSignIn.savedEmail.value.equals(email, ignoreCase = true)) {
+                com.nmconnect.ui.common.FingerprintSignIn.forget()
+                _fingerprintOffer.value = email to new
+            }
+            onDone()
+        }) { repo.changePassword(current, new) }
     /** Set when the patient ticks the privacy box at sign-up, so the app doesn't ask again straight after. */
     var agreedAtSignUp = false
         private set
@@ -138,7 +174,7 @@ class AppViewModel : ViewModel() {
     /** Patient app start: tells staff this patient uses the Android app (it alerts them when a report is ready). */
     fun recordAppUsed() { viewModelScope.launch { repo.recordAppUsed("ANDROID") } }
 
-    fun signOut() = viewModelScope.launch { agreedAtSignUp = false; repo.signOut(); _phoneStep.value = PhoneStep.PHONE }
+    fun signOut() = viewModelScope.launch { agreedAtSignUp = false; _fingerprintOffer.value = null; repo.signOut(); _phoneStep.value = PhoneStep.PHONE }
 
     // ----- Mobile number sign-in -----
     enum class PhoneStep { PHONE, CODE, PROFILE }

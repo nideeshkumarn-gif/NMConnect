@@ -141,7 +141,7 @@ fun PatientApp(vm: AppViewModel) {
             composable("safety") { SafetyScreen(padding) }
             composable("contact") { ContactScreen(padding) }
             composable("notifications") { NotificationsScreen(vm, padding) }
-            composable("appearance") { com.nmconnect.ui.AppearanceScreen(padding) }
+            composable("appearance") { com.nmconnect.ui.AppearanceScreen(padding, vm) }
             composable("privacy") { PrivacyScreen(padding) }
             composable("language") { LanguageScreen(padding) }
             composable("followups") { FollowUpsListScreen(vm, nav, padding) }
