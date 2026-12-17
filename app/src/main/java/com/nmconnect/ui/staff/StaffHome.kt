@@ -184,9 +184,7 @@ fun PlanPatientRow(
         Text((leading?.let { "$it · " } ?: "") + a.patientName, fontWeight = FontWeight.SemiBold)
         p?.takeIf { it.id.isNotEmpty() }?.let { Muted("${it.sex.label}, ${it.age} y" + if (it.mobile.isNotBlank()) " · ${it.mobile}" else "") }
         servingLine(p)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-        if (a.source == PatientSource.OPD && p != null && (p.residence.isNotBlank() || p.travelTime.isNotBlank()))
-            Muted(listOfNotNull(p.residence.takeIf { it.isNotBlank() }?.let { "Staying at $it" },
-                p.travelTime.takeIf { it.isNotBlank() }?.let { "about $it to reach" }).joinToString(" · "))
+        p?.locationText?.takeIf { it.isNotBlank() }?.let { Muted("Location: $it") }
         if (a.type.category == com.nmconnect.data.ServiceCategory.PET) {
             val cat = com.nmconnect.data.PetCategory.labelOf(a.petCategory)
             Text(

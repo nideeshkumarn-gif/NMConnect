@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useCollection } from "../data";
 import {
-  Appointment, Dates, PET_CATEGORY_LABEL, RELATION_LABEL, Person, SERVICE_TYPES, SEX_LABEL, STATUS_LABEL, byPriority, isScan, serviceLabel,
+  Appointment, Dates, PET_CATEGORY_LABEL, RELATION_LABEL, Person, SERVICE_TYPES, SEX_LABEL, STATUS_LABEL, byPriority, isScan, locationText, serviceLabel,
 } from "../model";
 import { Card, Empty, IconButton, Muted, OpenFileButton, PriorityTag, ScanName, StatusChip, shortDate } from "../ui";
 import { TimeEdit, UnplanDialog, dragAppt } from "./Calendar";
@@ -65,7 +65,7 @@ export function PatientBoard({ onDragType }: { onDragType: (a: Appointment) => v
         <div className="plan-list">
           <table className="table zebra-rows one-line-rows">
             <thead>
-              <tr><th /><th>Patient</th><th title="Age / Sex">Age</th><th>Diagnosis</th><th>Scan</th><th>Category</th><th>Date</th><th title="ICU, ward, priority reason">Priority</th><th /></tr>
+              <tr><th /><th>Patient</th><th title="Age / Sex">Age</th><th>Diagnosis</th><th>Scan</th><th>Category</th><th title="Where the patient is staying, and time to reach the hospital">Location</th><th>Date</th><th title="ICU, ward, priority reason">Priority</th><th /></tr>
             </thead>
             <tbody>
               {list.flatMap((a, i) => {
@@ -81,6 +81,7 @@ export function PatientBoard({ onDragType }: { onDragType: (a: Appointment) => v
                   p ? SERVICE_SHORT[p.category] : "", p?.relation === "SELF" ? "Self" : "",
                 ].filter(Boolean).join(" · ");
                 const miss = missingDetails(a, p);
+                const loc = locationText(p);
                 const cls = `pl-row-${st} ${i % 2 ? "alt" : ""}`;
                 const rows = [
                   <tr key={a.id} draggable={canDrag} className={`${cls} ${canDrag ? "draggable" : ""} ${selected === a.id ? "row-sel" : ""}`} aria-selected={selected === a.id}
@@ -93,8 +94,9 @@ export function PatientBoard({ onDragType }: { onDragType: (a: Appointment) => v
                     </td>
                     <td className="nowrap">{ageSex(p).replace(" / ", "") || <span className="muted">—</span>}</td>
                     <td><span className="one-line" title={a.diagnosis}>{a.diagnosis || <span className="muted">—</span>}</span></td>
-                    <td><span className="one-line scan-cell" title={serviceLabel(a.type)}><ScanName type={a.type} /></span></td>
+                    <td><span className="one-line scan-cell" title={serviceLabel(a.type)}><ScanName type={a.type} short /></span></td>
                     <td>{pet ? (a.petCategory ? <span className="cat-tag">{PET_CATEGORY_LABEL[a.petCategory]}</span> : <span className="muted" title="PET category not set">?</span>) : null}</td>
+                    <td>{loc ? <span className="one-line loc-cell" title={loc}>{loc}</span> : <span className="muted" title="Residence not filled in">—</span>}</td>
                     <td className="nowrap">
                       {st === "unplanned"
                         ? (sug ? <SuggestedBadge s={sug} short /> : <span className="pl-dot pl-dot-unplanned" role="img" aria-label="Unplanned: waiting for a date" title="Unplanned: waiting for a date" />)
@@ -111,11 +113,12 @@ export function PatientBoard({ onDragType }: { onDragType: (a: Appointment) => v
                 if (open) rows.push(
                   <tr key={a.id + "-d"} className={`${cls} pl-detail ${selected === a.id ? "row-sel" : ""}`} onClick={() => setSelected(a.id)}>
                     <td />
-                    <td colSpan={8}>
+                    <td colSpan={9}>
                       <div className="pl-detail-grid">
                         {who && <span>{who}</span>}
                         {p?.addedByStaff && <span>Added at reception</span>}
                         {a.diagnosis && <span>Diagnosis: {a.diagnosis}</span>}
+                        {loc && <span>Location: {loc}</span>}
                         <span>{serviceLabel(a.type)}</span>
                         {pet && <span>Category: {a.petCategory ? PET_CATEGORY_LABEL[a.petCategory] : "not set"}</span>}
                         {st === "planned" ? <span>{Dates.date(a.dateTime)} · {a.status === "CHECKED_IN" ? Dates.time(a.dateTime) : <TimeEdit a={a} />} · <StatusChip status={a.status} /></span> : sug ? <span>{sug.day ? `Suggested ${Dates.date(sug.day)} (not booked yet)` : `No suggested date fits: ${sug.problem}`}</span> : <span>Unplanned: waiting for a date</span>}

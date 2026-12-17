@@ -41,51 +41,53 @@ export const SERVICE_TYPES = {
   PET_CT_DOTA: { label: "DOTA PET-CT", category: "PET" },
   // Gamma scans: the gamma reporter's study order, grouped by body system. Stored values are the keys,
   // so order and labels can change freely. Mirrors Models.kt.
-  BONE_SCAN: { label: "Bone scan (whole body)", category: "GAMMA", group: "Bone", keywords: "whole body bone scan skeletal metastases WBBS MDP" },
-  THREE_PHASE_BONE: { label: "Three-phase bone scan", category: "GAMMA", group: "Bone", keywords: "triple phase bone" },
-  THYROID_SCAN: { label: "Thyroid scan", category: "GAMMA", group: "Thyroid and parathyroid", keywords: "pertechnetate" },
-  RAIU: { label: "Radioiodine uptake (RAIU)", category: "GAMMA", group: "Thyroid and parathyroid", keywords: "iodine uptake" },
-  I131_WBS: { label: "I-131 whole body scan", category: "GAMMA", group: "Thyroid and parathyroid", keywords: "radioiodine WBS" },
-  PARATHYROID: { label: "Parathyroid scan", category: "GAMMA", group: "Thyroid and parathyroid", keywords: "MIBI sestamibi" },
-  PARATHYROID_DUAL: { label: "Parathyroid scan (dual isotope)", category: "GAMMA", group: "Thyroid and parathyroid", keywords: "MIBI subtraction" },
-  RENAL_DTPA: { label: "Renal DTPA (dynamic, GFR)", category: "GAMMA", group: "Kidneys and bladder", keywords: "kidney renogram" },
-  RENAL_DTPA_ACEI: { label: "Renal DTPA with ACE inhibitor (enalapril)", category: "GAMMA", group: "Kidneys and bladder", keywords: "kidney captopril renovascular" },
-  RENAL_DTPA_DONOR: { label: "Renal DTPA (prospective renal donor)", category: "GAMMA", group: "Kidneys and bladder", keywords: "kidney donor GFR" },
-  RENAL_EC: { label: "Renal EC (dynamic)", category: "GAMMA", group: "Kidneys and bladder", keywords: "kidney EC renogram" },
-  RENAL_DMSA: { label: "Renal DMSA (cortical)", category: "GAMMA", group: "Kidneys and bladder", keywords: "kidney scarring" },
-  DRCG: { label: "Direct radionuclide cystography (DRCG)", category: "GAMMA", group: "Kidneys and bladder", keywords: "bladder reflux VUR" },
-  MYOCARDIAL_PERFUSION: { label: "Myocardial perfusion (physiological / exercise stress)", category: "GAMMA", group: "Heart", keywords: "MPI stress rest treadmill TMT cardiac" },
-  MPI_PHARMA: { label: "Myocardial perfusion (pharmacological stress)", category: "GAMMA", group: "Heart", keywords: "MPI dipyridamole adenosine dobutamine cardiac" },
-  MPI_REST: { label: "Myocardial perfusion (rest only / viability)", category: "GAMMA", group: "Heart", keywords: "MPI viability cardiac" },
-  MUGA: { label: "MUGA (gated blood pool)", category: "GAMMA", group: "Heart", keywords: "ejection fraction LVEF cardiac" },
-  LUNG_VQ: { label: "Lung V/Q scan", category: "GAMMA", group: "Lungs", keywords: "ventilation perfusion embolism" },
-  LUNG_PERFUSION: { label: "Lung perfusion scan", category: "GAMMA", group: "Lungs", keywords: "MAA" },
-  MAA_SHUNT: { label: "MAA scan (right-to-left shunt)", category: "GAMMA", group: "Lungs", keywords: "shunt" },
-  HIDA: { label: "Hepatobiliary (HIDA) scan", category: "GAMMA", group: "Liver, gut and salivary glands", keywords: "mebrofenin gall bladder biliary" },
-  LIVER_SCAN: { label: "Liver scan (HIDA, sulphur colloid, RBC)", category: "GAMMA", group: "Liver, gut and salivary glands", keywords: "hepatic" },
-  GASTRIC_EMPTYING: { label: "Gastric emptying (solid)", category: "GAMMA", group: "Liver, gut and salivary glands", keywords: "stomach" },
-  GASTRIC_EMPTYING_LIQUID: { label: "Gastric emptying (liquid)", category: "GAMMA", group: "Liver, gut and salivary glands", keywords: "stomach" },
-  GE_REFLUX: { label: "GE reflux study", category: "GAMMA", group: "Liver, gut and salivary glands", keywords: "gastro-oesophageal GERD milk scan" },
-  GI_BLEED: { label: "GI bleed scan", category: "GAMMA", group: "Liver, gut and salivary glands", keywords: "RBC bleeding" },
-  MECKELS: { label: "Meckel's scan", category: "GAMMA", group: "Liver, gut and salivary glands", keywords: "meckels diverticulum" },
-  HSA_PROTEIN_LOSS: { label: "Tc-99m HSA scan (protein loss)", category: "GAMMA", group: "Liver, gut and salivary glands", keywords: "protein losing enteropathy" },
-  SALIVARY: { label: "Salivary scintigraphy", category: "GAMMA", group: "Liver, gut and salivary glands", keywords: "salivary gland" },
-  LYMPHO_LIMBS: { label: "Lymphoscintigraphy (limbs)", category: "GAMMA", group: "Lymphatic system", keywords: "lymphoedema" },
-  SENTINEL_NODE: { label: "Lymphoscintigraphy / sentinel node", category: "GAMMA", group: "Lymphatic system", keywords: "SLN" },
-  MIBG: { label: "MIBG scan", category: "GAMMA", group: "Brain and tumour (MIBG)", keywords: "neuroblastoma pheochromocytoma adrenal" },
-  BRAIN_SPECT: { label: "Brain perfusion SPECT", category: "GAMMA", group: "Brain and tumour (MIBG)", keywords: "ECD HMPAO" },
-  DACRYO: { label: "Dacryoscintigraphy", category: "GAMMA", group: "Other studies", keywords: "lacrimal tear duct" },
-  HSSG: { label: "Hysterosalpingoscintigraphy (HSSG)", category: "GAMMA", group: "Other studies", keywords: "fallopian tubes" },
-  TESTICULAR: { label: "Testicular scintigraphy", category: "GAMMA", group: "Other studies", keywords: "torsion" },
-  PLEURO_PERITONEAL: { label: "Pleuro-peritoneal scan", category: "GAMMA", group: "Other studies", keywords: "hydrothorax" },
-  OTHER_GAMMA: { label: "Other gamma scan", category: "GAMMA", group: "Other studies", keywords: "" },
+  BONE_SCAN: { label: "Bone scan (whole body)", short: "Bone scan", category: "GAMMA", group: "Bone", keywords: "whole body bone scan skeletal metastases WBBS MDP" },
+  THREE_PHASE_BONE: { label: "Three-phase bone scan", short: "3-phase bone", category: "GAMMA", group: "Bone", keywords: "triple phase bone" },
+  THYROID_SCAN: { label: "Thyroid scan", short: "Thyroid", category: "GAMMA", group: "Thyroid and parathyroid", keywords: "pertechnetate" },
+  RAIU: { label: "Radioiodine uptake (RAIU)", short: "RAIU", category: "GAMMA", group: "Thyroid and parathyroid", keywords: "iodine uptake" },
+  I131_WBS: { label: "I-131 whole body scan", short: "I-131 WBS", category: "GAMMA", group: "Thyroid and parathyroid", keywords: "radioiodine WBS" },
+  PARATHYROID: { label: "Parathyroid scan", short: "Parathyroid", category: "GAMMA", group: "Thyroid and parathyroid", keywords: "MIBI sestamibi" },
+  PARATHYROID_DUAL: { label: "Parathyroid scan (dual isotope)", short: "Parathyroid dual", category: "GAMMA", group: "Thyroid and parathyroid", keywords: "MIBI subtraction" },
+  RENAL_DTPA: { label: "Renal DTPA (dynamic, GFR)", short: "DTPA", category: "GAMMA", group: "Kidneys and bladder", keywords: "kidney renogram" },
+  RENAL_DTPA_ACEI: { label: "Renal DTPA with ACE inhibitor (enalapril)", short: "DTPA + ACEI", category: "GAMMA", group: "Kidneys and bladder", keywords: "kidney captopril renovascular" },
+  RENAL_DTPA_DONOR: { label: "Renal DTPA (prospective renal donor)", short: "DTPA donor", category: "GAMMA", group: "Kidneys and bladder", keywords: "kidney donor GFR" },
+  RENAL_EC: { label: "Renal EC (dynamic)", short: "Renal EC", category: "GAMMA", group: "Kidneys and bladder", keywords: "kidney EC renogram" },
+  RENAL_DMSA: { label: "Renal DMSA (cortical)", short: "DMSA", category: "GAMMA", group: "Kidneys and bladder", keywords: "kidney scarring" },
+  DRCG: { label: "Direct radionuclide cystography (DRCG)", short: "DRCG", category: "GAMMA", group: "Kidneys and bladder", keywords: "bladder reflux VUR" },
+  MYOCARDIAL_PERFUSION: { label: "Myocardial perfusion (physiological / exercise stress)", short: "MPI exercise", category: "GAMMA", group: "Heart", keywords: "MPI stress rest treadmill TMT cardiac" },
+  MPI_PHARMA: { label: "Myocardial perfusion (pharmacological stress)", short: "MPI pharma", category: "GAMMA", group: "Heart", keywords: "MPI dipyridamole adenosine dobutamine cardiac" },
+  MPI_REST: { label: "Myocardial perfusion (rest only / viability)", short: "MPI rest", category: "GAMMA", group: "Heart", keywords: "MPI viability cardiac" },
+  MUGA: { label: "MUGA (gated blood pool)", short: "MUGA", category: "GAMMA", group: "Heart", keywords: "ejection fraction LVEF cardiac" },
+  LUNG_VQ: { label: "Lung V/Q scan", short: "Lung V/Q", category: "GAMMA", group: "Lungs", keywords: "ventilation perfusion embolism" },
+  LUNG_PERFUSION: { label: "Lung perfusion scan", short: "Lung perfusion", category: "GAMMA", group: "Lungs", keywords: "MAA" },
+  MAA_SHUNT: { label: "MAA scan (right-to-left shunt)", short: "MAA shunt", category: "GAMMA", group: "Lungs", keywords: "shunt" },
+  HIDA: { label: "Hepatobiliary (HIDA) scan", short: "HIDA", category: "GAMMA", group: "Liver, gut and salivary glands", keywords: "mebrofenin gall bladder biliary" },
+  LIVER_SCAN: { label: "Liver scan (HIDA, sulphur colloid, RBC)", short: "Liver scan", category: "GAMMA", group: "Liver, gut and salivary glands", keywords: "hepatic" },
+  GASTRIC_EMPTYING: { label: "Gastric emptying (solid)", short: "GE solid", category: "GAMMA", group: "Liver, gut and salivary glands", keywords: "stomach" },
+  GASTRIC_EMPTYING_LIQUID: { label: "Gastric emptying (liquid)", short: "GE liquid", category: "GAMMA", group: "Liver, gut and salivary glands", keywords: "stomach" },
+  GE_REFLUX: { label: "GE reflux study", short: "GE reflux", category: "GAMMA", group: "Liver, gut and salivary glands", keywords: "gastro-oesophageal GERD milk scan" },
+  GI_BLEED: { label: "GI bleed scan", short: "GI bleed", category: "GAMMA", group: "Liver, gut and salivary glands", keywords: "RBC bleeding" },
+  MECKELS: { label: "Meckel's scan", short: "Meckel's", category: "GAMMA", group: "Liver, gut and salivary glands", keywords: "meckels diverticulum" },
+  HSA_PROTEIN_LOSS: { label: "Tc-99m HSA scan (protein loss)", short: "HSA scan", category: "GAMMA", group: "Liver, gut and salivary glands", keywords: "protein losing enteropathy" },
+  SALIVARY: { label: "Salivary scintigraphy", short: "Salivary", category: "GAMMA", group: "Liver, gut and salivary glands", keywords: "salivary gland" },
+  LYMPHO_LIMBS: { label: "Lymphoscintigraphy (limbs)", short: "Lympho limbs", category: "GAMMA", group: "Lymphatic system", keywords: "lymphoedema" },
+  SENTINEL_NODE: { label: "Lymphoscintigraphy / sentinel node", short: "Sentinel node", category: "GAMMA", group: "Lymphatic system", keywords: "SLN" },
+  MIBG: { label: "MIBG scan", short: "MIBG", category: "GAMMA", group: "Brain and tumour (MIBG)", keywords: "neuroblastoma pheochromocytoma adrenal" },
+  BRAIN_SPECT: { label: "Brain perfusion SPECT", short: "Brain SPECT", category: "GAMMA", group: "Brain and tumour (MIBG)", keywords: "ECD HMPAO" },
+  DACRYO: { label: "Dacryoscintigraphy", short: "Dacryo", category: "GAMMA", group: "Other studies", keywords: "lacrimal tear duct" },
+  HSSG: { label: "Hysterosalpingoscintigraphy (HSSG)", short: "HSSG", category: "GAMMA", group: "Other studies", keywords: "fallopian tubes" },
+  TESTICULAR: { label: "Testicular scintigraphy", short: "Testicular", category: "GAMMA", group: "Other studies", keywords: "torsion" },
+  PLEURO_PERITONEAL: { label: "Pleuro-peritoneal scan", short: "Pleuro-peritoneal", category: "GAMMA", group: "Other studies", keywords: "hydrothorax" },
+  OTHER_GAMMA: { label: "Other gamma scan", short: "Other gamma", category: "GAMMA", group: "Other studies", keywords: "" },
   OPD_CONSULT: { label: "OPD consultation", category: "OPD" },
   I131_THERAPY: { label: "I-131 therapy (thyroid)", category: "THERAPY" },
   LU177_PSMA: { label: "Lu-177 PSMA therapy", category: "THERAPY" },
   LU177_DOTATATE: { label: "Lu-177 DOTATATE therapy", category: "THERAPY" },
-} as const satisfies Record<string, { label: string; category: ServiceCategory; group?: string; keywords?: string }>;
+} as const satisfies Record<string, { label: string; category: ServiceCategory; group?: string; keywords?: string; short?: string }>;
 export type ServiceType = keyof typeof SERVICE_TYPES;
 export const serviceLabel = (t: ServiceType) => SERVICE_TYPES[t]?.label ?? t;
+/** Short name for tight tables ("DTPA", "MPI pharma"); the full label where there is none. Mirrors Models.kt. */
+export const shortServiceLabel = (t: ServiceType): string => (SERVICE_TYPES[t] as { short?: string })?.short ?? serviceLabel(t);
 /** Body-system group of a gamma scan ("Heart", "Bone"...), or "" for other services. */
 export const serviceGroup = (t: ServiceType): string => (SERVICE_TYPES[t] as { group?: string })?.group ?? "";
 /** Lower-case search words; hyphens and brackets count as spaces, so "whole body" finds "Whole-body". */
@@ -219,6 +221,15 @@ export interface Person {
   linkedAccountId?: string;
   linkedAt?: number;
   linkedByName?: string;
+}
+
+/** "Barrackpore (2 hours)" for the Location columns; either part alone when only one is filled, "" when neither is. */
+export function locationText(p: Pick<Person, "residence" | "travelTime"> | undefined): string {
+  const place = (p?.residence ?? "").trim();
+  const time = (p?.travelTime ?? "").trim();
+  if (place && time) return `${place} (${time})`;
+  if (time) return `(${time})`;
+  return place;
 }
 
 // ---------- Teleconsultation ----------

@@ -132,7 +132,7 @@ fun PlanBadge(a: Appointment, withScan: Boolean = true, short: Boolean = false) 
         return
     }
     Text(
-        (if (planned) Dates.date(a.dateTime) else "Unplanned") + if (withScan) " · ${a.type.label}" else "",
+        (if (planned) Dates.date(a.dateTime) else "Unplanned") + if (withScan) " · ${a.type.shortName}" else "",
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.onSurface,
@@ -224,10 +224,13 @@ fun PatientBoard(
                 ) {
                     if (drag != null) DragGrip()
                     ScanKindTag(a.type)
-                    Text(
-                        listOfNotNull(a.patientName, p?.takeIf { it.age > 0 }?.let { "${it.age}${it.sex.label.first()}" }, a.type.label).joinToString(" · "),
-                        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            listOfNotNull(a.patientName, p?.takeIf { it.age > 0 }?.let { "${it.age}${it.sex.label.first()}" }, a.type.shortName).joinToString(" · "),
+                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        LocationNote(p)
+                    }
                     FlagSymbols(a, p)
                     Spacer(Modifier.width(6.dp))
                     PlanBadge(a, withScan = false, short = true)
@@ -262,6 +265,18 @@ fun PatientBoard(
         }
         if (list.size > 8) TextButton(onClick = { showAll = !showAll }) { Text(if (showAll) "Show fewer" else "Show all ${list.size}") }
     }
+}
+
+/** Second line under a patient's name in a one-line list: where they are staying, with the time to reach in brackets. */
+@Composable
+fun LocationNote(p: Person?) {
+    val text = p?.locationText.orEmpty()
+    if (text.isBlank()) return
+    Text(
+        "📍 $text", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1, overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.semantics { contentDescription = "Location: $text" },
+    )
 }
 
 /** The ⠿ handle in front of a line that can be dragged onto a calendar day. */

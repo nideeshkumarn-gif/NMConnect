@@ -1,7 +1,7 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { useApp } from "./data";
 import type { AppointmentStatus, LocalFile, Source } from "./model";
-import { Dates, MAX_FILE_BYTES, SERVICE_TYPES, SOURCE_LABEL, STATUS_LABEL, serviceGroup, serviceLabel, serviceMatches } from "./model";
+import { Dates, MAX_FILE_BYTES, SERVICE_TYPES, SOURCE_LABEL, STATUS_LABEL, serviceGroup, serviceLabel, serviceMatches, shortServiceLabel } from "./model";
 import type { ServiceType } from "./model";
 
 export function StatusChip({ status }: { status: AppointmentStatus }) {
@@ -16,8 +16,8 @@ export function ScanKindTag({ type }: { type: ServiceType }) {
 }
 
 /** The scan name with its PET / Gamma tag in front. */
-export function ScanName({ type }: { type: ServiceType }) {
-  return <span className="scan-name"><ScanKindTag type={type} />{serviceLabel(type)}</span>;
+export function ScanName({ type, short }: { type: ServiceType; short?: boolean }) {
+  return <span className="scan-name"><ScanKindTag type={type} />{short ? shortServiceLabel(type) : serviceLabel(type)}</span>;
 }
 
 export function Card({ children, highlight, className = "" }: { children: ReactNode; highlight?: boolean; className?: string }) {
