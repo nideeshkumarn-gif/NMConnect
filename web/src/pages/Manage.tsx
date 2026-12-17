@@ -7,6 +7,7 @@ import { ThemePicker } from "../theme";
 import { typedName } from "../names";
 import { ChangePasswordForm } from "./ChangePassword";
 import { FdgSettings } from "./FdgSettings";
+import { stamp } from "../auditLog";
 
 export function Manage() {
   const { staff, run, busy, driver, user } = useApp();
@@ -184,9 +185,18 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   DELETE_PATIENT: "Deleted a test patient",
   DELETE_STAFF: "Deleted a wrong staff entry",
   FDG_SETTINGS: "Changed FDG planning settings",
+  ADD_PATIENT: "Added a patient",
+  BOOK: "Gave an appointment",
+  WAITLIST: "Put on the to-be-planned list",
+  CHANGE_DATE: "Changed the date",
+  CHANGE_TIME: "Changed the time",
+  UNPLAN: "Took a scan off its date",
+  CANCEL: "Cancelled an appointment",
+  STATUS: "Changed a visit's status",
+  ANSWER_REQUEST: "Answered a patient's request",
 };
 
-/** Who on the staff opened patients' files or took lists out of the app. Nobody can edit or delete entries. */
+/** Who on the staff opened patients' files, took lists out of the app, or booked and changed visits. Nobody can edit or delete entries. */
 function AccessLog() {
   const { driver, user } = useApp();
   const { rows: patients } = useCollection("users");
@@ -204,7 +214,9 @@ function AccessLog() {
       <Card>
         <Muted>
           Every time someone on the staff opens a patient's report or document, exports a worklist, prints a schedule,
-          changes who is on the staff or corrects a patient's details, it is written here with their name and the time. Entries can't be changed or deleted.
+          changes who is on the staff or corrects a patient's details, it is written here with their name and the time. So is
+          who added a patient, gave an appointment, changed its date or time, took it off its date, cancelled it, checked a
+          patient in or answered a patient's request. Entries can't be changed or deleted.
         </Muted>
         {!user.admin ? (
           <Muted>Only an Admin can read the access log.</Muted>
@@ -222,7 +234,7 @@ function AccessLog() {
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id}>
-                  <td className="nowrap">{r.at ? Dates.dateTime(r.at) : "just now"}</td>
+                  <td className="nowrap">{r.at ? stamp(r.at) : "just now"}</td>
                   <td>{r.byName || r.byUid}</td>
                   <td>{AUDIT_LABEL[r.action] ?? r.action}</td>
                   <td>{nameOf(r.patientId)}</td>

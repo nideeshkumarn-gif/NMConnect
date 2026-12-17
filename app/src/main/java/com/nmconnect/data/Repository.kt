@@ -105,9 +105,12 @@ interface Repository {
     suspend fun fetchFile(ref: String): Result<LocalFile>
     /**
      * Adds an entry to the staff audit log (auditLog collection): who opened a patient's file or took a list
-     * out of the app. Best effort and staff only; never blocks the action. Actions: VIEW_FILE, EXPORT_WORKLIST.
+     * out of the app, or who added a patient and gave, moved or cancelled an appointment. Best effort and staff
+     * only; never blocks the action. The actions and their words are in [AuditLog].
      */
     fun audit(action: String, fileRef: String = "", fileName: String = "", patientId: String = "", detail: String = "") {}
+    /** Admin only: the latest [max] access log entries, newest first. Empty where the log can't be read. */
+    fun auditLog(max: Int = 200): Flow<List<AuditEntry>> = kotlinx.coroutines.flow.flowOf(emptyList())
     suspend fun markDocumentReviewed(document: PatientDocument): Result<Unit>
     suspend fun saveDoctor(doctor: Doctor): Result<Unit>
     suspend fun deleteDoctor(id: String): Result<Unit>

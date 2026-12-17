@@ -13,6 +13,7 @@ import com.nmconnect.NMConnectApp
 import com.nmconnect.data.withoutRemovedHolidays
 import com.nmconnect.data.Appointment
 import com.nmconnect.data.AppointmentStatus
+import com.nmconnect.data.AuditLog
 import com.nmconnect.data.ChangeRequest
 import com.nmconnect.data.DocKind
 import com.nmconnect.data.Doctor
@@ -266,18 +267,28 @@ class AppViewModel : ViewModel() {
         }
     fun addScanPatient(context: Context, p: Person, a: Appointment, requisition: Uri?, onDone: () -> Unit = {}) =
         act(if (a.isPlanned) "Added to ${Dates.date(a.dateTime)}" else "Added to the waiting list", onDone) {
-            if (requisition == null) repo.addScanPatient(p, a)
+            (if (requisition == null) repo.addScanPatient(p, a)
             else withContext(Dispatchers.IO) { Files.read(context.applicationContext, requisition) }
-                .fold({ repo.addScanPatient(p, a, it) }, { Result.failure<Unit>(it) })
+                .fold({ repo.addScanPatient(p, a, it) }, { Result.failure<Unit>(it) }))
+                .onSuccess {
+                    if (p.id.isBlank()) log("ADD_PATIENT", AuditLog.added(p.name))
+                    if (a.isPlanned) log("BOOK", AuditLog.booked(p.name, a.type, a.dateTime)) else log("WAITLIST", AuditLog.waitlisted(p.name, a.type))
+                }
         }
     fun moveAppointment(a: Appointment, newDateTime: Long, reason: String, onDone: () -> Unit = {}) =
-        act("Moved. The patient has been told.", onDone) { repo.moveAppointment(a, newDateTime, reason) }
+        act("Moved. The patient has been told.", onDone) {
+            repo.moveAppointment(a, newDateTime, reason).onSuccess { log("CHANGE_DATE", AuditLog.moved(a, newDateTime, reason)) }
+        }
     fun changeTime(a: Appointment, newDateTime: Long, onDone: () -> Unit = {}) =
-        act("Time changed. The patient has been told.", onDone) { repo.changeTime(a, newDateTime) }
+        act("Time changed. The patient has been told.", onDone) {
+            repo.changeTime(a, newDateTime).onSuccess { log("CHANGE_TIME", AuditLog.moved(a, newDateTime)) }
+        }
     fun unplan(a: Appointment, reason: String, onDone: () -> Unit = {}) =
-        act("${a.patientName} is back on the to-be-planned list.", onDone) { repo.unplanAppointment(a, reason) }
+        act("${a.patientName} is back on the to-be-planned list.", onDone) {
+            repo.unplanAppointment(a, reason).onSuccess { log("UNPLAN", AuditLog.unplanned(a, reason)) }
+        }
     fun addPersonByStaff(p: Person, onDone: () -> Unit = {}) =
-        act("${p.name} registered.", onDone) { repo.addPersonByStaff(p) }
+        act("${p.name} registered.", onDone) { repo.addPersonByStaff(p).onSuccess { log("ADD_PATIENT", AuditLog.added(p.name)) } }
     fun editPersonByStaff(before: Person, after: Person, onDone: () -> Unit = {}) =
         act("${after.name.trim()}'s details saved.", onDone) { repo.editPersonByStaff(before, after) }
 
@@ -319,13 +330,15 @@ class AppViewModel : ViewModel() {
 
     fun plan(list: List<Appointment>, dateTime: Long, doctorName: String, onDone: () -> Unit) =
         act("Planned, and ${if (list.size == 1) "the patient has" else "${list.size} patients have"} been notified.", onDone) {
-            repo.planAppointments(list, dateTime, doctorName)
+            repo.planAppointments(list, dateTime, doctorName).onSuccess { list.forEach { a -> logPlanned(a, dateTime) } }
         }
 
     /** Confirms suggested FDG dates, one patient at a time; each patient is told. */
     fun confirmSuggestions(list: List<Pair<Appointment, Long>>, onDone: () -> Unit = {}) =
         act(if (list.size == 1) "Planned, and the patient has been notified." else "Planned ${list.size} patients. Each has been notified.", onDone) {
-            for ((a, at) in list) repo.planAppointments(listOf(a), at, "").onFailure { return@act Result.failure<Unit>(Exception("${a.patientName}: ${it.message}")) }
+            for ((a, at) in list) repo.planAppointments(listOf(a), at, "")
+                .onSuccess { logPlanned(a, at) }
+                .onFailure { return@act Result.failure<Unit>(Exception("${a.patientName}: ${it.message}")) }
             Result.success(Unit)
         }
 
@@ -335,7 +348,9 @@ class AppViewModel : ViewModel() {
         }
 
     fun resolveSlot(slot: com.nmconnect.data.OpenSlot, confirm: Boolean) =
-        act(if (confirm) "Confirmed, and the patient has been notified." else "Slot is open again.") { repo.resolveSlot(slot, confirm) }
+        act(if (confirm) "Confirmed, and the patient has been notified." else "Slot is open again.") {
+            repo.resolveSlot(slot, confirm).onSuccess { if (confirm) log("BOOK", AuditLog.booked(slot.claimedByName, slot.type, slot.dateTime) + " (a freed time)") }
+        }
 
     fun withdrawSlot(slot: com.nmconnect.data.OpenSlot) = act("Slot removed.") { repo.withdrawSlot(slot) }
 
@@ -434,11 +449,25 @@ class AppViewModel : ViewModel() {
     fun markRead(id: String) = viewModelScope.launch { repo.markNotificationRead(id) }
 
     fun schedule(patient: UserProfile, type: ServiceType, dateTime: Long, doctor: String, notes: String, onDone: () -> Unit) =
-        act("Scheduled and patient notified.", onDone) { repo.scheduleAppointment(patient, type, dateTime, doctor, notes) }
+        act("Scheduled and patient notified.", onDone) {
+            repo.scheduleAppointment(patient, type, dateTime, doctor, notes).onSuccess { log("BOOK", AuditLog.booked(patient.name, type, dateTime)) }
+        }
     fun setStatus(a: Appointment, status: AppointmentStatus, queue: Int = a.queueNumber) =
-        act("${a.patientName}: ${status.label}") { repo.updateAppointmentStatus(a, status, queue) }
+        act("${a.patientName}: ${status.label}") {
+            repo.updateAppointmentStatus(a, status, queue).onSuccess { if (status != a.status) log(AuditLog.statusAction(status), AuditLog.status(a, status)) }
+        }
     fun resolve(r: ChangeRequest, approve: Boolean, note: String) =
-        act(if (approve) "Request approved" else "Request declined") { repo.resolveChangeRequest(r, approve, note) }
+        act(if (approve) "Request approved" else "Request declined") {
+            repo.resolveChangeRequest(r, approve, note).onSuccess { log("ANSWER_REQUEST", AuditLog.answered(r, approve)) }
+        }
+
+    // ----- Access log -----
+    /** Writes who did what in the access log; staff only, best effort (the repository ignores it for patients). */
+    private fun log(action: String, detail: String) = repo.audit(action, detail = detail)
+    private fun logPlanned(a: Appointment, at: Long) =
+        if (a.isPlanned) log("CHANGE_DATE", AuditLog.moved(a, at)) else log("BOOK", AuditLog.booked(a.patientName, a.type, at))
+    /** Admin: the latest entries of the access log, newest first. */
+    fun auditLog(max: Int = 200) = repo.auditLog(max)
     fun publishReport(context: Context, a: Appointment, summary: String, file: Uri?, onDone: () -> Unit) =
         act("Report published and patient notified.", onDone) {
             if (file == null) repo.publishReport(a, summary, null)
