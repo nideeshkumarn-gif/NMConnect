@@ -6,6 +6,7 @@ import type {
   TherapyPlan, UserProfile,
 } from "../model";
 import { withoutRemovedHolidays } from "../model";
+import { type Enquiry, type PatientNotice, toEnquiry, toNotice } from "../desk";
 import { PatientActions } from "./actions";
 import type { PatientDriver, Where } from "./driver";
 
@@ -22,6 +23,10 @@ export interface Data {
   myClaims: OpenSlot[];
   consults: Consult[];
   therapyPlans: TherapyPlan[];
+  /** Notices from the department to every patient (ended ones too; liveNotices() picks what to show). */
+  notices: PatientNotice[];
+  /** This account's questions to the department. */
+  enquiries: Enquiry[];
   loaded: boolean;
 }
 
@@ -58,7 +63,7 @@ export function friendly(e: unknown): string {
 export function DataProvider({ driver, user, children, toast }: { driver: PatientDriver; user: UserProfile; children: ReactNode; toast: (t: string) => void }) {
   const [data, setData] = useState<Data>({
     appointments: [], requests: [], reports: [], documents: [], notifications: [], doctors: [], holidays: [], people: [],
-    openSlots: [], myClaims: [], consults: [], therapyPlans: [], loaded: false,
+    openSlots: [], myClaims: [], consults: [], therapyPlans: [], notices: [], enquiries: [], loaded: false,
   });
   const [busy, setBusy] = useState(false);
   const pending = useRef(0);
@@ -72,6 +77,8 @@ export function DataProvider({ driver, user, children, toast }: { driver: Patien
       ["documents", "documents", own, mappers.documents, ((a: PatientDocument, b: PatientDocument) => b.uploadedAt - a.uploadedAt) as never],
       ["therapyPlans", "therapyPlans", own, mappers.therapyPlans, ((a: TherapyPlan, b: TherapyPlan) => a.patientName.localeCompare(b.patientName)) as never],
       ["consults", "consults", own, mappers.consults, ((a: Consult, b: Consult) => b.lastMessageAt - a.lastMessageAt) as never],
+      ["notices", "patientNotices", undefined, toNotice, ((a: PatientNotice, b: PatientNotice) => b.createdAt - a.createdAt) as never],
+      ["enquiries", "enquiries", own, toEnquiry, ((a: Enquiry, b: Enquiry) => b.lastMessageAt - a.lastMessageAt) as never],
       ["people", "people", ["accountId", user.uid], mappers.people, ((a: Person, b: Person) => a.createdAt - b.createdAt) as never],
       ["notifications", "notifications", ["userId", [user.uid, ""]], notif, ((a: AppNotification, b: AppNotification) => b.createdAt - a.createdAt) as never],
       ["doctors", "doctors", undefined, mappers.doctors, ((a: Doctor, b: Doctor) => a.name.localeCompare(b.name)) as never],

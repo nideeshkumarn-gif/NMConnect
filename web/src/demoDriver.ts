@@ -31,6 +31,13 @@ export class DemoDriver implements Driver {
     this.messages.set("teamPosts/tp1/comments", [
       { id: "tc1", text: "Noted. I'll move Thursday's thyroid scans to Friday.", authorUid: "s3", authorName: "Sr. Mary Thomas", mentions: [], createdAt: t0 - 20 * 3_600_000 },
     ]);
+    this.messages.set("enquiries/q1/messages", [
+      { id: "e1", fromUid: "p1", fromStaff: false, fromName: "Anita Sharma", text: "Is the FDG scan working again? My doctor wants it before 30/12/2026.", createdAt: t0 - 3 * 3_600_000 },
+    ]);
+    this.messages.set("enquiries/q2/messages", [
+      { id: "e2", fromUid: "p2", fromStaff: false, fromName: "Rahul Menon", text: "Can I drink tea before my bone scan?", createdAt: t0 - 2 * 86_400_000 },
+      { id: "e3", fromUid: "s3", fromStaff: true, fromName: "Sr. Mary Thomas", text: "Yes, tea is fine. Please drink plenty of water after the injection.", createdAt: t0 - 40 * 3_600_000 },
+    ]);
     this.messages.set("c2", [
       { id: "m5", fromUid: "s1", fromName: "Dr. K. Rao", fromDoctor: true, kind: "ADVICE", text: "", fileUrl: "", fileName: "", mime: "", durationSec: 0, createdAt: t0 - 2 * 86_400_000,
         advice: { investigations: "S. Calcium\nALP", medicines: [{ name: "Paracetamol 650 mg", dose: "1 tab", frequency: "SOS", duration: "5 days" }], advice: "The scan dose does not cause pain. Keep active and drink water.", followUp: "Review in OPD with reports" } },
@@ -120,6 +127,16 @@ export class DemoDriver implements Driver {
         { id: "rep8", patientId: "p2", personId: "pp2", patientName: p2, type: "THYROID_SCAN", appointmentId: "", title: "Thyroid scan", summary: "", fileUrl: "", readyAt: at(-260, 15), collectedAt: at(-250, 10), collectedBy: "Self", collectedByMobile: "", openedAt: at(-259, 9), archivedAt: at(-150, 10), archivedIn: "NMConnect-reports-archive-2026-07-17-1030.zip", reRequestedAt: now - 2 * 3_600_000 },
       ],
       settings: [],
+      patientNotices: [
+        { id: "pn1", title: "FDG PET-CT scans paused for now", text: "The isotope for FDG scans isn't available at the moment. We will let you know as soon as scans restart. Other scans go ahead as booked.",
+          createdAt: now - 26 * 3_600_000, authorUid: "s1", authorName: "Dr. K. Rao", endedAt: 0, endedBy: "", notificationId: "" },
+      ],
+      enquiries: [
+        { id: "q1", patientId: "p1", personId: "pp1", patientName: p1, mobile: "9876543210", topic: "Scan availability", text: "Is the FDG scan working again? My doctor wants it before 30/12/2026.",
+          status: "OPEN", createdAt: now - 3 * 3_600_000, lastMessageAt: now - 3 * 3_600_000, lastFromStaff: false, lastPreview: "Is the FDG scan working again? My doctor wants it before 30/12/2026.", lastByName: p1, closedBy: "" },
+        { id: "q2", patientId: "p2", personId: "pp2", patientName: p2, mobile: "9123456780", topic: "Preparing for a scan", text: "Can I drink tea before my bone scan?",
+          status: "ANSWERED", createdAt: now - 2 * 86_400_000, lastMessageAt: now - 40 * 3_600_000, lastFromStaff: true, lastPreview: "Yes, tea is fine. Please drink plenty of water after the injection.", lastByName: "Sr. Mary Thomas", closedBy: "" },
+      ],
       appMeta: [
         { id: "storage", fileBytes: 742 * 1024 ** 2, fileCount: 412, chunkCount: 1260, countedUntil: now - 3_600_000, otherDocs: 5200, recountedAt: now - 9 * 86_400_000,
           updatedAt: now - 3_600_000, archiveAfterDays: 90, archiveUnopenedAfterDays: 180, archivedCount: 61, archivedBytes: 118 * 1024 ** 2,

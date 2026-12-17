@@ -16,7 +16,7 @@ const APPOINTMENT_RECORDS = ["reports", "followUpRequests", "followUps"] as cons
 const fsRefs = (r: Row) => [r.requisitionUrl, r.fileUrl].filter((u): u is string => typeof u === "string" && u.startsWith("fs://"));
 
 export type Collection =
-  | "users" | "appointments" | "changeRequests" | "reports" | "documents" | "doctors" | "holidays" | "notifications" | "openSlots" | "people" | "scanDays" | "followUps" | "consults" | "therapyPlans" | "followUpRequests" | "staffNotes" | "teamPosts" | "appMeta" | "settings";
+  | "users" | "appointments" | "changeRequests" | "reports" | "documents" | "doctors" | "holidays" | "notifications" | "openSlots" | "people" | "scanDays" | "followUps" | "consults" | "therapyPlans" | "followUpRequests" | "staffNotes" | "teamPosts" | "appMeta" | "settings" | "patientNotices" | "enquiries";
 
 export type Row = Record<string, unknown> & { id: string };
 
