@@ -106,6 +106,18 @@ class FirebaseRepository : Repository {
         Unit
     }
 
+    override suspend fun verifyPassword(password: String): Result<Unit> = runCatching {
+        val u = auth.currentUser ?: error("Please sign in again.")
+        val email = u.email ?: error("Please sign in again.")
+        try {
+            u.reauthenticate(com.google.firebase.auth.EmailAuthProvider.getCredential(email, password)).await()
+        } catch (e: Exception) {
+            if (e is com.google.firebase.auth.FirebaseAuthInvalidCredentialsException) error("That password isn't right. Please try again.")
+            throw e
+        }
+        Unit
+    }
+
     override suspend fun changePassword(current: String, new: String): Result<Unit> = runCatching {
         val u = auth.currentUser ?: error("Please sign in again.")
         val email = u.email ?: error("Please sign in again.")

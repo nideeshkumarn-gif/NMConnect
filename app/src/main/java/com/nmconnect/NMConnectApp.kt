@@ -13,6 +13,7 @@ class NMConnectApp : Application() {
         if (BuildConfig.AUDIENCE != "STAFF") com.nmconnect.ui.common.LangSettings.init(this)
         com.nmconnect.ui.common.PrivacySettings.init(this)
         com.nmconnect.ui.common.SecuritySettings.init(this)
+        com.nmconnect.ui.common.FingerprintSignIn.init(this)
         if (BuildConfig.USE_FIREBASE) setUpDatabasePrivacy()
         repository = if (BuildConfig.USE_FIREBASE) FirebaseRepository() else DemoRepository()
         // Reminders run on the phone itself (no server functions on the free plan).
