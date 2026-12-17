@@ -14,7 +14,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas as ComposeCanvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -133,6 +134,25 @@ object Pictures {
         )
     }
 
+    /**
+     * Where the page lies in the photo (fractions 0..1), for placing the crop lines; the whole photo less a thin
+     * border when no clear page is found.
+     */
+    fun findPage(bmp: Bitmap): Rect {
+        val whole = Rect(0.02f, 0.02f, 0.98f, 0.98f)
+        return runCatching {
+            val scale = com.nmconnect.data.PageEdges.WORK_SIZE.toFloat() / maxOf(bmp.width, bmp.height)
+            val w = (bmp.width * scale).toInt().coerceAtLeast(8)
+            val h = (bmp.height * scale).toInt().coerceAtLeast(8)
+            val small = Bitmap.createScaledBitmap(bmp, w, h, true)
+            val px = IntArray(w * h)
+            small.getPixels(px, 0, w, 0, 0, w, h)
+            if (small !== bmp) small.recycle()
+            com.nmconnect.data.PageEdges.find(com.nmconnect.data.PageEdges.grey(px), w, h)
+                ?.let { Rect(it[0], it[1], it[2], it[3]) } ?: whole
+        }.getOrDefault(whole)
+    }
+
     /** Crops [bmp] to [crop] (fractions 0..1), applies [matrix] if given, saves a JPEG and returns a shareable Uri. */
     fun save(context: Context, bmp: Bitmap, crop: Rect, matrix: FloatArray?): Uri {
         val left = (crop.left * bmp.width).toInt().coerceIn(0, bmp.width - 1)
@@ -202,6 +222,7 @@ private fun EditorScreen(uri: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit) 
         val b = withContext(Dispatchers.Default) { Pictures.load(context, uri) }
         if (b == null) failed = true
         else {
+            crop = withContext(Dispatchers.Default) { Pictures.findPage(b) }
             bitmap = b
             levels = withContext(Dispatchers.Default) { Pictures.autoLevels(b) }
         }
@@ -220,7 +241,7 @@ private fun EditorScreen(uri: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit) 
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text("Crop and adjust", color = Color.White, style = MaterialTheme.typography.titleLarge)
-                Text("Drag the corners around the page.", color = Color(0xFFBBBBBB), style = MaterialTheme.typography.bodySmall)
+                Text("The lines are placed on the page's edges. Drag a corner or a side to adjust.", color = Color(0xFFBBBBBB), style = MaterialTheme.typography.bodySmall)
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     val b = bitmap
                     when {
@@ -238,6 +259,12 @@ private fun EditorScreen(uri: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit) 
                             crop = Rect(1f - crop.bottom, crop.left, 1f - crop.top, crop.right)
                         }
                     }, enabled = bitmap != null) { Text("Rotate ↻") }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        bitmap?.let { b -> scope.launch { crop = withContext(Dispatchers.Default) { Pictures.findPage(b) } } }
+                    }, enabled = bitmap != null) { Text("Find the page") }
+                    TextButton(onClick = { crop = Rect(0f, 0f, 1f, 1f) }, enabled = bitmap != null) { Text("Whole photo") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) { Text("Cancel") }
@@ -263,15 +290,44 @@ private fun EditorScreen(uri: Uri, onDone: (Uri) -> Unit, onCancel: () -> Unit) 
     }
 }
 
+/** Which part of the crop box a finger holds. */
+private enum class Grip { TOP_LEFT, TOP, TOP_RIGHT, RIGHT, BOTTOM_RIGHT, BOTTOM, BOTTOM_LEFT, LEFT, MOVE }
+
+/** The crop box after [grip] moved by [dx], [dy] (fractions) from where it was at the start of the drag. */
+private fun dragged(start: Rect, grip: Grip, dx: Float, dy: Float): Rect {
+    val min = 0.08f
+    var l = start.left; var t = start.top; var r = start.right; var b = start.bottom
+    if (grip == Grip.MOVE) {
+        val mx = dx.coerceIn(-l, 1f - r)
+        val my = dy.coerceIn(-t, 1f - b)
+        return start.translate(mx, my)
+    }
+    if (grip == Grip.TOP_LEFT || grip == Grip.LEFT || grip == Grip.BOTTOM_LEFT) l = (l + dx).coerceIn(0f, r - min)
+    if (grip == Grip.TOP_RIGHT || grip == Grip.RIGHT || grip == Grip.BOTTOM_RIGHT) r = (r + dx).coerceIn(l + min, 1f)
+    if (grip == Grip.TOP_LEFT || grip == Grip.TOP || grip == Grip.TOP_RIGHT) t = (t + dy).coerceIn(0f, b - min)
+    if (grip == Grip.BOTTOM_LEFT || grip == Grip.BOTTOM || grip == Grip.BOTTOM_RIGHT) b = (b + dy).coerceIn(t + min, 1f)
+    return Rect(l, t, r, b)
+}
+
+/**
+ * The photo with the crop box over it. The box follows the finger exactly: it moves from the first touch (no dead
+ * zone), each move is worked out from where the drag started (so it never drifts), and only the drawing is redone
+ * while dragging, not the whole screen. Corners, the middle of each side, and the inside (to move the box) can be held.
+ */
 @Composable
 private fun CropArea(bmp: Bitmap, matrix: FloatArray?, crop: Rect, onCrop: (Rect) -> Unit) {
     val image = remember(bmp) { bmp.asImageBitmap() }
-    val handle = with(LocalDensity.current) { 36.dp.toPx() }
+    val reach = with(LocalDensity.current) { 32.dp.toPx() }
+    // The box while a finger is on it; given back to the screen when the finger lifts.
+    val box = remember { mutableStateOf(crop) }
+    var dragging by remember { mutableStateOf(false) }
+    // Rotate, Find the page and Whole photo change the box from outside.
+    LaunchedEffect(crop) { if (!dragging) box.value = crop }
+    val report by rememberUpdatedState(onCrop)
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val ratio = bmp.width.toFloat() / bmp.height
         val boxRatio = constraints.maxWidth.toFloat() / constraints.maxHeight
         val (w, h) = if (ratio > boxRatio) maxWidth to maxWidth / ratio else maxHeight * ratio to maxHeight
-        val latest = androidx.compose.runtime.rememberUpdatedState(crop)
         Box(Modifier.size(w, h)) {
             Image(
                 image, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds,
@@ -279,55 +335,85 @@ private fun CropArea(bmp: Bitmap, matrix: FloatArray?, crop: Rect, onCrop: (Rect
             )
             ComposeCanvas(
                 Modifier.fillMaxSize().pointerInput(bmp) {
-                    var mode = -1 // 0..3 corners (tl, tr, br, bl), 4 = move
-                    detectDragGestures(
-                        onDragStart = { p ->
-                            val r = latest.value
-                            val corners = listOf(
-                                Offset(r.left * size.width, r.top * size.height),
-                                Offset(r.right * size.width, r.top * size.height),
-                                Offset(r.right * size.width, r.bottom * size.height),
-                                Offset(r.left * size.width, r.bottom * size.height),
-                            )
-                            val nearest = corners.indices.minBy { (corners[it] - p).getDistance() }
-                            mode = when {
-                                (corners[nearest] - p).getDistance() < handle * 1.5f -> nearest
-                                p.x / size.width in r.left..r.right && p.y / size.height in r.top..r.bottom -> 4
-                                else -> nearest
-                            }
-                        },
-                    ) { change, drag ->
-                        change.consume()
-                        val dx = drag.x / size.width
-                        val dy = drag.y / size.height
-                        val r = latest.value
-                        val min = 0.08f
-                        val next = when (mode) {
-                            0 -> r.copy(left = (r.left + dx).coerceIn(0f, r.right - min), top = (r.top + dy).coerceIn(0f, r.bottom - min))
-                            1 -> r.copy(right = (r.right + dx).coerceIn(r.left + min, 1f), top = (r.top + dy).coerceIn(0f, r.bottom - min))
-                            2 -> r.copy(right = (r.right + dx).coerceIn(r.left + min, 1f), bottom = (r.bottom + dy).coerceIn(r.top + min, 1f))
-                            3 -> r.copy(left = (r.left + dx).coerceIn(0f, r.right - min), bottom = (r.bottom + dy).coerceIn(r.top + min, 1f))
-                            else -> {
-                                val mx = dx.coerceIn(-r.left, 1f - r.right)
-                                val my = dy.coerceIn(-r.top, 1f - r.bottom)
-                                r.translate(mx, my)
-                            }
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val start = box.value
+                        val sw = size.width.toFloat()
+                        val sh = size.height.toFloat()
+                        val p = down.position
+                        val l = start.left * sw; val t = start.top * sh; val r = start.right * sw; val b = start.bottom * sh
+                        val points = listOf(
+                            Grip.TOP_LEFT to Offset(l, t), Grip.TOP to Offset((l + r) / 2, t), Grip.TOP_RIGHT to Offset(r, t),
+                            Grip.RIGHT to Offset(r, (t + b) / 2), Grip.BOTTOM_RIGHT to Offset(r, b), Grip.BOTTOM to Offset((l + r) / 2, b),
+                            Grip.BOTTOM_LEFT to Offset(l, b), Grip.LEFT to Offset(l, (t + b) / 2),
+                        )
+                        val nearest = points.minBy { (it.second - p).getDistance() }
+                        val grip = when {
+                            (nearest.second - p).getDistance() < reach * 1.6f -> nearest.first
+                            // Near a side but away from its middle: that side.
+                            p.y in t..b && kotlin.math.abs(p.x - l) < reach -> Grip.LEFT
+                            p.y in t..b && kotlin.math.abs(p.x - r) < reach -> Grip.RIGHT
+                            p.x in l..r && kotlin.math.abs(p.y - t) < reach -> Grip.TOP
+                            p.x in l..r && kotlin.math.abs(p.y - b) < reach -> Grip.BOTTOM
+                            p.x in l..r && p.y in t..b -> Grip.MOVE
+                            else -> nearest.first
                         }
-                        onCrop(next)
+                        down.consume()
+                        dragging = true
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
+                                val d = change.position - p
+                                box.value = dragged(start, grip, d.x / sw, d.y / sh)
+                                change.consume()
+                            }
+                        } finally {
+                            dragging = false
+                            report(box.value)
+                        }
                     }
                 },
             ) {
-                val c = latest.value
+                val c = box.value
                 val r = Rect(c.left * size.width, c.top * size.height, c.right * size.width, c.bottom * size.height)
                 val shade = Color.Black.copy(alpha = 0.55f)
                 drawRect(shade, Offset.Zero, Size(size.width, r.top))
                 drawRect(shade, Offset(0f, r.bottom), Size(size.width, size.height - r.bottom))
                 drawRect(shade, Offset(0f, r.top), Size(r.left, r.height))
                 drawRect(shade, Offset(r.right, r.top), Size(size.width - r.right, r.height))
-                drawRect(Color.White, r.topLeft, r.size, style = Stroke(2.dp.toPx()))
-                listOf(r.topLeft, r.topRight, r.bottomRight, r.bottomLeft).forEach {
-                    drawCircle(Color.White, radius = 9.dp.toPx(), center = it)
+                if (dragging) {
+                    // Thirds, to help line up the writing while adjusting.
+                    val faint = Color.White.copy(alpha = 0.35f)
+                    for (i in 1..2) {
+                        val x = r.left + r.width * i / 3
+                        val y = r.top + r.height * i / 3
+                        drawLine(faint, Offset(x, r.top), Offset(x, r.bottom), 1.dp.toPx())
+                        drawLine(faint, Offset(r.left, y), Offset(r.right, y), 1.dp.toPx())
+                    }
                 }
+                drawRect(Color.White, r.topLeft, r.size, style = Stroke(2.dp.toPx()))
+                // Corner brackets and side bars, large enough to see under a finger.
+                val arm = minOf(22.dp.toPx(), r.width / 3, r.height / 3)
+                val thick = 4.dp.toPx()
+                val accent = Color(0xFF7FD1FF)
+                fun bracket(corner: Offset, sx: Float, sy: Float) {
+                    drawLine(accent, corner, Offset(corner.x + sx * arm, corner.y), thick, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    drawLine(accent, corner, Offset(corner.x, corner.y + sy * arm), thick, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                }
+                bracket(r.topLeft, 1f, 1f)
+                bracket(r.topRight, -1f, 1f)
+                bracket(r.bottomRight, -1f, -1f)
+                bracket(r.bottomLeft, 1f, -1f)
+                val bar = minOf(18.dp.toPx(), r.width / 4, r.height / 4)
+                val cx = r.center.x
+                val cy = r.center.y
+                val cap = androidx.compose.ui.graphics.StrokeCap.Round
+                drawLine(accent, Offset(cx - bar, r.top), Offset(cx + bar, r.top), thick, cap = cap)
+                drawLine(accent, Offset(cx - bar, r.bottom), Offset(cx + bar, r.bottom), thick, cap = cap)
+                drawLine(accent, Offset(r.left, cy - bar), Offset(r.left, cy + bar), thick, cap = cap)
+                drawLine(accent, Offset(r.right, cy - bar), Offset(r.right, cy + bar), thick, cap = cap)
             }
         }
     }
