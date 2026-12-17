@@ -142,7 +142,7 @@ fun PatientApp(vm: AppViewModel) {
             composable("prep/{type}") { e -> PrepScreen(padding, e.arguments?.getString("type")) }
             composable("safety") { SafetyScreen(padding) }
             composable("contact") { ContactScreen(padding) }
-            composable("notifications") { NotificationsScreen(vm, padding) { link -> if (link.startsWith("enquiry/")) nav.navigate(link) else if (link.startsWith("notice/")) com.nmconnect.ui.goToTab(nav, "home", "home") } }
+            composable("notifications") { NotificationsScreen(vm, padding) }
             composable("appearance") { com.nmconnect.ui.AppearanceScreen(padding) }
             composable("privacy") { PrivacyScreen(padding) }
             composable("language") { LanguageScreen(padding) }
