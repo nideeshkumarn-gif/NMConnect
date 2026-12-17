@@ -8,6 +8,7 @@ import { passwordHint } from "../../password";
 import { Card, CareIllustration, Field, Muted, Sheet } from "../ui";
 import { acceptPrivacy } from "../privacy";
 import { PrivacyConsent } from "./Privacy";
+import { GoogleSignIn } from "./GoogleSignIn";
 
 export function AuthScreen({ driver, onSignedIn }: { driver: PatientDriver; onSignedIn: (u: UserProfile) => void }) {
   const [registering, setRegistering] = useState(false);
@@ -107,6 +108,8 @@ export function AuthScreen({ driver, onSignedIn }: { driver: PatientDriver; onSi
         )}
         {message && <p className="auth-msg" role="status">{message}</p>}
       </form>
+
+      <GoogleSignIn driver={driver} onSignedIn={onSignedIn} />
 
       {reset && (
         <Sheet title="Reset your password" onClose={() => setReset(false)}>

@@ -170,6 +170,23 @@ class FirebaseRepository : Repository {
         profile
     }
 
+    // ---------- Google sign-in (patients) ----------
+    override suspend fun signInWithGoogle(idToken: String): Result<UserProfile?> = runCatching {
+        val res = auth.signInWithCredential(com.google.firebase.auth.GoogleAuthProvider.getCredential(idToken, null)).await()
+        val doc = col("users").document(res.user!!.uid).get().await()
+        if (doc.exists()) doc.toUser().also { _currentUser.value = it } else null
+    }
+
+    override suspend fun completeGoogleProfile(person: Person): Result<UserProfile> = runCatching {
+        val u = auth.currentUser ?: error("Please sign in with Google again.")
+        val profile = UserProfile(u.uid, person.name, u.email.orEmpty(), person.mobile, Role.PATIENT, person.hospitalId)
+        col("users").document(profile.uid).set(profile.toMap()).await()
+        val pRef = col("people").document()
+        pRef.set(person.copy(id = pRef.id, accountId = profile.uid, createdAt = now()).toMap()).await()
+        _currentUser.value = profile
+        profile
+    }
+
     // ---------- Reads ----------
     private fun <T : Any> listen(query: Query, mapper: (DocumentSnapshot) -> T): Flow<List<T>> = callbackFlow {
         val reg = query.addSnapshotListener { snap, err ->

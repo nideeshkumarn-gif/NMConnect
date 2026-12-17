@@ -184,6 +184,33 @@ class AppViewModel : ViewModel() {
         act("Welcome to NMConnect, ${name.substringBefore(" ")}", ::acceptPrivacyNote) { repo.completePatientProfile(name, hospitalId) }
     }
 
+    // ----- Google sign-in (patient app) -----
+    /** Set after a first Google sign-in: the name from the Google account, to fill in on the "about you" step. */
+    private val _googleNewName = MutableStateFlow<String?>(null)
+    val googleNewName = _googleNewName.asStateFlow()
+
+    fun signInWithGoogle(activity: Activity) = viewModelScope.launch {
+        _busy.value = true
+        val token = com.nmconnect.ui.common.GoogleSignIn.idToken(activity)
+        val r: Result<Pair<com.nmconnect.data.UserProfile?, String?>> = token.fold(
+            { t -> repo.signInWithGoogle(t.idToken).map { it to t.displayName } },
+            { Result.failure(it) },
+        )
+        _busy.value = false
+        r.onSuccess { (profile, name) -> if (profile == null) _googleNewName.value = name.orEmpty() }
+            .onFailure { e -> com.nmconnect.ui.common.GoogleSignIn.problem(e)?.let { _message.value = it } }
+    }
+
+    fun completeGoogleProfile(person: Person) {
+        agreedAtSignUp = true
+        act("Welcome to NMConnect, ${person.name.substringBefore(" ")}", { _googleNewName.value = null; acceptPrivacyNote() }) {
+            repo.completeGoogleProfile(person)
+        }
+    }
+
+    /** "Not now" on the "about you" step: signs the Google account out again. */
+    fun cancelGoogleSignUp() { _googleNewName.value = null; signOut() }
+
     fun requestOpd(person: Person, dateTime: Long, doctor: Doctor, notes: String, onDone: () -> Unit) =
         act("Request sent. We'll confirm the visit shortly.", onDone) {
             repo.requestAppointment(me(), person, ServiceType.OPD_CONSULT, dateTime, notes, doctor)
