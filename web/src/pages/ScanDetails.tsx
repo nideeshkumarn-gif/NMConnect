@@ -8,6 +8,7 @@ import {
 import { GAMMA_INDICATIONS, PET_INDICATIONS, RANKS, REFERRER_RANKS, SPECIALITIES } from "../reporterLists";
 import { Badge, Modal, Muted, PriorityFields, ask, DateInput } from "../ui";
 import { editWarning, personChanges } from "../personEdit";
+import { nameIsServingName, typedName, withCategory, withName, withRelation } from "../names";
 import { isFor, usePeople } from "./Patients";
 import { SCAN_GROUPS } from "./Calendar";
 import { StaffNotes } from "./Team";
@@ -37,14 +38,30 @@ const blankPerson = (): Person => ({
   relation: "SELF", mobile: "", hospitalId: "", createdAt: 0, serviceNumber: "", unit: "",
 });
 
-/** Patient and scan fields, laid out like the reporters' worklist form. */
-function Fields({ type, p, setP, d, setD }: {
-  type: ServiceType | null; p: Person; setP: (p: Person) => void; d: ScanDetails; setD: (d: ScanDetails) => void;
+/** Name missing, or a mobile typed but not usable: what stops a patient from being saved here. */
+const blocked = (p: Person) => !p.name.trim() || badMobile(p.mobile);
+
+/** For Self, the serving person's name is the patient's own name (same as build() in the app). */
+const finish = (p: Person): Person => (nameIsServingName(p) ? { ...p, servingName: p.name.trim() } : p);
+
+/** The line under Save after it was pressed with something missing. */
+function MissingNote({ show }: { show: boolean }) {
+  return show ? <p className="bad-text" role="alert">Please fill in the boxes marked in red.</p> : null;
+}
+
+/**
+ * Patient and scan fields, laid out like the reporters' worklist form. The patient part follows how people answer:
+ * who the patient is (the relation fills in the sex, and Self copies the name to Ser/Vet name), then the names.
+ * [tried] is set once Save was pressed: boxes that stop the save then show in red.
+ */
+function Fields({ type, p, setP, d, setD, tried = false }: {
+  type: ServiceType | null; p: Person; setP: (p: Person) => void; d: ScanDetails; setD: (d: ScanDetails) => void; tried?: boolean;
 }) {
   const pet = !!type && SERVICE_TYPES[type].category === "PET";
   const txt = (k: keyof Person) => (e: React.ChangeEvent<HTMLInputElement>) => setP({ ...p, [k]: e.target.value });
   const det = (k: keyof ScanDetails) => (e: React.ChangeEvent<HTMLInputElement>) => setD({ ...d, [k]: e.target.value });
   const need = (v: unknown) => (!v ? "need" : "");
+  const sameName = nameIsServingName(p);
   return (
     <>
       <datalist id="dl-ranks">{RANKS.map((x) => <option key={x} value={x} />)}</datalist>
@@ -54,14 +71,27 @@ function Fields({ type, p, setP, d, setD }: {
 
       <h3 className="form-h">Patient</h3>
       <div className="grid3">
-        <label className="field"><span>Patient name</span><input className={need(p.name)} value={p.name} onChange={txt("name")} /></label>
-        <label className="field"><span>Age (years)</span>
-          <input className={need(p.age)} type="number" min={0} max={120} value={p.age || ""} onChange={(e) => setP({ ...p, age: Number(e.target.value) || 0 })} />
+        <label className="field"><span>Serving / Veteran / Civilian</span>
+          <select value={p.category} onChange={(e) => setP(withCategory(p, e.target.value as PersonCategory))}>
+            {(Object.keys(PERSON_CATEGORY_LABEL) as PersonCategory[]).map((c) => <option key={c} value={c}>{PERSON_CATEGORY_LABEL[c]}</option>)}
+          </select>
         </label>
         <label className="field"><span>Relation</span>
-          <select value={p.relation} onChange={(e) => setP({ ...p, relation: e.target.value as Relation })}>
+          <select value={p.relation} onChange={(e) => setP(withRelation(p, e.target.value as Relation))}>
             {(Object.keys(RELATION_LABEL) as Relation[]).map((r) => <option key={r} value={r}>{RELATION_LABEL[r]}</option>)}
           </select>
+        </label>
+        <label className="field"><span>Patient name</span>
+          <input className={tried && !p.name.trim() ? "missing" : need(p.name)} value={p.name} onChange={(e) => setP(withName(p, typedName(e)))} />
+        </label>
+        <label className="field"><span>Ser/Vet name</span>
+          <input value={sameName ? p.name : p.servingName} readOnly={sameName} title={sameName ? "Same as the patient (Self)" : undefined}
+            onChange={(e) => setP({ ...p, servingName: typedName(e) })} />
+        </label>
+        <label className="field"><span>Rank</span><input list="dl-ranks" value={p.servingRank} onChange={txt("servingRank")} /></label>
+        <label className="field"><span>Unit</span><input value={p.unit} onChange={txt("unit")} /></label>
+        <label className="field"><span>Age (years)</span>
+          <input className={need(p.age)} type="number" min={0} max={120} value={p.age || ""} onChange={(e) => setP({ ...p, age: Number(e.target.value) || 0 })} />
         </label>
         <label className="field"><span>Sex</span>
           <select className={p.sex === "OTHER" ? "need" : ""} value={p.sex} onChange={(e) => setP({ ...p, sex: e.target.value as Sex })}>
@@ -69,32 +99,24 @@ function Fields({ type, p, setP, d, setD }: {
           </select>
         </label>
         <label className="field"><span>Mobile (10 digits)</span>
-          <input className={need(p.mobile)} inputMode="numeric" autoComplete="off" placeholder="e.g. 9845012345" value={p.mobile} onChange={(e) => setP({ ...p, mobile: typedMobile(e.target.value) })} />
+          <input className={tried && badMobile(p.mobile) ? "missing" : need(p.mobile)} inputMode="numeric" autoComplete="off" placeholder="e.g. 9845012345" value={p.mobile} onChange={(e) => setP({ ...p, mobile: typedMobile(e.target.value) })} />
           {badMobile(p.mobile) && <small className="warn-text">{mobileProblem(p.mobile)}</small>}
         </label>
-        <label className="field"><span>Serving / Veteran / Civilian</span>
-          <select value={p.category} onChange={(e) => setP({ ...p, category: e.target.value as PersonCategory })}>
-            {(Object.keys(PERSON_CATEGORY_LABEL) as PersonCategory[]).map((c) => <option key={c} value={c}>{PERSON_CATEGORY_LABEL[c]}</option>)}
-          </select>
-        </label>
-        <label className="field"><span>Rank</span><input list="dl-ranks" value={p.servingRank} onChange={txt("servingRank")} /></label>
-        <label className="field"><span>Ser/Vet name</span><input value={p.servingName} onChange={txt("servingName")} placeholder={p.relation === "SELF" ? p.name : ""} /></label>
-        <label className="field"><span>Unit</span><input value={p.unit} onChange={txt("unit")} /></label>
         <label className="field"><span>Hospital ID</span><input value={p.hospitalId} onChange={txt("hospitalId")} /></label>
-        <label className="field"><span>Current residence</span><input value={p.residence ?? ""} onChange={txt("residence")} placeholder="e.g. Barrackpore" /></label>
-        <label className="field"><span>Time to reach hospital</span><input value={p.travelTime ?? ""} onChange={txt("travelTime")} placeholder="e.g. 2 hours" /></label>
         <label className="field"><span>Mobility</span>
           <select value={p.mobility} onChange={(e) => setP({ ...p, mobility: e.target.value as Mobility })}>
             {(Object.keys(MOBILITY_LABEL) as Mobility[]).map((m) => <option key={m} value={m}>{MOBILITY_LABEL[m]}</option>)}
           </select>
         </label>
+        <label className="field"><span>Current residence</span><input value={p.residence ?? ""} onChange={txt("residence")} placeholder="e.g. Barrackpore" /></label>
+        <label className="field"><span>Time to reach hospital</span><input value={p.travelTime ?? ""} onChange={txt("travelTime")} placeholder="e.g. 2 hours" /></label>
       </div>
 
       {type && (<>
       <h3 className="form-h">Scan</h3>
       <div className="grid3">
         <label className="field"><span>Referrer rank</span><input list="dl-ref-ranks" value={d.referrerRank} onChange={det("referrerRank")} /></label>
-        <label className="field"><span>Referring doctor</span><input className={need(d.referrerName)} value={d.referrerName} onChange={det("referrerName")} /></label>
+        <label className="field"><span>Referring doctor</span><input className={need(d.referrerName)} value={d.referrerName} onChange={(e) => setD({ ...d, referrerName: typedName(e) })} /></label>
         <label className="field"><span>Referrer speciality</span><input list="dl-spec" value={d.referrerSpeciality} onChange={det("referrerSpeciality")} /></label>
         <label className="field"><span>Diagnosis</span><input className={need(d.diagnosis)} value={d.diagnosis} onChange={det("diagnosis")} /></label>
         <label className="field"><span>Indication</span><input list="dl-ind" className={need(d.indication)} value={d.indication} onChange={det("indication")} /></label>
@@ -130,10 +152,11 @@ function DetailsForm({ a, found, onClose }: { a: Appointment; found: Person | un
   const [p, setP] = useState<Person>(() => found ?? { ...blankPerson(), accountId: a.patientId, name: a.patientName });
   const [d, setD] = useState<ScanDetails>(() => pickDetails(a));
   const [source, setSource] = useState<Source>(a.source);
+  const [tried, setTried] = useState(false);
   return (
     <Modal title={`Details: ${a.patientName}`} onClose={onClose}>
       <Muted>{serviceLabel(a.type)} · {a.dateTime ? Dates.dateTime(a.dateTime) : "date not planned yet"}. These go into the worklist for the reporting app. Empty boxes are outlined.</Muted>
-      <Fields type={a.type} p={p} setP={setP} d={d} setD={setD} />
+      <Fields type={a.type} p={p} setP={setP} d={d} setD={setD} tried={tried} />
       <div className="field"><span>Patient is from</span>
         <div className="chips">
           {(["OPD", "WARD", "ICU"] as Source[]).map((s) => (
@@ -143,8 +166,13 @@ function DetailsForm({ a, found, onClose }: { a: Appointment; found: Person | un
       </div>
       <div className="modal-actions">
         <button className="btn-outline" onClick={onClose}>Cancel</button>
-        <button disabled={busy || badMobile(p.mobile) || !p.name.trim()} onClick={async () => { if (await run(() => staff.saveDetails(a, p, d, source, found), "Details saved.")) onClose(); }}>Save</button>
+        <button disabled={busy} onClick={async () => {
+          setTried(true);
+          if (blocked(p)) return;
+          if (await run(() => staff.saveDetails(a, finish(p), d, source, found), "Details saved.")) onClose();
+        }}>Save</button>
       </div>
+      <MissingNote show={tried && blocked(p)} />
       <StaffNotes a={a} />
     </Modal>
   );
@@ -157,11 +185,15 @@ function DetailsForm({ a, found, onClose }: { a: Appointment; found: Person | un
 export function EditPersonDialog({ person, onClose }: { person: Person; onClose: () => void }) {
   const { staff, run, busy } = useApp();
   const [p, setP] = useState<Person>(person);
-  const changes = personChanges(person, p);
+  const [tried, setTried] = useState(false);
+  const after = finish(p);
+  const changes = personChanges(person, after);
   const save = async () => {
-    const warning = editWarning(person, p);
+    setTried(true);
+    if (blocked(p)) return;
+    const warning = editWarning(person, after);
     if (warning && !(await ask({ title: `Save changes to ${person.name}?`, text: warning, ok: "Checked, save" }))) return;
-    if (await run(() => staff.editPerson(person, p), `${p.name.trim()}'s details saved.`)) onClose();
+    if (await run(() => staff.editPerson(person, after), `${p.name.trim()}'s details saved.`)) onClose();
   };
   return (
     <Modal title={`Edit patient: ${person.name}`} onClose={onClose}>
@@ -169,7 +201,7 @@ export function EditPersonDialog({ person, onClose }: { person: Person; onClose:
         {person.accountId ? "This patient uses the app and sees these details there." : person.addedByStaff ? "Added at reception, not on the app yet." : ""}
         {" "}A corrected name also shows on their scans and reports. Every change is written to the access log.
       </Muted>
-      <Fields type={null} p={p} setP={setP} d={NO_SCAN_DETAILS} setD={() => undefined} />
+      <Fields type={null} p={p} setP={setP} d={NO_SCAN_DETAILS} setD={() => undefined} tried={tried} />
       <div className="edit-changes" aria-live="polite">
         {changes.length === 0 ? <Muted>No changes yet.</Muted> : (
           <>
@@ -180,8 +212,9 @@ export function EditPersonDialog({ person, onClose }: { person: Person; onClose:
       </div>
       <div className="modal-actions">
         <button className="btn-outline" onClick={onClose}>Cancel</button>
-        <button disabled={busy || badMobile(p.mobile) || !p.name.trim() || !changes.length} onClick={save}>Save changes</button>
+        <button disabled={busy || !changes.length} onClick={save}>Save changes</button>
       </div>
+      <MissingNote show={tried && blocked(p)} />
     </Modal>
   );
 }
@@ -197,6 +230,7 @@ export function AddPatientDialog({ type, day, onClose }: { type: ServiceType; da
   const [time, setTime] = useState("09:00");
   const [source, setSource] = useState<Source>("OPD");
   const [reason, setReason] = useState("");
+  const [tried, setTried] = useState(false);
   const sorted = [...people].filter((x) => x.id).sort((x, y) => x.name.localeCompare(y.name));
   const [hh, mm] = time.split(":").map(Number);
   return (
@@ -214,17 +248,21 @@ export function AddPatientDialog({ type, day, onClose }: { type: ServiceType; da
         </label>
         <label className="field" style={{ margin: 0 }}><span>Time</span><input type="time" value={time} onChange={(e) => setTime(e.target.value)} /></label>
       </div>
-      <Fields type={type} p={p} setP={setP} d={d} setD={setD} />
+      <Fields type={type} p={p} setP={setP} d={d} setD={setD} tried={tried} />
       <PriorityFields source={source} reason={reason} onSource={setSource} onReason={setReason} />
+      <MissingNote show={tried && blocked(p)} />
       <div className="modal-actions">
         <button className="btn-outline" onClick={onClose}>Cancel</button>
         <button
-          disabled={busy || badMobile(p.mobile) || !p.name.trim()}
+          disabled={busy}
           onClick={async () => {
+            setTried(true);
+            if (blocked(p)) return;
             const at = Dates.at(day, hh || 0, mm || 0);
             const ok = await run(async () => {
-              if (p.id) await staff.savePerson(p); // keep edits to an existing profile
-              await staff.addPatientForScan(p, type, at, source, reason, d, holidays);
+              const q = finish(p);
+              if (q.id) await staff.savePerson(q); // keep edits to an existing profile
+              await staff.addPatientForScan(q, type, at, source, reason, d, holidays);
             }, `${p.name} added.`);
             if (ok) onClose();
           }}
@@ -253,6 +291,7 @@ export function ReceptionAddDialog({ onClose }: { onClose: () => void }) {
   const [notes, setNotes] = useState("");
   const [date, setDate] = useState("");
   const [time, setTime] = useState("09:00");
+  const [tried, setTried] = useState(false);
   const sorted = [...people].filter((x) => x.id).sort((x, y) => x.name.localeCompare(y.name));
   const [hh, mm] = time.split(":").map(Number);
   const when = date ? Dates.at(Dates.fromInput(date), hh || 0, mm || 0) : 0;
@@ -277,7 +316,7 @@ export function ReceptionAddDialog({ onClose }: { onClose: () => void }) {
           ))}
         </select>
       </label>
-      <Fields type={type || null} p={p} setP={setP} d={d} setD={setD} />
+      <Fields type={type || null} p={p} setP={setP} d={d} setD={setD} tried={tried} />
       {type && (
         <>
           <PriorityFields source={source} reason={reason} onSource={setSource} onReason={setReason} />
@@ -292,17 +331,21 @@ export function ReceptionAddDialog({ onClose }: { onClose: () => void }) {
           <label className="field"><span>Notes (optional)</span><input value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
         </>
       )}
+      <MissingNote show={tried && blocked(p)} />
       <div className="modal-actions">
         <button className="btn-outline" onClick={onClose}>Cancel</button>
         <button
-          disabled={busy || badMobile(p.mobile) || !p.name.trim()}
+          disabled={busy}
           onClick={async () => {
+            setTried(true);
+            if (blocked(p)) return;
+            const q = finish(p);
             const ok = await run(async () => {
               if (type && when) {
-                if (p.id) await staff.savePerson(p);
-                await staff.addPatientForScan(p, type, when, source, reason.trim(), d, holidays);
+                if (q.id) await staff.savePerson(q);
+                await staff.addPatientForScan(q, type, when, source, reason.trim(), d, holidays);
               } else {
-                await staff.addPatientAtReception(p, type || null, source, reason.trim(), d, notes.trim());
+                await staff.addPatientAtReception(q, type || null, source, reason.trim(), d, notes.trim());
               }
             }, !type ? `${p.name} registered.` : when ? `${p.name} planned for ${Dates.dateTime(when)}.` : `${p.name} added to the “to be planned” list.`);
             if (ok) onClose();

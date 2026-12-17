@@ -4,6 +4,7 @@ import { DAY_NAMES, Dates, Doctor } from "../model";
 import { Card, Empty, Muted, Section , ask, DateInput } from "../ui";
 import type { AuditAction, AuditEntry } from "../backend";
 import { ThemePicker } from "../theme";
+import { typedName } from "../names";
 import { ChangePasswordForm } from "./ChangePassword";
 import { FdgSettings } from "./FdgSettings";
 
@@ -126,11 +127,12 @@ function DoctorForm({ title, initial, onSave, onCancel }: {
   const [designation, setDesignation] = useState(initial?.designation ?? "");
   const [hours, setHours] = useState(initial?.hours ?? "9:00 AM – 1:00 PM");
   const [days, setDays] = useState<number[]>(initial?.opdDays ?? []);
+  const [tried, setTried] = useState(false);
   return (
     <Card>
       <b>{title}</b>
       <div className="row">
-        <input placeholder="Name (e.g. Dr. A. Kumar)" value={name} onChange={(e) => setName(e.target.value)} style={{ flex: 1 }} />
+        <input className={tried && !name.trim() ? "missing" : undefined} placeholder="Name (e.g. Dr. A. Kumar)" value={name} onChange={(e) => setName(typedName(e))} style={{ flex: 1 }} />
         <input placeholder="Designation" value={designation} onChange={(e) => setDesignation(e.target.value)} style={{ flex: 1 }} />
       </div>
       <div className="row">
@@ -145,8 +147,11 @@ function DoctorForm({ title, initial, onSave, onCancel }: {
       <div className="row">
         {onCancel && <button className="btn-outline" onClick={onCancel}>Cancel</button>}
         <button
-          disabled={busy || !name.trim() || days.length === 0}
+          disabled={busy}
           onClick={async () => {
+            setTried(true);
+            if (!name.trim() || days.length === 0) return;
+            setTried(false);
             const ok = await onSave({
               id: initial?.id ?? "", name: name.trim(), designation: designation.trim(), opdDays: [...days].sort(),
               hours: hours.trim(), availableToday: initial?.availableToday ?? true, note: initial?.note ?? "", uid: initial?.uid ?? "",
@@ -157,6 +162,11 @@ function DoctorForm({ title, initial, onSave, onCancel }: {
           {initial ? "Save" : "Add doctor"}
         </button>
       </div>
+      {tried && (!name.trim() || days.length === 0) && (
+        <p className="bad-text" role="alert">
+          {!name.trim() ? "Please fill in the name marked in red." : ""}{days.length === 0 ? " Please choose the OPD days." : ""}
+        </p>
+      )}
     </Card>
   );
 }

@@ -4,7 +4,8 @@ import { DAY_NAMES, DOC_KIND_LABEL, Dates, DocKind, LocalFile, SERVICE_TYPES, Se
 import { personSummary } from "../actions";
 import { isIos, isStandalone, pickFile, toLocalFile } from "../files";
 import { DepartmentInfo, PrepGuide, RadiationSafety } from "../guides";
-import { emptyPerson, PersonFields, personFormHint, usePersonForm } from "../PersonForm";
+import { emptyPerson, FILL_RED_BOXES, PersonFields, usePersonForm } from "../PersonForm";
+import { sexFor } from "../../names";
 import { back, go } from "../router";
 import { useApp } from "../store";
 import { faceIdAvailable, hasFaceId, hasPin, pinOk, removeFaceId, removePin, setPin, turnOnFaceId } from "../lock";
@@ -256,6 +257,7 @@ export function PersonScreen({ id }: { id: string }) {
   const initial = existing ?? emptyPerson({
     category: self?.category ?? "SERVICE", servingName: self?.servingName ?? "", servingRank: self?.servingRank ?? "",
     serviceNumber: self?.serviceNumber ?? "", unit: self?.unit ?? "", relation: "SPOUSE", mobile: user.phone,
+    sex: sexFor("SPOUSE", self?.category ?? "SERVICE") ?? "MALE",
   });
   return <PersonEditor key={id} initial={initial} isNew={id === "new"} save={(p) => run(() => act.savePerson(p, existing, appointments), p.id ? "Saved" : `Added ${p.name.split(" ")[0]}`)} busy={busy} />;
 }
@@ -265,10 +267,10 @@ function PersonEditor({ initial, isNew, save, busy }: { initial: ReturnType<type
   return (
     <div className="screen">
       <PersonFields f={f} />
-      <button className="btn btn-wide" disabled={busy || !f.valid} onClick={async () => { if (await save(f.build())) back("family"); }}>
+      <button className="btn btn-wide" disabled={busy} onClick={async () => { if (f.check() && await save(f.build())) back("family"); }}>
         {isNew ? "Add patient" : "Save"}
       </button>
-      {!f.valid && <Muted>{personFormHint(f.military)}</Muted>}
+      {f.showMissing && !f.valid && <p className="warn-text">{FILL_RED_BOXES}</p>}
     </div>
   );
 }

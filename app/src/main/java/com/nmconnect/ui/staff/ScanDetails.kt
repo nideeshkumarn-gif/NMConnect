@@ -80,7 +80,7 @@ fun ScanDetailsScreen(vm: AppViewModel, nav: NavHostController, padding: Padding
     val a = appts.firstOrNull { it.id == id }
     if (a == null) { Muted("Loading…"); return }
     val existing = people.firstOrNull { it.id == a.personId && a.personId.isNotEmpty() }
-    val pf = rememberPersonForm(existing ?: Person(name = a.patientName, accountId = a.patientId), key = id + (existing?.id ?: ""))
+    val pf = rememberPersonForm(existing ?: Person(name = a.patientName, accountId = a.patientId), key = id + (existing?.id ?: ""), strict = false)
     val sf = remember(id) { ScanForm(a) }
     LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
@@ -99,10 +99,11 @@ fun ScanDetailsScreen(vm: AppViewModel, nav: NavHostController, padding: Padding
         item { RequisitionCard(vm, a, busy) }
         item {
             Button(
-                enabled = !busy && pf.name.isNotBlank(),
-                onClick = { vm.saveScanDetails(sf.apply(a), pf.build()) { nav.popBackStack() } },
+                enabled = !busy,
+                onClick = { if (pf.check()) vm.saveScanDetails(sf.apply(a), pf.build()) { nav.popBackStack() } },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Save details") }
+            if (pf.showMissing && !pf.isValid) Text(com.nmconnect.ui.common.FILL_RED_BOXES, color = MaterialTheme.colorScheme.error)
         }
     }
 }
@@ -117,7 +118,7 @@ fun EditPersonScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingV
     val busy by vm.busy.collectAsStateWithLifecycle()
     val before = people.firstOrNull { it.id == id && id.isNotEmpty() }
     if (before == null) { Muted("Loading…"); return }
-    val pf = rememberPersonForm(before, key = "edit$id")
+    val pf = rememberPersonForm(before, key = "edit$id", strict = false)
     val after = pf.build()
     val changes = com.nmconnect.data.personChanges(before, after)
     var confirm by remember { mutableStateOf("") }
@@ -149,13 +150,15 @@ fun EditPersonScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingV
         }
         item {
             Button(
-                enabled = !busy && pf.name.isNotBlank() && changes.isNotEmpty(),
+                enabled = !busy && changes.isNotEmpty(),
                 onClick = {
+                    if (!pf.check()) return@Button
                     val w = com.nmconnect.data.editWarning(before, after)
                     if (w.isNotEmpty()) confirm = w else save()
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Save changes") }
+            if (pf.showMissing && !pf.isValid) Text(com.nmconnect.ui.common.FILL_RED_BOXES, color = MaterialTheme.colorScheme.error)
         }
         if (me?.admin == true) item {
             // Admin only: remove a patient made while testing, with everything that belongs to them.
@@ -267,7 +270,8 @@ fun AddScanPatientScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
     var form by rememberSaveable { mutableStateOf<String?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val existing = people.firstOrNull { it.id == existingId }
-    val pf = rememberPersonForm(Person(), key = "new")
+    val pf = rememberPersonForm(Person(), key = "new", strict = false)
+    var tried by remember { mutableStateOf(false) }
     val sf = remember { ScanForm(Appointment()) }
     LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
@@ -335,11 +339,13 @@ fun AddScanPatientScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
         item {
             val t = time
             val person = if (isNew) pf.build() else existing
-            val ready = person != null && person.name.isNotBlank() && (!withScan || day == null || t != null)
+            val needTime = withScan && day != null && t == null
             Button(
-                enabled = !busy && ready,
+                enabled = !busy,
                 onClick = {
-                    if (person == null) return@Button
+                    tried = true
+                    val formOk = if (isNew) pf.check() else existing != null
+                    if (person == null || !formOk || needTime) return@Button
                     if (!withScan) {
                         if (person.id.isBlank()) vm.addPersonByStaff(person) { nav.popBackStack() } else nav.popBackStack()
                     } else vm.addScanPatient(
@@ -350,7 +356,14 @@ fun AddScanPatientScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(when { !withScan -> "Save patient"; day != null -> "Add to ${Dates.date(Dates.millis(day))}"; else -> "Add as unplanned" }) }
-            if (withScan && day != null && t == null) Muted("Choose a time.")
+            if (tried) {
+                val problems = listOfNotNull(
+                    com.nmconnect.ui.common.FILL_RED_BOXES.takeIf { isNew && pf.showMissing && !pf.isValid },
+                    "Please choose the patient.".takeIf { !isNew && existing == null },
+                    "Please choose a time.".takeIf { needTime },
+                )
+                problems.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
+            } else if (needTime) Muted("Choose a time.")
         }
     }
 }

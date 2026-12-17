@@ -3,6 +3,7 @@ import { badMobile, mobile10, mobileProblem, typedMobile } from "../../mobile";
 import type { UserProfile } from "../../model";
 import type { PatientDriver } from "../driver";
 import { emptyPerson } from "../PersonForm";
+import { typedName } from "../../names";
 import { friendly } from "../store";
 import { passwordHint } from "../../password";
 import { Card, CareIllustration, Field, Muted, Sheet } from "../ui";
@@ -19,6 +20,7 @@ export function AuthScreen({ driver, onSignedIn }: { driver: PatientDriver; onSi
   const [reset, setReset] = useState(false);
   const [name, setName] = useState("");
   const [mobile, setMobile] = useState("");
+  const [tried, setTried] = useState(false);
   const mobileOk = !mobileProblem(mobile);
   const canCreate = consent && !!name.trim() && mobileOk && !!email.trim() && !passwordHint(password, email);
   const pwHint = registering && password ? passwordHint(password, email) : "";
@@ -57,6 +59,7 @@ export function AuthScreen({ driver, onSignedIn }: { driver: PatientDriver; onSi
       <form className="stack auth-form" onSubmit={(e) => {
         e.preventDefault();
         if (registering) {
+          setTried(true);
           if (canCreate) {
             // Simple sign-up (round 6): only name and mobile now; the patient completes the details after signing in.
             const { id: _i, accountId: _a, createdAt: _c, ...person } = emptyPerson({ name: name.trim(), mobile: mobile10(mobile), relation: "SELF", age: 0 });
@@ -71,29 +74,34 @@ export function AuthScreen({ driver, onSignedIn }: { driver: PatientDriver; onSi
         {registering && (
           <>
             <Field label="Your name">
-              <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
+              <input className={tried && !name.trim() ? "missing" : undefined} value={name} autoCapitalize="words" onChange={(e) => setName(typedName(e))} autoComplete="name" />
             </Field>
             <Field label="Mobile number">
-              <input type="tel" inputMode="numeric" autoComplete="tel-national" placeholder="10 digits, e.g. 9845012345" value={mobile} onChange={(e) => setMobile(typedMobile(e.target.value))} />
-              {badMobile(mobile) && <small className="warn-text">{mobileProblem(mobile)}</small>}
+              <input className={badMobile(mobile) || (tried && !mobileOk) ? "missing" : undefined} type="tel" inputMode="numeric" autoComplete="tel-national" placeholder="10 digits, e.g. 9845012345" value={mobile} onChange={(e) => setMobile(typedMobile(e.target.value))} />
+              {(badMobile(mobile) || (tried && !mobileOk)) && <small className="warn-text">{mobileProblem(mobile)}</small>}
             </Field>
             <Muted>That's all for now. You can add the patient's details, and family members, after signing in.</Muted>
           </>
         )}
         <Field label="Email">
-          <input type="email" name="email" id="email" inputMode="email" autoComplete={registering ? "email" : "username email"} autoCapitalize="none" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} onInput={(e) => setEmail((e.target as HTMLInputElement).value)} />
+          <input className={registering && tried && !email.trim() ? "missing" : undefined} type="email" name="email" id="email" inputMode="email" autoComplete={registering ? "email" : "username email"} autoCapitalize="none" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} onInput={(e) => setEmail((e.target as HTMLInputElement).value)} />
         </Field>
         <Field label={registering ? "Choose a password (8+ characters, letters and a number)" : "Password"}>
-          <input type="password" name="password" id="password" onInput={(e) => setPassword((e.target as HTMLInputElement).value)} autoComplete={registering ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} />
+          <input className={registering && tried && !!passwordHint(password, email) ? "missing" : undefined} type="password" name="password" id="password" onInput={(e) => setPassword((e.target as HTMLInputElement).value)} autoComplete={registering ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} />
         </Field>
         {pwHint && <Muted>{pwHint}</Muted>}
         {registering ? (
           <>
             <PrivacyConsent checked={consent} onChange={setConsent} />
-            <button className="btn btn-wide" disabled={busy || !canCreate}>
+            <button className="btn btn-wide" disabled={busy}>
               {busy ? "Creating your account…" : "Create my account"}
             </button>
-            {!canCreate && <Muted>Please fill in your name, a 10-digit mobile number, email and a password of 6 or more characters, and tick the box.</Muted>}
+            {tried && !canCreate && (
+              <p className="warn-text">
+                {!name.trim() || !mobileOk || !email.trim() || passwordHint(password, email) ? "Please fill in the boxes marked in red." : ""}
+                {!consent ? " Please read the privacy note and tick the box to agree." : ""}
+              </p>
+            )}
             <button type="button" className="btn-text" onClick={() => { setRegistering(false); setMessage(""); }}>I already have an account</button>
           </>
         ) : (

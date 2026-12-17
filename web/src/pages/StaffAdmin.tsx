@@ -4,6 +4,7 @@ import { useApp } from "../data";
 import { CUSTOM_TITLE_MAX, STAFF_ROLES, cleanCustomTitle, isListedTitle, staffRoleLabel } from "../staffRoles";
 import { Card, Empty, Muted, Section , ask } from "../ui";
 import { passwordHint, startingPassword } from "../password";
+import { typedName } from "../names";
 
 /*
  * Staff & roles (Admin only). Adds a new colleague (login + staff access in one step, with a starting password they
@@ -207,6 +208,7 @@ function AddStaff() {
   const [show, setShow] = useState(true);
   const [inUse, setInUse] = useState("");
   const [added, setAdded] = useState(0); // starts the title picker afresh after each add
+  const [tried, setTried] = useState(false);
   const [made, setMade] = useState<{ name: string; email: string; password: string; title: string } | null>(null);
 
   const emailOk = /^[^\s@]+@[^\s@]+$/.test(email.trim());
@@ -215,7 +217,9 @@ function AddStaff() {
 
   const add = async (e: React.FormEvent) => {
     e.preventDefault();
+    setTried(true);
     if (!ready) return;
+    setTried(false);
     setInUse("");
     const f = { name: name.trim(), email: email.trim().toLowerCase(), staffRole: title, password };
     let already = false;
@@ -238,24 +242,29 @@ function AddStaff() {
         <form onSubmit={add}>
           <div className="form-grid">
             <label className="field"><span>Full name</span>
-              <input value={name} onChange={(e) => { setName(e.target.value); setMade(null); }} placeholder="e.g. Arun Kumar" autoComplete="off" />
+              <input className={tried && !name.trim() ? "missing" : undefined} value={name} onChange={(e) => { setName(typedName(e)); setMade(null); }} placeholder="e.g. Arun Kumar" autoComplete="off" />
             </label>
             <label className="field"><span>Email (they sign in with this)</span>
-              <input type="email" value={email} onChange={(e) => { setEmail(e.target.value); setInUse(""); setMade(null); }} placeholder="name@example.com" autoComplete="off" spellCheck={false} />
+              <input className={tried && !emailOk ? "missing" : undefined} type="email" value={email} onChange={(e) => { setEmail(e.target.value); setInUse(""); setMade(null); }} placeholder="name@example.com" autoComplete="off" spellCheck={false} />
             </label>
             <label className="field"><span>Job title</span>
               <RoleSelect key={added} value={title} onChange={setTitle} label="Job title" commit="change" />
             </label>
             <label className="field"><span>Starting password</span>
               <span className="pw">
-                <input type={show ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" spellCheck={false} aria-label="Starting password" />
+                <input className={tried && !!hint ? "missing" : undefined} type={show ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" spellCheck={false} aria-label="Starting password" />
                 <button type="button" className="btn-text" onClick={() => setShow(!show)} aria-pressed={show}>{show ? "Hide" : "Show"}</button>
               </span>
             </label>
           </div>
           {password && hint && <div className="notice">{hint}</div>}
+          {tried && !ready && (
+            <p className="bad-text" role="alert">
+              {!name.trim() || !emailOk || hint ? "Please fill in the boxes marked in red." : ""}{!title ? " Please choose a job title." : ""}
+            </p>
+          )}
           <div className="row">
-            <button type="submit" disabled={busy || !ready}>{busy ? "Adding…" : "Add staff member"}</button>
+            <button type="submit" disabled={busy}>{busy ? "Adding…" : "Add staff member"}</button>
             <button type="button" className="btn-outline" onClick={() => { setPassword(startingPassword()); setShow(true); }}>Make a new password</button>
           </div>
           <Muted>

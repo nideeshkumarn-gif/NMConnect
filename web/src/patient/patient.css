@@ -301,3 +301,6 @@ textarea { resize: vertical; min-height: 52px; }
 .privacy-note p { margin: 0; line-height: 1.5; }
 .privacy-note h3 { margin: 0 0 2px; font-size: 15px; color: var(--accent); }
 .privacy-link { align-self: flex-start; padding-left: 0; }
+
+/* A box that still needs filling in, after Save or Create was pressed. */
+input.missing, textarea.missing, select.missing { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn); background: color-mix(in srgb, var(--warn) 6%, var(--surface)); }

@@ -1044,6 +1044,7 @@ private fun CollectDialog(r: Report, onDismiss: () -> Unit, onSave: (String, Str
     var self by remember { mutableStateOf(true) }
     var name by remember { mutableStateOf("") }
     var mobile by remember { mutableStateOf("") }
+    var tried by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Report collected") },
@@ -1053,9 +1054,10 @@ private fun CollectDialog(r: Report, onDismiss: () -> Unit, onSave: (String, Str
                 Text("${r.patientName} · ${r.title}")
                 ChoiceChips(listOf(true, false), self, { if (it) "By the patient" else "By someone else" }) { self = it }
                 if (!self) {
-                    OutlinedTextField(name, { name = it }, label = { Text("Collector's name") }, singleLine = true)
+                    OutlinedTextField(name, { name = com.nmconnect.data.Names.titleCase(it) }, label = { Text("Collector's name") }, singleLine = true,
+                        isError = tried && name.isBlank())
                     OutlinedTextField(mobile, { mobile = com.nmconnect.data.Mobile.typed(it) }, label = { Text("Collector's mobile (10 digits)") }, singleLine = true,
-                        isError = com.nmconnect.data.Mobile.isBad(mobile),
+                        isError = com.nmconnect.data.Mobile.isBad(mobile) || (tried && !com.nmconnect.data.Mobile.isValid(mobile)),
                         supportingText = { if (com.nmconnect.data.Mobile.isBad(mobile)) Text(com.nmconnect.data.Mobile.problem(mobile)) },
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
                 }
@@ -1063,8 +1065,11 @@ private fun CollectDialog(r: Report, onDismiss: () -> Unit, onSave: (String, Str
             }
         },
         confirmButton = {
-            TextButton(enabled = self || (name.isNotBlank() && com.nmconnect.data.Mobile.isValid(mobile)),
-                onClick = { if (self) onSave("Self", "") else onSave(name.trim(), com.nmconnect.data.Mobile.ten(mobile)) }) { Text("Save") }
+            TextButton(onClick = {
+                tried = true
+                if (self) onSave("Self", "")
+                else if (name.isNotBlank() && com.nmconnect.data.Mobile.isValid(mobile)) onSave(name.trim(), com.nmconnect.data.Mobile.ten(mobile))
+            }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
