@@ -95,6 +95,8 @@ fun ScanDetailsScreen(vm: AppViewModel, nav: NavHostController, padding: Padding
         item { PersonFields(pf) }
         item { SectionTitle("Scan details") }
         item { ScanFields(sf, a.type) }
+        item { SectionTitle("Requisition form") }
+        item { RequisitionCard(vm, a, busy) }
         item {
             Button(
                 enabled = !busy && pf.name.isNotBlank(),
@@ -202,6 +204,44 @@ private fun DeletePersonDialog(plan: com.nmconnect.data.DeletePlan, busy: Boolea
         },
         dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
     )
+}
+
+/**
+ * The requisition form of a scan request that is already on the list, for example one added on the web dashboard
+ * without a form: open it, or add one (or a clearer copy) from the phone. Saved straight away with its own button,
+ * so staff need not fill in the other details first.
+ */
+@Composable
+private fun RequisitionCard(vm: AppViewModel, a: Appointment, busy: Boolean) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var form by rememberSaveable(a.id) { mutableStateOf<String?>(null) }
+    val hasForm = a.requisitionUrl.isNotBlank()
+    InfoCard {
+        if (hasForm) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("✓ Form on file" + if (a.requisitionName.isNotBlank()) ": ${a.requisitionName}" else "",
+                fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            TextButton(onClick = { vm.openFile(context, a.requisitionUrl) }) { Text("Open") }
+        } else Muted("No requisition form yet.")
+        val f = form
+        if (f == null) {
+            Muted(
+                (if (hasForm) "To replace it with a clearer copy, take" else "Take") +
+                    " a photo or choose one, then crop it to the page. PDF also works.",
+            )
+            com.nmconnect.ui.common.AttachButtons(enabled = !busy) { form = it.toString() }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (hasForm) "New form ready" else "Form ready", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                TextButton(onClick = { previewRequisition(context, android.net.Uri.parse(f)) }) { Text("View") }
+                TextButton(enabled = !busy, onClick = { form = null }) { Text("Remove") }
+            }
+            Button(
+                enabled = !busy,
+                onClick = { vm.attachRequisition(context, a, android.net.Uri.parse(f)) { form = null } },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(if (hasForm) "Save as the new form" else "Save the form") }
+        }
+    }
 }
 
 /** Opens the attached form in the phone's viewer, to check it is readable before saving. */

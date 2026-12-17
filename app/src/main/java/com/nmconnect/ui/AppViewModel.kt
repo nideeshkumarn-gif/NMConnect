@@ -223,6 +223,11 @@ class AppViewModel : ViewModel() {
         act("Sent to the patient. Their reply will appear under Follow-up requests.") { repo.askForFollowUp(a, message) }
     fun saveScanDetails(a: Appointment, p: Person, onDone: () -> Unit = {}) =
         act("Details saved", onDone) { repo.saveScanDetails(a, p) }
+    fun attachRequisition(context: Context, a: Appointment, requisition: Uri, onDone: () -> Unit = {}) =
+        act(if (a.requisitionUrl.isBlank()) "Requisition form added" else "Requisition form replaced", onDone) {
+            withContext(Dispatchers.IO) { Files.read(context.applicationContext, requisition) }
+                .fold({ repo.attachRequisition(a, it) }, { Result.failure<Unit>(it) })
+        }
     fun addScanPatient(context: Context, p: Person, a: Appointment, requisition: Uri?, onDone: () -> Unit = {}) =
         act(if (a.isPlanned) "Added to ${Dates.date(a.dateTime)}" else "Added to the waiting list", onDone) {
             if (requisition == null) repo.addScanPatient(p, a)
