@@ -3,7 +3,7 @@ import { mobile10 } from "../mobile";
 import {
   browserLocalPersistence, createUserWithEmailAndPassword, getAuth, indexedDBLocalPersistence, initializeAuth,
   onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signOut,
-  GoogleAuthProvider, getRedirectResult, signInWithPopup, signInWithRedirect,
+  GoogleAuthProvider, browserPopupRedirectResolver, getRedirectResult, signInWithPopup, signInWithRedirect,
 } from "firebase/auth";
 import {
   Bytes, addDoc, collection, doc, getDoc, getDocs, initializeFirestore, onSnapshot, orderBy, persistentLocalCache, query, terminate, clearIndexedDbPersistence, setDoc,
@@ -151,13 +151,13 @@ export class PatientFirebaseDriver implements PatientDriver {
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: "select_account" });
     try {
-      const res = await signInWithPopup(this.auth, provider);
+      const res = await signInWithPopup(this.auth, provider, browserPopupRedirectResolver);
       return await this.patientOrNull(res.user.uid);
     } catch (e) {
       const code = (e as { code?: string }).code ?? "";
       // Home-screen apps and some browsers can't open a pop-up: go to Google's page and come back instead.
       if (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment") {
-        await signInWithRedirect(this.auth, provider);
+        await signInWithRedirect(this.auth, provider, browserPopupRedirectResolver);
         return new Promise<never>(() => undefined); // the page is leaving for Google
       }
       throw e;
@@ -165,7 +165,7 @@ export class PatientFirebaseDriver implements PatientDriver {
   }
 
   async googleWaiting(): Promise<GoogleNewcomer | null> {
-    await getRedirectResult(this.auth); // shows a failed return from Google's page as an error
+    await getRedirectResult(this.auth, browserPopupRedirectResolver); // shows a failed return from Google's page as an error
     await this.auth.authStateReady();
     const u = this.googleUser();
     if (!u || (await this.patientOrNull(u.uid))) return null;
