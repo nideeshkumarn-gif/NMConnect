@@ -94,6 +94,7 @@ private val tabs = listOf(
 )
 
 private val titles = mapOf(
+    "desk" to "Patient questions", "enquiry" to "Patient question", "notice" to "Notices to patients",
     "home" to "Dashboard", "calendar" to "Planning calendar", "collect" to "Report collection",
     "followups" to "Follow-ups", "followup" to "Follow-up", "fu" to "Follow-up request", "details" to "Patient & scan details", "editperson" to "Edit patient", "addscan" to "Add a patient", "unconfirmed" to "Next 2 days",
     "consults" to "Teleconsultations", "consult" to "Teleconsultation", "advice" to "Advice & prescription",
@@ -108,6 +109,7 @@ private val titles = mapOf(
 fun StaffApp(vm: AppViewModel) {
     val nav = rememberNavController()
     val team: TeamViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val desk: com.nmconnect.ui.common.DeskViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val notifications by vm.notifications.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.checkReminders(context) }
@@ -135,11 +137,14 @@ fun StaffApp(vm: AppViewModel) {
             composable("unconfirmed") { UnconfirmedScreen(vm, padding) }
             composable("consults") { StaffConsultsScreen(vm, nav, padding) }
             composable("consult/{id}") { e -> com.nmconnect.ui.common.ConsultChat(vm, nav, padding, e.arguments?.getString("id").orEmpty(), asDoctor = true) }
+            composable("desk") { com.nmconnect.ui.common.StaffDeskScreen(desk, nav, padding) }
+            composable("notice/{id}") { com.nmconnect.ui.common.StaffDeskScreen(desk, nav, padding, startOnNotices = true) }
+            composable("enquiry/{id}") { e -> com.nmconnect.ui.common.EnquiryThreadScreen(desk, padding, e.arguments?.getString("id").orEmpty(), asStaff = true) }
             composable("advice/{id}") { e -> com.nmconnect.ui.common.AdviceScreen(vm, nav, padding, e.arguments?.getString("id").orEmpty()) }
             composable("therapy") { TherapyPlansScreen(vm, nav, padding) }
             composable("therapyplan/{id}") { e -> TherapyPlanEditor(vm, nav, padding, e.arguments?.getString("id").orEmpty()) }
             composable("today") { DayListScreen(vm, nav, padding) }
-            composable("requests") { RequestsScreen(vm, padding) }
+            composable("requests") { RequestsScreen(vm, padding, desk, nav) }
             composable("patients") { PatientsScreen(vm, nav, padding) }
             composable("manage") { ManageScreen(vm, nav, padding) }
             composable("report/{id}") { e -> PublishReportScreen(vm, nav, padding, e.arguments?.getString("id").orEmpty()) }
@@ -289,7 +294,7 @@ private fun SecondaryStatusAction(vm: AppViewModel, a: Appointment, busy: Boolea
 // ---------------- Requests ----------------
 
 @Composable
-private fun RequestsScreen(vm: AppViewModel, padding: PaddingValues) {
+private fun RequestsScreen(vm: AppViewModel, padding: PaddingValues, desk: com.nmconnect.ui.common.DeskViewModel, nav: NavHostController) {
     val appts by vm.appointments.collectAsStateWithLifecycle()
     val requests by vm.requests.collectAsStateWithLifecycle()
     val slots by vm.openSlots.collectAsStateWithLifecycle()
@@ -313,6 +318,7 @@ private fun RequestsScreen(vm: AppViewModel, padding: PaddingValues) {
             onOk = { vm.setStatus(a, AppointmentStatus.CANCELLED) }, onClose = { declining = null })
     }
     Screen(padding) {
+        item { com.nmconnect.ui.common.StaffDeskCard(desk, nav) }
         item { SectionTitle("Scan requests to plan (${toPlan.size})") }
         item {
             SymbolKey(

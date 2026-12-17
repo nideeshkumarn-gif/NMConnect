@@ -76,6 +76,7 @@ object Reminders {
             }
         }
         if (user.role == Role.STAFF) runCatching { staffNews(context, user, prefs, editor, firstRun) }
+        if (user.role == Role.STAFF) runCatching { patientQuestions(context, prefs, editor, firstRun) }
         if (user.role != Role.PATIENT) {
             editor.putBoolean("started", true).apply()
             return
@@ -96,6 +97,12 @@ object Reminders {
                     val recent = System.currentTimeMillis() - n.createdAt < 3 * 86_400_000L
                     if (sent.add("hol_${n.id}") && recent && !firstRun) post(context, ("hol_" + n.id).hashCode(), n.title, n.body)
                 }
+        }
+        // A notice from the department to every patient, or a staff reply to the patient's question.
+        runCatching {
+            val news = withTimeoutOrNull(15_000) { repo.notifications(user).first() }.orEmpty()
+            news.filter { !it.read && (it.link.startsWith("notice/") || it.link.startsWith("enquiry/")) && System.currentTimeMillis() - it.createdAt < 3 * 86_400_000L }
+                .forEach { n -> if (sent.add("desk_${n.id}") && !firstRun) post(context, ("desk_" + n.id).hashCode(), n.title, n.body) }
         }
         val appts = runCatching { repo.appointmentsOnce(user) }.getOrNull() ?: run { editor.apply(); return }
         val today = Dates.today()
@@ -150,6 +157,20 @@ object Reminders {
         }
         val newestPost = posts.maxOfOrNull { it.createdAt } ?: 0L
         editor.putLong("team_post_seen", maxOf(postSeen, newestPost, if (firstRun) System.currentTimeMillis() else 0L))
+    }
+
+    /** Staff: a patient asked the department a question, or wrote again in one (any staff member can answer). */
+    private suspend fun patientQuestions(
+        context: Context, prefs: android.content.SharedPreferences, editor: android.content.SharedPreferences.Editor, firstRun: Boolean,
+    ) {
+        val seen = prefs.getLong("desk_seen", 0L)
+        val waiting = withTimeoutOrNull(15_000) { com.nmconnect.data.DeskStore.instance.allEnquiries().first() }.orEmpty()
+            .filter { it.status == com.nmconnect.data.EnquiryStatus.OPEN && it.lastMessageAt > seen }
+        if (!firstRun) waiting.forEach { e ->
+            post(context, ("desk_" + e.id).hashCode(), "${e.patientName.ifBlank { "A patient" }} asked a question", e.lastPreview.ifBlank { e.text })
+        }
+        val newest = waiting.maxOfOrNull { it.lastMessageAt } ?: 0L
+        editor.putLong("desk_seen", maxOf(seen, newest, if (firstRun) System.currentTimeMillis() else 0L))
     }
 
     private fun statusNews(a: Appointment): Pair<String, String>? = when (a.status) {
