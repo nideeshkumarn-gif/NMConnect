@@ -851,6 +851,10 @@ private fun DoctorsScreen(vm: AppViewModel, padding: PaddingValues) {
                     color = MaterialTheme.colorScheme.primary,
                 )
                 if (d.note.isNotBlank()) Muted(d.note)
+                if (d.canTeleconsult) Text(
+                    "Teleconsultation: " + if (d.teleAvailable) "replies on ${d.replyDays.sorted().joinToString { dayNames[it - 1] }}"
+                    else "not right now" + if (d.teleNote.isNotBlank()) " (${d.teleNote})" else ""
+                )
             }
         }
         item { SectionTitle("Department holidays") }

@@ -46,6 +46,11 @@ export const mappers = {
     id: r.id, name: s(r.name), designation: s(r.designation),
     opdDays: Array.isArray(r.opdDays) ? (r.opdDays as unknown[]).map(Number) : [],
     hours: s(r.hours), availableToday: r.availableToday !== false, note: s(r.note), uid: s(r.uid),
+    // Doctors saved before teleconsultation had its own availability keep what they had: the same on/off and the OPD days.
+    teleAvailable: typeof r.teleAvailable === "boolean" ? r.teleAvailable : r.availableToday !== false,
+    teleDays: Array.isArray(r.teleDays) && r.teleDays.length ? (r.teleDays as unknown[]).map(Number)
+      : Array.isArray(r.opdDays) ? (r.opdDays as unknown[]).map(Number) : [],
+    teleNote: s(r.teleNote),
   }),
   holidays: (r: Row): Holiday => ({ id: r.id, date: n(r.date), name: s(r.name) }),
   people: (r: Row): Person => ({

@@ -1317,12 +1317,17 @@ private fun DocumentSnapshot.toDocument() = PatientDocument(
 
 private fun Doctor.toMap() = mapOf(
     "name" to name, "designation" to designation, "opdDays" to opdDays, "hours" to hours, "availableToday" to availableToday, "note" to note,
-    "uid" to uid,
+    "uid" to uid, "teleAvailable" to teleAvailable, "teleDays" to replyDays, "teleNote" to teleNote,
 )
 private fun DocumentSnapshot.toDoctor(): Doctor {
     @Suppress("UNCHECKED_CAST")
     val days = (get("opdDays") as? List<Number>)?.map { it.toInt() } ?: emptyList()
-    return Doctor(id, str("name"), str("designation"), days, str("hours"), getBoolean("availableToday") ?: true, str("note"), str("uid"))
+    @Suppress("UNCHECKED_CAST")
+    val teleDays = (get("teleDays") as? List<Number>)?.map { it.toInt() } ?: emptyList()
+    val inToday = getBoolean("availableToday") ?: true
+    // Doctors saved before teleconsultation had its own availability keep what they had: the same on/off and the OPD days.
+    return Doctor(id, str("name"), str("designation"), days, str("hours"), inToday, str("note"), str("uid"),
+        teleAvailable = getBoolean("teleAvailable") ?: inToday, teleDays = teleDays, teleNote = str("teleNote"))
 }
 
 private fun Holiday.toMap() = mapOf("date" to date, "name" to name)

@@ -149,9 +149,9 @@ export class DemoDriver implements Driver {
         { id: "d1", patientId: "p2", patientName: p2, kind: "FOLLOW_UP_REPORT", fileName: "PSA_Nov2026.pdf", fileUrl: "", note: "PSA after cycle 2", uploadedAt: now - 86_400_000, reviewed: false },
       ],
       doctors: [
-        { id: "doc1", name: "Dr. K. Rao", designation: "Professor & Head", opdDays: [1, 3, 5], hours: "9:00 AM – 1:00 PM", availableToday: true, note: "", uid: "s1" },
-        { id: "doc2", name: "Dr. S. Iyer", designation: "Associate Professor", opdDays: [2, 4, 6], hours: "9:00 AM – 1:00 PM", availableToday: true, note: "" },
-        { id: "doc3", name: "Dr. P. Das", designation: "Assistant Professor", opdDays: [1, 2, 3, 4, 5], hours: "2:00 PM – 4:00 PM", availableToday: false, note: "On leave till Monday" },
+        { id: "doc1", name: "Dr. K. Rao", designation: "Professor & Head", opdDays: [1, 3, 5], hours: "9:00 AM – 1:00 PM", availableToday: true, note: "", uid: "s1", teleAvailable: true, teleDays: [1, 2, 3, 4, 5], teleNote: "" },
+        { id: "doc2", name: "Dr. S. Iyer", designation: "Associate Professor", opdDays: [2, 4, 6], hours: "9:00 AM – 1:00 PM", availableToday: true, note: "", teleAvailable: true, teleDays: [2, 4, 6], teleNote: "" },
+        { id: "doc3", name: "Dr. P. Das", designation: "Assistant Professor", opdDays: [1, 2, 3, 4, 5], hours: "2:00 PM – 4:00 PM", availableToday: false, note: "On leave till Monday", teleAvailable: true, teleDays: [1, 2, 3, 4, 5], teleNote: "" },
       ],
       holidays: [
         { id: "h1", date: new Date(year, 11, 25).getTime(), name: "Christmas" },

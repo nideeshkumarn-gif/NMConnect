@@ -419,8 +419,16 @@ data class Doctor(
     val note: String = "",
     /** Staff login (users/{uid}) of this doctor. Needed for teleconsultation: only this login sees their chats. */
     val uid: String = "",
+    /** Taking teleconsultations now. Separate from [availableToday], so a doctor on leave can still reply. */
+    val teleAvailable: Boolean = true,
+    /** Days a patient can pick for a teleconsultation, 1 = Monday … 7 = Sunday. Empty = the OPD days. */
+    val teleDays: List<Int> = emptyList(),
+    /** Shown to patients when [teleAvailable] is off. */
+    val teleNote: String = "",
 ) {
     val canTeleconsult: Boolean get() = uid.isNotBlank()
+    /** The days a patient can pick for a teleconsultation. */
+    val replyDays: List<Int> get() = teleDays.ifEmpty { opdDays }
 }
 
 data class Holiday(

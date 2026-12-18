@@ -772,16 +772,34 @@ private fun ManageScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
         item { SymbolKey(emptyList(), help = "The switch says whether a doctor is available today; patients see it when booking OPD. Tap a name for the note shown to patients, teleconsultation link, edit and remove.") }
         itemsIndexed(doctors, key = { _, d -> d.id }) { i, d ->
             var note by rememberSaveable(d.id) { mutableStateOf(d.note) }
+            var teleNote by rememberSaveable(d.id) { mutableStateOf(d.teleNote) }
             var editing by rememberSaveable(d.id) { mutableStateOf(false) }
             var confirmRemove by remember { mutableStateOf(false) }
             ListLine(
                 index = i, open = openDoctor == d.id, onToggle = { openDoctor = if (openDoctor == d.id) null else d.id },
                 trailing = {
-                    Hint(if (d.availableToday) "Available today" else "Not available today") {
-                        Switch(checked = d.availableToday, onCheckedChange = { vm.saveDoctor(d.copy(availableToday = it, note = note)) })
+                    Hint(if (d.availableToday) "In clinic today" else "Not in clinic today") {
+                        Switch(checked = d.availableToday, onCheckedChange = { vm.saveDoctor(d.copy(availableToday = it, note = note, teleNote = teleNote)) })
                     }
                 },
                 details = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Teleconsultations")
+                            Muted("Replies on " + d.replyDays.sorted().joinToString { dayNames[it - 1] })
+                        }
+                        Hint(if (d.teleAvailable) "Taking teleconsultations" else "Not taking teleconsultations") {
+                            Switch(checked = d.teleAvailable, onCheckedChange = { vm.saveDoctor(d.copy(teleAvailable = it, note = note, teleNote = teleNote)) })
+                        }
+                    }
+                    if (d.availableToday != d.teleAvailable) Muted(
+                        if (d.teleAvailable) "On leave from the clinic, but still answering teleconsultations."
+                        else "In clinic, but not taking teleconsultations."
+                    )
+                    if (!d.teleAvailable) {
+                        OutlinedTextField(teleNote, { teleNote = it }, label = { Text("Note for teleconsultation patients") }, modifier = Modifier.fillMaxWidth())
+                        TextButton(onClick = { vm.saveDoctor(d.copy(teleNote = teleNote.trim())) }) { Text("Save teleconsultation note") }
+                    }
                     Muted(
                         when {
                             d.uid.isNotBlank() && d.uid == user?.uid -> "Teleconsultation: linked to this login"
@@ -789,7 +807,7 @@ private fun ManageScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
                             else -> "Teleconsultation: off (the doctor signs in and taps \"This is me\")"
                         }
                     )
-                    OutlinedTextField(note, { note = it }, label = { Text("Note shown to patients (e.g. on leave till Monday)") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(note, { note = it }, label = { Text("Note for OPD patients (e.g. on leave till Monday)") }, modifier = Modifier.fillMaxWidth())
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = { vm.saveDoctor(d.copy(note = note.trim())) }) { Text("Save note") }
                         if (d.uid != user?.uid) TextButton(onClick = { vm.linkDoctor(d) }) { Text("This is me") }
@@ -904,6 +922,11 @@ private fun DoctorForm(vm: AppViewModel, existing: com.nmconnect.data.Doctor?, o
     var designation by rememberSaveable(key) { mutableStateOf(existing?.designation.orEmpty()) }
     var hours by rememberSaveable(key) { mutableStateOf(existing?.hours ?: "9:00 AM – 1:00 PM") }
     var days by rememberSaveable(key) { mutableStateOf(existing?.opdDays ?: listOf<Int>()) }
+    // null: same as the OPD days until someone picks teleconsultation days of their own.
+    var teleDays by rememberSaveable(key) {
+        mutableStateOf(existing?.let { e -> e.replyDays.takeIf { it.sorted() != e.opdDays.sorted() } })
+    }
+    val tele = teleDays ?: days
     var tried by remember(key) { mutableStateOf(false) }
     val dayNames = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -922,19 +945,34 @@ private fun DoctorForm(vm: AppViewModel, existing: com.nmconnect.data.Doctor?, o
                 )
             }
         }
+        Muted("Teleconsultation days" + if (teleDays == null) " (same as the OPD days unless you change them)" else "")
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            dayNames.forEachIndexed { i, label ->
+                val day = i + 1
+                FilterChip(
+                    selected = day in tele,
+                    onClick = { teleDays = if (day in tele) tele - day else tele + day },
+                    label = { Text(label) },
+                )
+            }
+        }
         Button(
             onClick = {
                 tried = true
-                if (name.isBlank() || days.isEmpty()) return@Button
+                if (name.isBlank() || days.isEmpty() || tele.isEmpty()) return@Button
                 tried = false
                 val base = existing ?: com.nmconnect.data.Doctor(availableToday = true)
-                vm.saveDoctor(base.copy(name = name.trim(), designation = designation.trim(), hours = hours.trim(), opdDays = days.sorted()))
-                if (existing == null) { name = ""; designation = ""; days = emptyList() }
+                vm.saveDoctor(base.copy(name = name.trim(), designation = designation.trim(), hours = hours.trim(), opdDays = days.sorted(), teleDays = tele.sorted()))
+                if (existing == null) { name = ""; designation = ""; days = emptyList(); teleDays = null }
                 onSaved()
             },
         ) { Text(if (existing == null) "Add doctor" else "Save changes") }
-        if (tried && (name.isBlank() || days.isEmpty())) Text(
-            if (name.isBlank()) "Please fill in the name marked in red" + (if (days.isEmpty()) " and choose the OPD days." else ".") else "Please choose the OPD days.",
+        if (tried && (name.isBlank() || days.isEmpty() || tele.isEmpty())) Text(
+            when {
+                name.isBlank() -> "Please fill in the name marked in red" + (if (days.isEmpty()) " and choose the OPD days." else ".")
+                days.isEmpty() -> "Please choose the OPD days."
+                else -> "Please choose the teleconsultation days."
+            },
             color = MaterialTheme.colorScheme.error,
         )
     }

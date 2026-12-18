@@ -124,7 +124,7 @@ class DemoRepository : Repository {
         listOf(
             Doctor("doc1", "Dr. K. Rao", "Professor & Head", listOf(1, 3, 5), "9:00 AM – 1:00 PM", true, "", "s1"),
             Doctor("doc2", "Dr. S. Iyer", "Associate Professor", listOf(2, 4, 6), "9:00 AM – 1:00 PM", true, "", "s2"),
-            Doctor("doc3", "Dr. P. Das", "Assistant Professor", listOf(1, 2, 3, 4, 5), "2:00 PM – 4:00 PM", false, "On leave till Monday"),
+            Doctor("doc3", "Dr. P. Das", "Assistant Professor", listOf(1, 2, 3, 4, 5), "2:00 PM – 4:00 PM", false, "On leave till Monday", teleAvailable = true),
         )
     )
     private val holidays = MutableStateFlow(
