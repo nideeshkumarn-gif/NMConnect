@@ -57,11 +57,14 @@ object AppUpdate {
         return try { conn.inputStream.bufferedReader().use { it.readText() } } finally { conn.disconnect() }
     }
 
-    /** The newest published build number, or null if unknown. Checks GitHub at most every 10 minutes. */
-    suspend fun latestBuild(context: Context): Int? = withContext(Dispatchers.IO) {
+    /**
+     * The newest published build number, or null if unknown. Checks GitHub at most every 10 minutes, unless [fresh]:
+     * Update now asks afresh, so a release that came out since the last check is the one that gets downloaded.
+     */
+    suspend fun latestBuild(context: Context, fresh: Boolean = false): Int? = withContext(Dispatchers.IO) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val cached = prefs.getInt("latest", 0)
-        if (System.currentTimeMillis() - prefs.getLong("checkedAt", 0L) < CHECK_EVERY_MS) return@withContext cached.takeIf { it > 0 }
+        if (!fresh && System.currentTimeMillis() - prefs.getLong("checkedAt", 0L) < CHECK_EVERY_MS) return@withContext cached.takeIf { it > 0 }
         runCatching {
             val prefix = if (isStaff) "staff-v" else "v"
             val asset = if (isStaff) "NMConnect-Staff.apk" else "NMConnect.apk"
@@ -160,6 +163,8 @@ fun UpdateBanner() {
                 failed = false
                 progress = 0f
                 scope.launch {
+                    // Ask GitHub again first, so the download is the newest release even if one came out minutes ago.
+                    AppUpdate.latestBuild(context, fresh = true)?.let { latest = it }
                     val file = runCatching { AppUpdate.download(context) { progress = it } }.getOrNull()
                     progress = null
                     if (file != null) runCatching { AppUpdate.install(context, file) }.onFailure { openUrl(context, AppUpdate.APK_URL) }
