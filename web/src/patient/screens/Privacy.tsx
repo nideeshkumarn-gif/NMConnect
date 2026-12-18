@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DepartmentInfo, PrivacyNote } from "../guides";
 import { acceptPrivacy, hasAcceptedPrivacy } from "../privacy";
 import { useApp } from "../store";
@@ -19,23 +19,52 @@ export function PrivacyNoteBody() {
   );
 }
 
-/** Sign-up tick box: "I have read the privacy note and I agree", with a link that opens the note. */
-export function PrivacyConsent({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
-  const [open, setOpen] = useState(false);
+/**
+ * The note in a box of its own that scrolls, with the agree button under it. The button only works once the note
+ * has been scrolled to the end; [onReadToEnd] is told then. A note that fits without scrolling counts as read.
+ */
+export function PrivacyReader({ onAccept, onReadToEnd }: { onAccept: () => void; onReadToEnd?: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [read, setRead] = useState(false);
+  const check = () => {
+    const el = box.current;
+    if (!el || read) return;
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 24) { setRead(true); onReadToEnd?.(); }
+  };
+  useEffect(check);
   return (
     <>
-      <label className="check">
-        <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <div className="privacy-scroll" ref={box} onScroll={check} tabIndex={0} aria-label={PrivacyNote.title}>
+        <PrivacyNoteBody />
+      </div>
+      {!read && <Muted>{PrivacyNote.scrollToEnd}</Muted>}
+      <button type="button" className="btn btn-wide" disabled={!read} onClick={onAccept}>{PrivacyNote.acceptButton}</button>
+    </>
+  );
+}
+
+/**
+ * Sign-up privacy box: a short panel with a button that opens the note, and the tick box "I have read the privacy
+ * note and I agree". The box can only be ticked once the note has been opened and read to the end.
+ */
+export function PrivacyConsent({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+  const [open, setOpen] = useState(false);
+  const [read, setRead] = useState(checked);
+  return (
+    <div className="privacy-box">
+      <strong>{PrivacyNote.title}</strong>
+      {!read && <Muted>{PrivacyNote.readFirst}</Muted>}
+      <button type="button" className="btn-outline btn-wide" onClick={() => setOpen(true)}>{PrivacyNote.readLink}</button>
+      <label className={read ? "check" : "check check-off"}>
+        <input type="checkbox" checked={checked} disabled={!read} onChange={(e) => onChange(e.target.checked)} />
         <span>{PrivacyNote.agree}</span>
       </label>
-      <button type="button" className="btn-text privacy-link" onClick={() => setOpen(true)}>{PrivacyNote.readLink}</button>
       {open && (
         <Sheet title={PrivacyNote.title} onClose={() => setOpen(false)}>
-          <PrivacyNoteBody />
-          <button type="button" className="btn btn-wide" onClick={() => { onChange(true); setOpen(false); }}>{PrivacyNote.acceptButton}</button>
+          <PrivacyReader onReadToEnd={() => setRead(true)} onAccept={() => { setRead(true); onChange(true); setOpen(false); }} />
         </Sheet>
       )}
-    </>
+    </div>
   );
 }
 
@@ -62,8 +91,7 @@ export function PrivacyGate() {
       <div className="sheet" role="dialog" aria-modal="true" aria-label={PrivacyNote.title}>
         <div className="sheet-head"><h2>{PrivacyNote.title}</h2></div>
         <div className="sheet-body">
-          <PrivacyNoteBody />
-          <button className="btn btn-wide" onClick={() => { acceptPrivacy(driver, user.uid); setDone(true); }}>{PrivacyNote.acceptButton}</button>
+          <PrivacyReader onAccept={() => { acceptPrivacy(driver, user.uid); setDone(true); }} />
         </div>
       </div>
     </div>

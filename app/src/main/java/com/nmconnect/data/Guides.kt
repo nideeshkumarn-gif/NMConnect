@@ -262,4 +262,6 @@ object PrivacyNote {
     const val agree = "I have read the privacy note and I agree."
     const val readLink = "Read the privacy note"
     const val acceptButton = "I understand and agree"
+    const val readFirst = "Open the privacy note and read it to the end. Then you can tick the box."
+    const val scrollToEnd = "Scroll to the end of the note to agree."
 }

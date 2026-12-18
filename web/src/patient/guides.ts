@@ -292,4 +292,6 @@ export const PrivacyNote = {
   agree: "I have read the privacy note and I agree.",
   readLink: "Read the privacy note",
   acceptButton: "I understand and agree",
+  readFirst: "Open the privacy note and read it to the end. Then you can tick the box.",
+  scrollToEnd: "Scroll to the end of the note to agree.",
 };

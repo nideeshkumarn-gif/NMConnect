@@ -12,11 +12,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -121,7 +118,7 @@ fun GoogleSignInButton(vm: AppViewModel, busy: Boolean) {
         enabled = !busy,
         modifier = Modifier.fillMaxWidth().height(52.dp),
     ) {
-        Icon(Icons.Filled.AccountCircle, contentDescription = null, modifier = Modifier.size(20.dp))
+        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(com.nmconnect.R.drawable.ic_google_g), contentDescription = null, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
         Text("Continue with Google", maxLines = 1)
     }
@@ -142,7 +139,7 @@ fun GoogleProfileStep(vm: AppViewModel, busy: Boolean, googleName: String) {
     OutlinedTextField(mobile, { mobile = Mobile.typed(it) }, label = { Text("Mobile number (10 digits)") },
         modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         isError = Mobile.isBad(mobile),
-        supportingText = { if (Mobile.isBad(mobile)) Text(Mobile.problem(mobile)) })
+        supportingText = if (Mobile.isBad(mobile)) { { Text(Mobile.problem(mobile)) } } else null)
     OutlinedTextField(hospitalId, { hospitalId = it }, label = { Text("Hospital ID / UHID (if you have one)") },
         modifier = Modifier.fillMaxWidth(), singleLine = true)
     Muted("You can add the patient's other details, and family members, after this.")
