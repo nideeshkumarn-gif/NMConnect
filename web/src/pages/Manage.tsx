@@ -7,6 +7,7 @@ import { ThemePicker } from "../theme";
 import { typedName } from "../names";
 import { ChangePasswordForm } from "./ChangePassword";
 import { FdgSettings } from "./FdgSettings";
+import { TestItems } from "./TestItems";
 import { stamp } from "../auditLog";
 
 export function Manage() {
@@ -69,6 +70,7 @@ export function Manage() {
       </div>
       <FdgSettings />
       <AccessLog />
+      <TestItems />
       <Section title="Your password">
         <Card>
           <ChangePasswordForm driver={driver} email={user.email} />
@@ -184,6 +186,7 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   EDIT_PATIENT: "Corrected a patient's details",
   DELETE_PATIENT: "Deleted a test patient",
   DELETE_STAFF: "Deleted a wrong staff entry",
+  DELETE_ITEM: "Deleted a test item",
   FDG_SETTINGS: "Changed FDG planning settings",
   ADD_PATIENT: "Added a patient",
   BOOK: "Gave an appointment",

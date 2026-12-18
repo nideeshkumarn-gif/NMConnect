@@ -556,3 +556,42 @@ describe("questions from patients (round 21)", () => {
     await assertSucceeds(deleteDoc(doc(as(ADMIN), "enquiries", "q1")));
   });
 });
+
+describe("remove test items (round 23, Admin only)", () => {
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, "consults", "c1"), { patientId: P1, doctorUid: STAFF, status: "OPEN", question: "test" });
+      await setDoc(doc(db, "consults", "c1", "messages", "m1"), { fromUid: P1, text: "hello" });
+      await setDoc(doc(db, "teamPosts", "tp1"), { authorUid: STAFF, kind: "ANNOUNCEMENT", text: "test" });
+      await setDoc(doc(db, "teamPosts", "tp1", "comments", "tc1"), { authorUid: STAFF, text: "ok" });
+      await setDoc(doc(db, "patientNotices", "pn1"), { authorUid: STAFF, title: "FDG paused", text: "", endedAt: 0 });
+    });
+  });
+  test("an Admin opens and deletes a teleconsultation with its messages, team posts and comments, and logs it", async () => {
+    const db = as(ADMIN);
+    await assertSucceeds(getDocs(collection(db, "consults")));
+    await assertSucceeds(getDocs(collection(db, "consults", "c1", "messages")));
+    await assertSucceeds(deleteDoc(doc(db, "consults", "c1", "messages", "m1")));
+    await assertSucceeds(deleteDoc(doc(db, "consults", "c1")));
+    await assertSucceeds(deleteDoc(doc(db, "teamPosts", "tp1", "comments", "tc1")));
+    await assertSucceeds(deleteDoc(doc(db, "teamPosts", "tp1")));
+    await assertSucceeds(deleteDoc(doc(db, "patientNotices", "pn1")));
+    await assertSucceeds(deleteDoc(doc(db, "notifications", "n0")));
+    await assertSucceeds(addDoc(collection(db, "auditLog"), { action: "DELETE_ITEM", byUid: ADMIN, byName: "Head", at: serverTimestamp(), detail: "Notice: deleted" }));
+  });
+  test("other staff still can't open someone else's teleconsultation or delete one, or delete others' team posts", async () => {
+    const db = as("staff2");
+    await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), "users", "staff2"), { name: "Other", role: "STAFF" }));
+    await assertFails(getDoc(doc(db, "consults", "c1")));
+    await assertFails(getDocs(collection(db, "consults", "c1", "messages")));
+    await assertFails(deleteDoc(doc(db, "consults", "c1")));
+    await assertFails(deleteDoc(doc(db, "teamPosts", "tp1")));
+    await assertFails(deleteDoc(doc(db, "teamPosts", "tp1", "comments", "tc1")));
+  });
+  test("the consult's own doctor and patient can't delete it", async () => {
+    await assertFails(deleteDoc(doc(as(STAFF), "consults", "c1")));
+    await assertFails(deleteDoc(doc(as(P1), "consults", "c1")));
+    await assertFails(deleteDoc(doc(as(P1), "consults", "c1", "messages", "m1")));
+  });
+});
