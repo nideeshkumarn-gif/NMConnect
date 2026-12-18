@@ -70,15 +70,15 @@ export function NewConsultScreen() {
       {available.map((d) => (
         <Card key={d.id} highlight={d.id === doctorId} onClick={() => { setDoctorId(d.id); setDate(null); }}>
           <Title>{d.name}</Title>
-          <Muted>{[d.designation, "Replies on " + [...d.opdDays].sort().map((x) => DAY_NAMES[x - 1]).join(", ")].filter(Boolean).join(" · ")}</Muted>
-          {!d.availableToday && <Muted>Not in today{d.note ? `: ${d.note}` : ""}</Muted>}
+          <Muted>{[d.designation, "Replies on " + [...d.teleDays].sort().map((x) => DAY_NAMES[x - 1]).join(", ")].filter(Boolean).join(" · ")}</Muted>
+          {!d.teleAvailable && <Muted>Not taking teleconsultations right now{d.teleNote ? `: ${d.teleNote}` : ""}</Muted>}
         </Card>
       ))}
       {doctor && (
         <>
           <span className="field-label">Day for the consultation</span>
           <DayPicker value={date} onChange={setDate}
-            selectable={(d) => doctor.opdDays.includes(isoWeekday(d)) && !holidays.some((h) => Dates.sameDay(h.date, d))} />
+            selectable={(d) => doctor.teleDays.includes(isoWeekday(d)) && !holidays.some((h) => Dates.sameDay(h.date, d))} />
         </>
       )}
       <SectionTitle>Your question</SectionTitle>
@@ -225,7 +225,7 @@ export function ConsultChat({ id }: { id: string }) {
                 setChooseDoctor(false);
                 const r = await run(() => act.switchDoctor(c, d), `Moved to ${d.name}`);
                 if (r) go(`consult/${r.value}`, true);
-              }}>{d.name}{d.availableToday ? "" : " (not in today)"}</button>
+              }}>{d.name}{d.teleAvailable ? "" : " (not taking teleconsultations now)"}</button>
             ))}
           </div>
         </Sheet>

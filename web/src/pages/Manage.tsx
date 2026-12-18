@@ -86,29 +86,50 @@ export function Manage() {
   );
 }
 
+const days = (list: number[]) => [...list].sort().map((n) => DAY_NAMES[n - 1]).join(", ");
+const sameDays = (a: number[], b: number[]) => [...a].sort().join() === [...b].sort().join();
+
 function DoctorCard({ d, all }: { d: Doctor; all: Doctor[] }) {
   const { staff, run, busy, user } = useApp();
   const [note, setNote] = useState(d.note);
+  const [teleNote, setTeleNote] = useState(d.teleNote);
   const [editing, setEditing] = useState(false);
   if (editing) {
     return <DoctorForm title={`Edit ${d.name}`} initial={d} onCancel={() => setEditing(false)} onSave={async (x) => { if (await run(() => staff.saveDoctor(x), "Saved.")) setEditing(false); return true; }} />;
   }
   return (
-    <Card highlight={!d.availableToday}>
+    <Card highlight={!d.availableToday || !d.teleAvailable}>
+      <div>
+        <b>{d.name}</b>
+        <Muted>{[d.designation, `OPD ${days(d.opdDays)} · ${d.hours}`].filter(Boolean).join(" · ")}</Muted>
+      </div>
       <div className="row between">
-        <div>
-          <b>{d.name}</b>
-          <Muted>{[d.designation, `${d.opdDays.slice().sort().map((n) => DAY_NAMES[n - 1]).join(", ")} · ${d.hours}`].filter(Boolean).join(" · ")}</Muted>
-        </div>
-        <label className="switch" title="Available today">
-          <input type="checkbox" checked={d.availableToday} disabled={busy} onChange={(e) => run(() => staff.saveDoctor({ ...d, availableToday: e.target.checked, note }))} />
+        <span>In clinic (OPD visits)</span>
+        <label className="switch" title="In clinic today, for OPD visits">
+          <input type="checkbox" checked={d.availableToday} disabled={busy} onChange={(e) => run(() => staff.saveDoctor({ ...d, availableToday: e.target.checked, note, teleNote }))} />
           <span>{d.availableToday ? "Available" : "Not available"}</span>
         </label>
       </div>
       <div className="row">
-        <input placeholder="Note shown to patients (e.g. on leave till Monday)" value={note} onChange={(e) => setNote(e.target.value)} style={{ flex: 1 }} />
+        <input placeholder="Note for OPD patients (e.g. on leave till Monday)" value={note} onChange={(e) => setNote(e.target.value)} style={{ flex: 1 }} />
         <button className="btn-outline" disabled={busy || note === d.note} onClick={() => run(() => staff.saveDoctor({ ...d, note: note.trim() }), "Note saved.")}>Save note</button>
       </div>
+      <div className="row between">
+        <span>Teleconsultations <Muted>Replies on {days(d.teleDays)}</Muted></span>
+        <label className="switch" title="Taking teleconsultations">
+          <input type="checkbox" checked={d.teleAvailable} disabled={busy} onChange={(e) => run(() => staff.saveDoctor({ ...d, teleAvailable: e.target.checked, note, teleNote }))} />
+          <span>{d.teleAvailable ? "Available" : "Not available"}</span>
+        </label>
+      </div>
+      {!d.teleAvailable && (
+        <div className="row">
+          <input placeholder="Note for teleconsultation patients (e.g. back on 05/01/2027)" value={teleNote} onChange={(e) => setTeleNote(e.target.value)} style={{ flex: 1 }} />
+          <button className="btn-outline" disabled={busy || teleNote === d.teleNote} onClick={() => run(() => staff.saveDoctor({ ...d, teleNote: teleNote.trim() }), "Note saved.")}>Save note</button>
+        </div>
+      )}
+      {d.availableToday !== d.teleAvailable && (
+        <Muted>{d.teleAvailable ? "On leave from the clinic, but still answering teleconsultations." : "In clinic, but not taking teleconsultations."}</Muted>
+      )}
       <div className="row">
         {d.uid === user.uid
           ? <span className="chip chip-completed" title="Teleconsultations with this doctor come to your login">Linked to your login</span>
@@ -130,6 +151,9 @@ function DoctorForm({ title, initial, onSave, onCancel }: {
   const [designation, setDesignation] = useState(initial?.designation ?? "");
   const [hours, setHours] = useState(initial?.hours ?? "9:00 AM – 1:00 PM");
   const [days, setDays] = useState<number[]>(initial?.opdDays ?? []);
+  // null: same as the OPD days until someone picks teleconsultation days of their own.
+  const [teleDays, setTeleDays] = useState<number[] | null>(initial && !sameDays(initial.teleDays, initial.opdDays) ? initial.teleDays : null);
+  const tele = teleDays ?? days;
   const [tried, setTried] = useState(false);
   return (
     <Card>
@@ -147,27 +171,36 @@ function DoctorForm({ title, initial, onSave, onCancel }: {
           <button type="button" key={label} className={`choice ${days.includes(i + 1) ? "on" : ""}`} onClick={() => setDays(days.includes(i + 1) ? days.filter((x) => x !== i + 1) : [...days, i + 1])}>{label}</button>
         ))}
       </div>
+      <div className="chips">
+        <Muted>Teleconsultation days</Muted>
+        {DAY_NAMES.map((label, i) => (
+          <button type="button" key={label} className={`choice ${tele.includes(i + 1) ? "on" : ""}`} onClick={() => setTeleDays(tele.includes(i + 1) ? tele.filter((x) => x !== i + 1) : [...tele, i + 1])}>{label}</button>
+        ))}
+      </div>
+      {teleDays === null && <Muted>Same as the OPD days unless you change them.</Muted>}
       <div className="row">
         {onCancel && <button className="btn-outline" onClick={onCancel}>Cancel</button>}
         <button
           disabled={busy}
           onClick={async () => {
             setTried(true);
-            if (!name.trim() || days.length === 0) return;
+            if (!name.trim() || days.length === 0 || tele.length === 0) return;
             setTried(false);
             const ok = await onSave({
               id: initial?.id ?? "", name: name.trim(), designation: designation.trim(), opdDays: [...days].sort(),
               hours: hours.trim(), availableToday: initial?.availableToday ?? true, note: initial?.note ?? "", uid: initial?.uid ?? "",
+              teleAvailable: initial?.teleAvailable ?? true, teleDays: [...tele].sort(), teleNote: initial?.teleNote ?? "",
             });
-            if (ok && !initial) { setName(""); setDesignation(""); setDays([]); }
+            if (ok && !initial) { setName(""); setDesignation(""); setDays([]); setTeleDays(null); }
           }}
         >
           {initial ? "Save" : "Add doctor"}
         </button>
       </div>
-      {tried && (!name.trim() || days.length === 0) && (
+      {tried && (!name.trim() || days.length === 0 || tele.length === 0) && (
         <p className="bad-text" role="alert">
           {!name.trim() ? "Please fill in the name marked in red." : ""}{days.length === 0 ? " Please choose the OPD days." : ""}
+          {days.length > 0 && tele.length === 0 ? " Please choose the teleconsultation days." : ""}
         </p>
       )}
     </Card>

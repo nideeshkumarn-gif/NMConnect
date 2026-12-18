@@ -522,6 +522,12 @@ export interface Doctor {
   note: string;
   /** Staff login (users/{uid}) of this doctor, "" if not linked. Needed for teleconsults. */
   uid: string;
+  /** Taking teleconsultations now. Separate from availableToday, so a doctor on leave can still reply. */
+  teleAvailable: boolean;
+  /** Days a patient can pick for a teleconsultation, 1 = Monday … 7 = Sunday. */
+  teleDays: number[];
+  /** Shown to patients when teleAvailable is off. */
+  teleNote: string;
 }
 
 export interface Holiday {

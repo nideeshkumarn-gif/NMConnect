@@ -119,14 +119,14 @@ internal fun NewConsultScreen(vm: AppViewModel, nav: NavHostController, padding:
         items(available, key = { it.id }) { d ->
             InfoCard(highlight = d.id == doctorId, onClick = { doctorId = d.id; date = null }) {
                 Text(d.name, style = MaterialTheme.typography.titleMedium)
-                Muted(listOf(d.designation, "Replies on " + d.opdDays.sorted().joinToString { dayNames[it - 1] }).filter { it.isNotBlank() }.joinToString(" · "))
-                if (!d.availableToday) Muted("Not in today" + if (d.note.isNotBlank()) ": ${d.note}" else "")
+                Muted(listOf(d.designation, "Replies on " + d.replyDays.sorted().joinToString { dayNames[it - 1] }).filter { it.isNotBlank() }.joinToString(" · "))
+                if (!d.teleAvailable) Muted("Not taking teleconsultations right now" + if (d.teleNote.isNotBlank()) ": ${d.teleNote}" else "")
             }
         }
         if (doctor != null) {
             item {
                 DateField("Day for the consultation", date, { date = it }, selectable = { day ->
-                    !day.isBefore(Dates.today()) && day.dayOfWeek.value in doctor.opdDays && day !in holidayDates
+                    !day.isBefore(Dates.today()) && day.dayOfWeek.value in doctor.replyDays && day !in holidayDates
                 })
             }
         }

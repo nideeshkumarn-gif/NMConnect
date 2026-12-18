@@ -100,6 +100,7 @@ export function DoctorsScreen() {
           <p>OPD: {[...d.opdDays].sort().map((x) => DAY_NAMES[x - 1]).join(", ")} · {d.hours}</p>
           <p className="accent-text">{!d.availableToday ? "Not available today" : d.opdDays.includes(today) ? "In OPD today" : "No OPD today"}</p>
           {d.note && <Muted>{d.note}</Muted>}
+          {d.uid && <p>Teleconsultation: {d.teleAvailable ? `replies on ${[...d.teleDays].sort().map((x) => DAY_NAMES[x - 1]).join(", ")}` : `not right now${d.teleNote ? ` (${d.teleNote})` : ""}`}</p>}
         </Card>
       ))}
       <SectionTitle>Department holidays</SectionTitle>

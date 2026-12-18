@@ -196,7 +196,7 @@ fun ConsultChat(vm: AppViewModel, nav: NavHostController, padding: PaddingValues
                         OutlinedButton(onClick = {
                             chooseDoctor = false
                             vm.switchDoctor(c, d) { newId -> nav.navigate("consult/$newId") { popUpTo("consults") } }
-                        }, modifier = Modifier.fillMaxWidth()) { Text(d.name + if (d.availableToday) "" else " (not in today)") }
+                        }, modifier = Modifier.fillMaxWidth()) { Text(d.name + if (d.teleAvailable) "" else " (not taking teleconsultations now)") }
                     }
                 }
             },
