@@ -125,7 +125,7 @@ fun StaffApp(vm: AppViewModel) {
     androidx.compose.runtime.CompositionLocalProvider(LocalTeam provides team, LocalStaffNav provides nav) {
     AppFrame(vm, nav, tabs, titles, notifications.count { !it.read }, onNotifications = { nav.navigate("notifications") }) { padding ->
         NavHost(nav, startDestination = "home") {
-            composable("home") { DashboardScreen(vm, nav, padding) }
+            composable("home") { DashboardScreen(vm, nav, padding, desk) }
             composable("calendar") { PlanningCalendarScreen(vm, nav, padding) }
             composable("details/{id}") { e -> ScanDetailsScreen(vm, nav, padding, e.arguments?.getString("id").orEmpty()) }
             composable("editperson/{id}") { e -> EditPersonScreen(vm, nav, padding, e.arguments?.getString("id").orEmpty()) }

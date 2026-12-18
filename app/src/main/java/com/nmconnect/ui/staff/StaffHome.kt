@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.LocalHospital
 import androidx.compose.material.icons.filled.MedicalServices
+import androidx.compose.material.icons.filled.QuestionAnswer
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material.icons.filled.Update
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -256,7 +257,7 @@ private fun ToneKey() {
 }
 
 @Composable
-fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues) {
+fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingValues, desk: com.nmconnect.ui.common.DeskViewModel? = null) {
     val user by vm.user.collectAsStateWithLifecycle()
     val appts by vm.appointments.collectAsStateWithLifecycle()
     val requests by vm.requests.collectAsStateWithLifecycle()
@@ -302,6 +303,7 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
     val notesSeen by team.notesSeen.collectAsStateWithLifecycle()
     val boardNew = posts.count { maxOf(it.lastActivityAt, it.createdAt) > boardSeen && it.authorUid != user?.uid }
     val notesForMe = staffNotes.count { it.createdAt > notesSeen && (user?.uid ?: "") in it.mentions }
+    val questionsWaiting = desk?.enquiries?.collectAsStateWithLifecycle()?.value?.let { com.nmconnect.data.Desk.waiting(it) } ?: 0
 
     Screen(padding) {
         item { com.nmconnect.ui.common.UpdateBanner() }
@@ -313,6 +315,8 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Grouped by kind of work, like the web dashboard's menu: the scan day, then what patients ask of us,
+                // then the patient list and records, then the team.
                 listOf(
                     listOf(
                         Nav("Day list", "today", Icons.Filled.Today), Nav("Scan requests", "requests", Icons.Filled.Inbox),
@@ -320,14 +324,18 @@ fun DashboardScreen(vm: AppViewModel, nav: NavHostController, padding: PaddingVa
                     ),
                     listOf(
                         Nav("Reports", "collect", Icons.Filled.Description), Nav("Follow-ups", "followups", Icons.Filled.Update),
+                        Nav("Therapy", "therapy", Icons.Filled.LocalHospital),
+                    ),
+                    listOf(
+                        Nav("OPD bookings", "requests", Icons.Filled.MedicalServices),
                         Nav("Teleconsult", "consults", Icons.AutoMirrored.Filled.Chat, consultWaiting),
+                        Nav("Patient questions", "desk", Icons.Filled.QuestionAnswer, questionsWaiting),
                     ),
                     listOf(
-                        Nav("OPD bookings", "requests", Icons.Filled.MedicalServices), Nav("Therapy", "therapy", Icons.Filled.LocalHospital),
-                        Nav("Patients", "patients", Icons.Filled.Groups),
+                        Nav("Patients", "patients", Icons.Filled.Groups), Nav("Statistics", "stats", Icons.Filled.BarChart),
+                        Nav("Team board", "team", Icons.Filled.Forum, boardNew),
                     ),
                     listOf(
-                        Nav("Statistics", "stats", Icons.Filled.BarChart), Nav("Team board", "team", Icons.Filled.Forum, boardNew),
                         Nav("Staff notes", "staffnotes", Icons.Filled.EditNote, notesForMe),
                     ),
                 ).forEach { row ->

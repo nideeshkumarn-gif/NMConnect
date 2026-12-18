@@ -114,9 +114,9 @@ export function Home() {
         <Tile n={toPublish} label="Reports to publish" href="#today" tone={toPublish ? "warn" : undefined} />
         <Tile n={toCollect} label="Hard copies to collect" sub={toCollect ? "Waiting for the patient to come" : undefined} href="#reports" />
         <Tile n={due.length} label="Follow-ups due" href="#followups" tone={due.length ? "warn" : undefined} />
-        <Tile n={waitingConsults} label="Teleconsults waiting for you" href="#teleconsult" tone={waitingConsults ? "warn" : undefined} />
-        <Tile n={opd + changes} label="OPD & change requests" sub={`${opd} OPD · ${changes} changes`} href="#requests" tone={opd + changes ? "warn" : undefined} />
         <Tile n={therapySoon} label="Therapy cycles in 7 days" sub={therapyUnset ? `${therapyUnset} next cycle without a date` : undefined} href="#therapy" tone={therapyUnset ? "warn" : undefined} />
+        <Tile n={opd + changes} label="OPD & change requests" sub={`${opd} OPD · ${changes} changes`} href="#requests" tone={opd + changes ? "warn" : undefined} />
+        <Tile n={waitingConsults} label="Teleconsults waiting for you" href="#teleconsult" tone={waitingConsults ? "warn" : undefined} />
         <Tile n={newDocs} label="New documents" href="#documents" tone={newDocs ? "warn" : undefined} />
       </div>
 

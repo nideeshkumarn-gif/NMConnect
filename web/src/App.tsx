@@ -25,26 +25,29 @@ import { ShareAppButton, TeamBoard, useTeamBadge } from "./pages/Team";
 import { Icon } from "./theme";
 import { AskHost } from "./ui";
 
-/** Menu order follows the day's work: patients in, scans planned, reports out, then follow-up and the rest. Home uses the same order. */
+/** Menu order is grouped by kind of work: the scan day (plan, report, follow up, treat), then what patients ask of us,
+ * then the patient list and records, then the department's own admin. Home uses the same order. A gap separates the groups. */
 const PAGES = {
   home: { label: "Home", Page: Home },
   today: { label: "Day list", Page: DayList },
   planning: { label: "Scan planning", Page: Planning },
   reports: { label: "Reports", Page: Reports },
   followups: { label: "Follow-ups", Page: FollowUps },
-  teleconsult: { label: "Teleconsult", Page: Teleconsult },
-  requests: { label: "OPD & requests", Page: Requests },
-  desk: { label: "Patient questions", Page: PatientDesk },
   therapy: { label: "Therapy planning", Page: Therapy },
+  requests: { label: "OPD & requests", Page: Requests },
+  teleconsult: { label: "Teleconsult", Page: Teleconsult },
+  desk: { label: "Patient questions", Page: PatientDesk },
+  documents: { label: "Documents", Page: Documents },
   patients: { label: "Patients", Page: Patients },
   stats: { label: "Statistics", Page: Statistics },
   team: { label: "Team board", Page: TeamBoard },
-  documents: { label: "Documents", Page: Documents },
   storage: { label: "Storage & archive", Page: Storage },
   staff: { label: "Staff & roles", Page: StaffAdmin },
   manage: { label: "Settings", Page: Manage },
 } as const;
 type PageKey = keyof typeof PAGES;
+/** The first page of each group after the first, so the menu can show a small gap before it. */
+const GROUP_STARTS = new Set<PageKey>(["requests", "patients", "storage"]);
 
 /** Signs out after this long without mouse, keyboard or touch use, for shared hospital computers. */
 const IDLE_MS = 15 * 60 * 1000;
@@ -282,7 +285,7 @@ function Nav({ page }: { page: PageKey }) {
   return (
     <nav ref={navRef} onScroll={checkMore} className={`${more.up ? "more-up" : ""} ${more.down ? "more-down" : ""}`}>
       {(Object.keys(PAGES) as PageKey[]).filter((k) => k !== "staff" || user.admin).map((k) => (
-        <a key={k} href={`#${k}`} className={k === page ? "on" : ""} title={PAGES[k].label} aria-current={k === page ? "page" : undefined}>
+        <a key={k} href={`#${k}`} className={[k === page ? "on" : "", GROUP_STARTS.has(k) ? "group-start" : ""].filter(Boolean).join(" ") || undefined} title={PAGES[k].label} aria-current={k === page ? "page" : undefined}>
           <Icon name={k} />
           <span className="nav-label">{PAGES[k].label}</span>
           {!!badges[k] && <span className="badge">{badges[k]}</span>}
