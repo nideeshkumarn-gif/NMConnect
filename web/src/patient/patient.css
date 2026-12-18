@@ -300,7 +300,14 @@ textarea { resize: vertical; min-height: 52px; }
 .privacy-note { display: flex; flex-direction: column; gap: 10px; }
 .privacy-note p { margin: 0; line-height: 1.5; }
 .privacy-note h3 { margin: 0 0 2px; font-size: 15px; color: var(--accent); }
-.privacy-link { align-self: flex-start; padding-left: 0; }
+.privacy-box { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line, rgba(0,0,0,.15)); border-radius: 12px; text-align: left; }
+.privacy-scroll { max-height: 55vh; overflow-y: auto; padding-right: 4px; }
+.check-off { opacity: .5; }
 
 /* A box that still needs filling in, after Save or Create was pressed. */
 input.missing, textarea.missing, select.missing { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn); background: color-mix(in srgb, var(--warn) 6%, var(--surface)); }
+.google-btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
+
+/* Delete my app account (round 24) */
+.btn.btn-danger { background: var(--rose); border-color: var(--rose); color: #fff; }
+.btn-text.danger-text { color: var(--rose); align-self: center; }

@@ -23,6 +23,8 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Accessible
 import androidx.compose.material.icons.filled.Apartment
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PersonOff
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Hotel
 import androidx.compose.material.icons.filled.Info
@@ -80,6 +82,9 @@ object Syms {
     val bed = Icons.Filled.Hotel
     val confirmed = Icons.Filled.Check
     val reception = Icons.Filled.PersonAdd
+    /** The patient closed their app account (round 24). */
+    val closed = Icons.Filled.PersonOff
+    val reactivate = Icons.Filled.Restore
     val note = Icons.AutoMirrored.Filled.Chat
 }
 

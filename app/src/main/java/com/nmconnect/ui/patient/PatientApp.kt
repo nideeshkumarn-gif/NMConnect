@@ -99,7 +99,7 @@ private val titles = mapOf(
     "home" to "NMConnect", "appointments" to "Your visits", "reports" to "Your reports", "more" to "More for you",
     "book" to "Book a visit", "scan" to "Scan request", "opd" to "See a doctor (OPD)", "change" to "Change your visit", "therapy" to "Your therapy",
     "documents" to "Send us documents", "followups" to "Follow-up", "followup" to "Follow-up", "language" to "Language", "doctors" to "Our doctors", "prep" to "Getting ready",
-    "safety" to "Staying safe after", "contact" to "Reach us", "notifications" to "Messages for you", "appearance" to "Appearance", "privacy" to "Your privacy",
+    "safety" to "Staying safe after", "contact" to "Reach us", "notifications" to "Messages for you", "appearance" to "Appearance", "privacy" to "Your privacy", "closeaccount" to "Delete my app account",
     "family" to "Patients on this account", "person" to "Patient details", "otherdoctor" to "See another doctor",
     "consults" to "Teleconsultation", "newconsult" to "Ask a doctor", "consult" to "Teleconsultation",
 )
@@ -141,10 +141,11 @@ fun PatientApp(vm: AppViewModel) {
             composable("doctors") { DoctorsScreen(vm, padding) }
             composable("prep/{type}") { e -> PrepScreen(padding, e.arguments?.getString("type")) }
             composable("safety") { SafetyScreen(padding) }
-            composable("contact") { ContactScreen(padding) }
+            composable("contact") { ContactScreen(padding) { nav.navigate("ask") } }
             composable("notifications") { NotificationsScreen(vm, padding) }
             composable("appearance") { com.nmconnect.ui.AppearanceScreen(padding, vm) }
             composable("privacy") { PrivacyScreen(padding) }
+            composable("closeaccount") { Screen(padding) { item { com.nmconnect.ui.common.CloseAccountContent(vm) } } }
             composable("language") { LanguageScreen(padding) }
             composable("followups") { FollowUpsListScreen(vm, nav, padding) }
             composable("followup/{id}") { e -> com.nmconnect.ui.common.FollowUpThread(vm, padding, e.arguments?.getString("id").orEmpty(), asStaff = false) }
@@ -217,6 +218,7 @@ private fun HomeScreen(vm: AppViewModel, nav: NavHostController, padding: Paddin
         }
 
         item { com.nmconnect.ui.common.UpdateBanner() }
+        item { com.nmconnect.ui.common.RestoreCard(vm) }
         item { com.nmconnect.ui.common.PatientNoticeCards(desk) }
         item { com.nmconnect.ui.common.EnquiryReplyCards(desk, nav) }
         item { ConfirmCards(vm, nav) }
@@ -318,11 +320,8 @@ private fun HomeScreen(vm: AppViewModel, nav: NavHostController, padding: Paddin
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     HelpTile("Doctors & holidays", Icons.Filled.Groups, Modifier.weight(1f)) { nav.navigate("doctors") }
-                    HelpTile("Call or visit us", Icons.Filled.Call, Modifier.weight(1f)) { nav.navigate("contact") }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    com.nmconnect.ui.common.AskUsTile(Modifier.weight(1f)) { nav.navigate("ask") }
-                    Spacer(Modifier.weight(1f))
+                    // One tile for reaching the department: call, directions, and Ask us a question.
+                    HelpTile("Call, visit or ask us", Icons.Filled.Call, Modifier.weight(1f)) { nav.navigate("contact") }
                 }
             }
         }
@@ -764,6 +763,11 @@ private fun MoreScreen(nav: NavHostController, padding: PaddingValues) {
             )
             HorizontalDivider()
         }
+        item {
+            TextButton(onClick = { nav.navigate("closeaccount") }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Text(com.nmconnect.ui.common.tr("Delete my app account"), color = MaterialTheme.colorScheme.error)
+            }
+        }
     }
 }
 
@@ -884,9 +888,16 @@ private fun SafetyScreen(padding: PaddingValues) {
 }
 
 @Composable
-private fun ContactScreen(padding: PaddingValues) {
+private fun ContactScreen(padding: PaddingValues, onAsk: () -> Unit) {
     val context = LocalContext.current
     Screen(padding) {
+        item {
+            InfoCard {
+                Text(com.nmconnect.ui.common.tr("Ask us a question"), style = MaterialTheme.typography.titleMedium)
+                Muted("Write to us here and any of our staff can reply in the app. For anything urgent, please call.")
+                Button(onClick = onAsk, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text(com.nmconnect.ui.common.tr("Ask us a question")) }
+            }
+        }
         item {
             InfoCard {
                 Text(DepartmentInfo.name, style = MaterialTheme.typography.titleMedium)

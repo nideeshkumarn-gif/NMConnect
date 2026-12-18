@@ -221,6 +221,16 @@ export interface Person {
   linkedAccountId?: string;
   linkedAt?: number;
   linkedByName?: string;
+  /**
+   * The patient closed their app account (round 24): when, and the login's email (lower case). The profile and its
+   * records stay. Staff may then reactivate it (they email the patient the app links themselves); a later login with
+   * the same email may bring the records back (restoredAt).
+   */
+  accountClosedAt?: number;
+  accountEmail?: string;
+  accountReactivatedAt?: number;
+  accountReactivatedByName?: string;
+  restoredAt?: number;
 }
 
 /** "Barrackpore (2 hours)" for the Location columns; either part alone when only one is filled, "" when neither is. */

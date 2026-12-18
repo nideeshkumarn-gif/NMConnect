@@ -165,6 +165,24 @@ class DemoRepository : Repository {
 
     override suspend fun signOut() { _currentUser.value = null }
 
+    // Demo: closing keeps the profiles (marked closed, as staff would see) and removes the login. No restore offer.
+    override fun loginEmail(): Pair<String, Boolean>? = _currentUser.value?.email?.takeIf { it.isNotBlank() }?.let { it to true }
+
+    override suspend fun closeMyAccount(): Result<Unit> = runCatching {
+        val u = _currentUser.value ?: error("Please sign in again.")
+        val now = now()
+        people.update { l -> l.map { if (it.accountId == u.uid) it.copy(accountClosedAt = now, accountEmail = u.email.lowercase()) else it } }
+        users.update { l -> l.filter { it.uid != u.uid } }
+        _currentUser.value = null
+    }
+
+    override suspend fun reactivateAccount(person: Person): Result<Unit> = runCatching {
+        val me = _currentUser.value ?: error("Please sign in again.")
+        if (!person.accountClosed) error("This patient's app account isn't closed.")
+        val now = now()
+        people.update { l -> l.map { if (it.accountId == person.accountId) it.copy(accountReactivatedAt = now, accountReactivatedByName = me.name) else it } }
+    }
+
     override suspend fun sendPasswordReset(email: String): Result<Unit> = Result.success(Unit)
 
     private var pendingPhone = ""

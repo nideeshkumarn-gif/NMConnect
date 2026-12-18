@@ -5,6 +5,7 @@ import { comfortForToday, PrepGuide } from "../guides";
 import { go } from "../router";
 import { useApp } from "../store";
 import { EnquiryReplies, NoticeCards } from "./Desk";
+import { RestoreCard } from "./Account";
 import { Card, CareIllustration, Muted, Row, SectionTitle, SoftIcon, StatusChip, Title } from "../ui";
 
 const DAY = 86_400_000;
@@ -46,6 +47,7 @@ export function HomeScreen() {
         </div>
       </div>
 
+      <RestoreCard />
       <NoticeCards />
       <ConfirmCards />
       <ConsultReplies />
@@ -129,12 +131,11 @@ export function HomeScreen() {
         <Tile label="Scan request" icon="scan" to="book/SCAN" />
         <Tile label="OPD visit" icon="doctor" to="book/OPD_CONSULT" />
         <Tile label="Teleconsult" icon="chat" to="consults" />
-        <Tile label="Ask us a question" icon="info" to="ask" />
         <Tile label="My therapy" icon="spa" to="therapy" />
         <Tile label="My reports" icon="reports" to="reports" />
         <Tile label="Send a document" icon="upload" to="documents" />
         <Tile label="Doctors & holidays" icon="people" to="doctors" />
-        <Tile label="Call or visit us" icon="phone" to="contact" />
+        <Tile label="Call, visit or ask us" icon="phone" to="contact" />
       </div>
       {nextHoliday && <Muted>A small heads-up: we're closed on {Dates.date(nextHoliday.date)} for {nextHoliday.name}.</Muted>}
     </div>

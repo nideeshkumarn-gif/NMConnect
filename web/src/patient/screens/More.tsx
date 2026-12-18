@@ -43,6 +43,7 @@ export function MoreScreen() {
       </div>
       <Muted>Signed in as {user.email}{driver.isDemo ? " (demo)" : ""}</Muted>
       <button className="btn-outline btn-wide" onClick={() => driver.signOut()}><Icon name="logout" size={18} /> Sign out</button>
+      <button className="btn-text danger-text" onClick={() => go("closeaccount")}>Delete my app account</button>
     </div>
   );
 }
@@ -140,6 +141,11 @@ export function SafetyScreen() {
 export function ContactScreen() {
   return (
     <div className="screen">
+      <Card>
+        <Title>Ask us a question</Title>
+        <Muted>Write to us here and any of our staff can reply in the app. For anything urgent, please call.</Muted>
+        <button className="btn btn-wide" onClick={() => go("ask")}>Ask us a question</button>
+      </Card>
       <Card>
         <Title>{DepartmentInfo.name}</Title>
         <p>{DepartmentInfo.hospital}</p>
