@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Fingerprint sign-in and the app lock ask the phone for a fingerprint; without this Android stops the app. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- Lets the patient app install its own update with one tap (the app is shared as an APK, not via a store). -->
 
     <application

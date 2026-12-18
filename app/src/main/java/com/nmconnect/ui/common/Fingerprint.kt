@@ -45,16 +45,19 @@ object FingerprintSignIn {
 
     private fun prefs() = appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /** True when this phone can do it: Android 10 or newer with a strong fingerprint (or face) check set up. */
+    /** True when this phone can do it: Android 10 or newer with a strong fingerprint (or face) check set up. Needs USE_BIOMETRIC in the manifest. */
     fun available(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
-        val bm = context.getSystemService(BiometricManager::class.java) ?: return false
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
-        } else {
-            @Suppress("DEPRECATION")
-            bm.canAuthenticate() == BiometricManager.BIOMETRIC_SUCCESS
-        }
+        // Never let this check close the app (a phone that refuses the question simply doesn't offer it).
+        return runCatching {
+            val bm = context.getSystemService(BiometricManager::class.java) ?: return false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
+            } else {
+                @Suppress("DEPRECATION")
+                bm.canAuthenticate() == BiometricManager.BIOMETRIC_SUCCESS
+            }
+        }.getOrDefault(false)
     }
 
     /** The person said "Not now" for this email: don't offer again after each sign-in (they can turn it on in Settings). */
