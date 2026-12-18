@@ -259,7 +259,20 @@ data class Person(
      * Its scans and reports now sit under that profile, so this record is hidden from lists. "" = not merged.
      */
     val mergedInto: String = "",
+    /**
+     * Round 24: the patient closed their app account (when, and the login's email in lower case). The profile and its
+     * records stay. Staff may reactivate it (they email the patient the app links themselves); a later login with the
+     * same email may bring the records back (restoredAt). Read only here: never written by Person.toMap().
+     */
+    val accountClosedAt: Long = 0L,
+    val accountEmail: String = "",
+    val accountReactivatedAt: Long = 0L,
+    val accountReactivatedByName: String = "",
+    val restoredAt: Long = 0L,
 ) {
+    /** The app account behind this profile was closed by the patient. */
+    val accountClosed: Boolean get() = accountId.isNotBlank() && accountClosedAt > 0
+
     /** Always-present ID for the worklist: service no, else hospital ID, else "NMC-" + 6 characters of the profile id. */
     val patientCode: String
         get() = serviceNumber.ifBlank { hospitalId }.ifBlank { if (id.isNotBlank()) "NMC-" + id.take(6).uppercase() else "" }
@@ -606,4 +619,24 @@ data class TherapyPlan(
 ) {
     val nextCycle: TherapyCycle?
         get() = cycles.filter { it.status == CycleStatus.PLANNED && it.date > 0 }.minByOrNull { it.date }
+}
+
+
+/**
+ * closedAccounts/{email} (round 24): an app account the patient closed, kept so the same email or Google account
+ * can bring its records back later (once), and so staff can see who reactivated it.
+ */
+data class ClosedAccount(
+    val email: String = "",
+    val uid: String = "",
+    val name: String = "",
+    val closedAt: Long = 0L,
+    val restoredTo: String = "",
+    val restoredAt: Long = 0L,
+    val reactivatedAt: Long = 0L,
+    val reactivatedByName: String = "",
+) {
+    /** Offer "Bring back my earlier details" to login [uid]? Same rule as canRestore in web/src/accountClose.ts. */
+    fun canRestore(uid: String, restoreDoneAt: Long = 0L): Boolean =
+        this.uid.isNotBlank() && this.uid != uid && (restoredTo.isBlank() || (restoredTo == uid && restoreDoneAt == 0L))
 }

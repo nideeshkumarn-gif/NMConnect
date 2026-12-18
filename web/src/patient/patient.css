@@ -307,3 +307,7 @@ textarea { resize: vertical; min-height: 52px; }
 /* A box that still needs filling in, after Save or Create was pressed. */
 input.missing, textarea.missing, select.missing { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn); background: color-mix(in srgb, var(--warn) 6%, var(--surface)); }
 .google-btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
+
+/* Delete my app account (round 24) */
+.btn.btn-danger { background: var(--rose); border-color: var(--rose); color: #fff; }
+.btn-text.danger-text { color: var(--rose); align-self: center; }

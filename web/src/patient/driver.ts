@@ -2,11 +2,11 @@ import { initializeApp } from "firebase/app";
 import { mobile10 } from "../mobile";
 import {
   browserLocalPersistence, createUserWithEmailAndPassword, getAuth, indexedDBLocalPersistence, initializeAuth,
-  onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signOut,
+  onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signOut, deleteUser, sendEmailVerification,
   GoogleAuthProvider, browserPopupRedirectResolver, getRedirectResult, signInWithPopup, signInWithRedirect,
 } from "firebase/auth";
 import {
-  Bytes, addDoc, collection, doc, getDoc, getDocs, initializeFirestore, onSnapshot, orderBy, persistentLocalCache, query, terminate, clearIndexedDbPersistence, setDoc,
+  Bytes, addDoc, collection, deleteDoc, doc, getDoc, getDocs, initializeFirestore, onSnapshot, orderBy, persistentLocalCache, query, terminate, clearIndexedDbPersistence, setDoc,
   updateDoc, where,
 } from "firebase/firestore";
 import type { Collection, Row } from "../backend";
@@ -47,9 +47,22 @@ export interface PatientDriver {
   set(col: Collection, id: string | null, data: Record<string, unknown>): Promise<string>;
   saveFile(patientId: string, file: LocalFile): Promise<string>;
   fetchFile(ref: string): Promise<LocalFile>;
+
+  // Closing and restoring the app account (round 24, accountClose.ts).
+  remove(col: Collection, id: string): Promise<void>;
+  /** Rows where field == value, read once. */
+  query(col: Collection, field: string, value: string): Promise<Row[]>;
+  /** The signed-in login's email and whether it is verified (Google: always). null with no email (mobile number). */
+  loginEmail(): { email: string; verified: boolean } | null;
+  /** Sends Firebase's "confirm your email" message to the signed-in login. */
+  sendEmailCheck(): Promise<void>;
+  /** Looks again whether the email was confirmed (and refreshes the sign-in so the rules see it). */
+  emailConfirmed(): Promise<boolean>;
+  /** Removes the signed-in login itself. Fails with auth/requires-recent-login if it was signed in long ago. */
+  deleteLogin(): Promise<void>;
 }
 
-export type GoogleNewcomer = { name: string; email: string };
+export type GoogleNewcomer = { uid: string; name: string; email: string };
 
 const CHUNK_BYTES = 700 * 1024; // same as the Android app
 const CLEAR_FLAG = "nmp.clearCacheOnStart";
@@ -169,7 +182,7 @@ export class PatientFirebaseDriver implements PatientDriver {
     await this.auth.authStateReady();
     const u = this.googleUser();
     if (!u || (await this.patientOrNull(u.uid))) return null;
-    return { name: u.displayName ?? "", email: u.email ?? "" };
+    return { uid: u.uid, name: u.displayName ?? "", email: u.email ?? "" };
   }
 
   async completeGoogleProfile(person: Omit<Person, "id" | "accountId" | "createdAt">) {
@@ -256,6 +269,41 @@ export class PatientFirebaseDriver implements PatientDriver {
     return ref.id;
   }
 
+  remove(col: Collection, id: string) {
+    return deleteDoc(doc(this.db, col, id));
+  }
+
+  async query(col: Collection, field: string, value: string) {
+    const snap = await getDocs(query(collection(this.db, col), where(field, "==", value)));
+    return snap.docs.map((d) => ({ ...d.data(), id: d.id }));
+  }
+
+  loginEmail() {
+    const u = this.auth.currentUser;
+    if (!u?.email) return null;
+    return { email: u.email, verified: u.emailVerified || u.providerData.some((p) => p.providerId === "google.com") };
+  }
+
+  async sendEmailCheck() {
+    const u = this.auth.currentUser;
+    if (!u) throw new Error("Please sign in again.");
+    await sendEmailVerification(u);
+  }
+
+  async emailConfirmed() {
+    const u = this.auth.currentUser;
+    if (!u) return false;
+    await u.reload();
+    if (u.emailVerified) await u.getIdToken(true);
+    return u.emailVerified;
+  }
+
+  async deleteLogin() {
+    const u = this.auth.currentUser;
+    if (!u) throw new Error("Please sign in again.");
+    await deleteUser(u);
+  }
+
   // files/{id} + files/{id}/chunks/{n}, exactly like FirebaseRepository.kt.
   async saveFile(patientId: string, file: LocalFile) {
     if (file.bytes.length > MAX_FILE_BYTES) throw new Error("Files can be up to 5 MB.");
@@ -326,6 +374,22 @@ export class PatientDemoDriver extends DemoDriver implements PatientDriver {
     if (!filter || !Array.isArray(filter[1])) return super.listen(col, cb, onError, filter as [string, string] | undefined);
     const [field, values] = filter as [string, string[]];
     return super.listen(col, (rows) => cb(rows.filter((r) => values.includes(String(r[field])))), onError);
+  }
+
+  loginEmail() {
+    return this.user?.email ? { email: this.user.email, verified: true } : null;
+  }
+
+  async sendEmailCheck() {}
+
+  async emailConfirmed() { return true; }
+
+  /** Demo: the login goes away and the app signs out. */
+  async deleteLogin() {
+    const uid = this.user?.uid;
+    this.data.users = this.data.users.filter((u) => u.id !== uid);
+    this.user = null;
+    this.authCbs.forEach((cb) => cb(null));
   }
 
   async messagesOnce(consultId: string) {

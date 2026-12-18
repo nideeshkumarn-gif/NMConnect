@@ -43,6 +43,7 @@ export function MoreScreen() {
       </div>
       <Muted>Signed in as {user.email}{driver.isDemo ? " (demo)" : ""}</Muted>
       <button className="btn-outline btn-wide" onClick={() => driver.signOut()}><Icon name="logout" size={18} /> Sign out</button>
+      <button className="btn-text danger-text" onClick={() => go("closeaccount")}>Delete my app account</button>
     </div>
   );
 }
