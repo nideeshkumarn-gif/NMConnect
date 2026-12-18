@@ -768,6 +768,7 @@ private fun MoreScreen(nav: NavHostController, padding: PaddingValues) {
                 Text(com.nmconnect.ui.common.tr("Delete my app account"), color = MaterialTheme.colorScheme.error)
             }
         }
+        item { com.nmconnect.ui.common.AppVersionLine() }
     }
 }
 

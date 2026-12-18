@@ -902,6 +902,7 @@ private fun ManageScreen(vm: AppViewModel, nav: NavHostController, padding: Padd
                 modifier = Modifier.clickable { nav.navigate("appearance") },
             )
         }
+        item { com.nmconnect.ui.common.AppVersionLine() }
     }
 }
 
