@@ -1,4 +1,5 @@
 import { FirstPassword } from "./pages/ChangePassword";
+import { APP_VERSION } from "./version";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Driver } from "./backend";
 import { Staff } from "./backend";
@@ -232,6 +233,7 @@ function Shell({ driver, user }: { driver: Driver; user: UserProfile }) {
               <ShareAppButton />
               <button className="btn-outline" onClick={() => driver.signOut()}>Sign out</button>
             </div>
+            <small className="app-version">{APP_VERSION}</small>
           </div>
         </aside>
         <main className="main">
