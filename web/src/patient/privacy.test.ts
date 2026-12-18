@@ -8,7 +8,7 @@ const block = kotlin.slice(kotlin.indexOf("object PrivacyNote"));
 describe("privacy note", () => {
   it("matches the Android app word for word", () => {
     const strings = [...block.slice(0, block.indexOf("\n}\n")).matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]);
-    const web = [PrivacyNote.VERSION, PrivacyNote.title, PrivacyNote.intro, ...PrivacyNote.sections.flat(), PrivacyNote.agree, PrivacyNote.readLink, PrivacyNote.acceptButton];
+    const web = [PrivacyNote.VERSION, PrivacyNote.title, PrivacyNote.intro, ...PrivacyNote.sections.flat(), PrivacyNote.agree, PrivacyNote.readLink, PrivacyNote.acceptButton, PrivacyNote.readFirst, PrivacyNote.scrollToEnd];
     expect(web).toEqual(strings);
   });
 });

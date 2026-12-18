@@ -140,6 +140,11 @@ export function ContactScreen() {
   return (
     <div className="screen">
       <Card>
+        <Title>Ask us a question</Title>
+        <Muted>Write to us here and any of our staff can reply in the app. For anything urgent, please call.</Muted>
+        <button className="btn btn-wide" onClick={() => go("ask")}>Ask us a question</button>
+      </Card>
+      <Card>
         <Title>{DepartmentInfo.name}</Title>
         <p>{DepartmentInfo.hospital}</p>
         {DepartmentInfo.address && <Muted>{DepartmentInfo.address}</Muted>}

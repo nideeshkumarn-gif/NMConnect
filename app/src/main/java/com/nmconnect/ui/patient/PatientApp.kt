@@ -141,7 +141,7 @@ fun PatientApp(vm: AppViewModel) {
             composable("doctors") { DoctorsScreen(vm, padding) }
             composable("prep/{type}") { e -> PrepScreen(padding, e.arguments?.getString("type")) }
             composable("safety") { SafetyScreen(padding) }
-            composable("contact") { ContactScreen(padding) }
+            composable("contact") { ContactScreen(padding) { nav.navigate("ask") } }
             composable("notifications") { NotificationsScreen(vm, padding) }
             composable("appearance") { com.nmconnect.ui.AppearanceScreen(padding, vm) }
             composable("privacy") { PrivacyScreen(padding) }
@@ -318,11 +318,8 @@ private fun HomeScreen(vm: AppViewModel, nav: NavHostController, padding: Paddin
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     HelpTile("Doctors & holidays", Icons.Filled.Groups, Modifier.weight(1f)) { nav.navigate("doctors") }
-                    HelpTile("Call or visit us", Icons.Filled.Call, Modifier.weight(1f)) { nav.navigate("contact") }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    com.nmconnect.ui.common.AskUsTile(Modifier.weight(1f)) { nav.navigate("ask") }
-                    Spacer(Modifier.weight(1f))
+                    // One tile for reaching the department: call, directions, and Ask us a question.
+                    HelpTile("Call, visit or ask us", Icons.Filled.Call, Modifier.weight(1f)) { nav.navigate("contact") }
                 }
             }
         }
@@ -880,9 +877,16 @@ private fun SafetyScreen(padding: PaddingValues) {
 }
 
 @Composable
-private fun ContactScreen(padding: PaddingValues) {
+private fun ContactScreen(padding: PaddingValues, onAsk: () -> Unit) {
     val context = LocalContext.current
     Screen(padding) {
+        item {
+            InfoCard {
+                Text(com.nmconnect.ui.common.tr("Ask us a question"), style = MaterialTheme.typography.titleMedium)
+                Muted("Write to us here and any of our staff can reply in the app. For anything urgent, please call.")
+                Button(onClick = onAsk, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text(com.nmconnect.ui.common.tr("Ask us a question")) }
+            }
+        }
         item {
             InfoCard {
                 Text(DepartmentInfo.name, style = MaterialTheme.typography.titleMedium)

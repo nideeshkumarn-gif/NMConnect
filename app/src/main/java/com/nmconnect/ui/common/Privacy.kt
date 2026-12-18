@@ -1,6 +1,19 @@
 package com.nmconnect.ui.common
 
 import android.content.Context
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -64,33 +77,79 @@ fun PrivacyNoteBody() {
     }
 }
 
-/** The note in a scrollable dialog. With [onAccept] it asks for agreement; without, it just closes. */
+/**
+ * The note in a scrollable dialog. With [onAccept] it asks for agreement, and the agree button only works once the
+ * note has been scrolled to the end ([onReadToEnd] is told then). Without [onAccept] it just closes. [canClose]
+ * lets a sign-up screen close it without agreeing; the once-only note for older accounts can't be closed.
+ */
 @Composable
-fun PrivacyNoteDialog(onDismiss: () -> Unit, onAccept: (() -> Unit)? = null) {
+fun PrivacyNoteDialog(
+    onDismiss: () -> Unit,
+    onAccept: (() -> Unit)? = null,
+    canClose: Boolean = onAccept == null,
+    onReadToEnd: () -> Unit = {},
+) {
+    val scroll = rememberScrollState()
+    // maxValue is Int.MAX_VALUE until the note is laid out; a note that fits without scrolling counts as read.
+    val atEnd by remember { derivedStateOf { scroll.maxValue != Int.MAX_VALUE && scroll.value >= scroll.maxValue - 24 } }
+    var readToEnd by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(atEnd) { if (atEnd && !readToEnd) { readToEnd = true; onReadToEnd() } }
     AlertDialog(
-        onDismissRequest = { if (onAccept == null) onDismiss() },
-        properties = DialogProperties(dismissOnBackPress = onAccept == null, dismissOnClickOutside = onAccept == null),
+        onDismissRequest = { if (canClose) onDismiss() },
+        properties = DialogProperties(dismissOnBackPress = canClose, dismissOnClickOutside = canClose),
         title = { Text(tr(PrivacyNote.title)) },
         text = {
-            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) { PrivacyNoteBody() }
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(scroll)) {
+                PrivacyNoteBody()
+                Spacer(Modifier.height(4.dp))
+            }
         },
         confirmButton = {
-            if (onAccept != null) TextButton(onClick = onAccept) { Text(tr(PrivacyNote.acceptButton)) }
-            else TextButton(onClick = onDismiss) { Text(tr("Close")) }
+            if (onAccept != null) {
+                Column(horizontalAlignment = Alignment.End) {
+                    if (!readToEnd) Text(tr(PrivacyNote.scrollToEnd), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(onClick = onAccept, enabled = readToEnd) { Text(tr(PrivacyNote.acceptButton)) }
+                }
+            } else TextButton(onClick = onDismiss) { Text(tr("Close")) }
         },
+        dismissButton = if (onAccept != null && canClose) { { TextButton(onClick = onDismiss) { Text(tr("Close")) } } } else null,
     )
 }
 
-/** Sign-up tick box: "I have read the privacy note and I agree", with a link that opens the note. */
+/**
+ * Sign-up privacy box: a short panel with a button that opens the note, and the tick box "I have read the privacy
+ * note and I agree". The box can only be ticked once the note has been opened and read to the end.
+ */
 @Composable
 fun PrivacyConsentRow(checked: Boolean, onChecked: (Boolean) -> Unit) {
     var show by rememberSaveable { mutableStateOf(false) }
-    Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked, onChecked)
-            Text(tr(PrivacyNote.agree), style = MaterialTheme.typography.bodySmall)
+    var read by rememberSaveable { mutableStateOf(checked) }
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(tr(PrivacyNote.title), style = MaterialTheme.typography.titleSmall)
+            if (!read) Text(tr(PrivacyNote.readFirst), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(onClick = { show = true }, modifier = Modifier.fillMaxWidth()) { Text(tr(PrivacyNote.readLink)) }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().clickable(enabled = read) { onChecked(!checked) },
+            ) {
+                Checkbox(checked = checked, onCheckedChange = { onChecked(it) }, enabled = read)
+                Text(
+                    tr(PrivacyNote.agree), style = MaterialTheme.typography.bodyMedium,
+                    color = if (read) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+                )
+            }
         }
-        TextButton(onClick = { show = true }) { Text(tr(PrivacyNote.readLink)) }
     }
-    if (show) PrivacyNoteDialog(onDismiss = { show = false }, onAccept = { onChecked(true); show = false })
+    if (show) PrivacyNoteDialog(
+        onDismiss = { show = false },
+        onAccept = { read = true; onChecked(true); show = false },
+        canClose = true,
+        onReadToEnd = { read = true },
+    )
 }
