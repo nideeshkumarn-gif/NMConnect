@@ -163,6 +163,7 @@ label.check { display: flex; gap: 8px; align-items: center; font-size: 0.9rem; c
 .side nav a:hover { background: color-mix(in srgb, var(--surface-2) 70%, transparent); }
 .side nav a.on { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
 .side nav a.on svg { opacity: 1; }
+.side nav a.group-start { margin-top: 10px; }
 .badge { margin-left: auto; background: var(--accent); color: var(--accent-ink); border-radius: 999px; padding: 0 8px; font-size: 0.76rem; font-weight: 700; line-height: 1.6; }
 .side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 12px; }
 .who b, .who small { display: block; overflow: hidden; text-overflow: ellipsis; }
