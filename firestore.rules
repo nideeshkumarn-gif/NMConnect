@@ -223,24 +223,26 @@ service cloud.firestore {
     }
 
     // Teleconsultations: only the patient (patientId) and the chosen doctor (doctorUid) can read them.
-    // Other staff can't. A doctor's staff login is linked via doctors/{id}.uid.
+    // Other staff can't. A doctor's staff login is linked via doctors/{id}.uid. An Admin can also open them, only to
+    // remove ones made while testing (Settings → Remove test items); each removal is written in the access log.
     function isPatientOf(d) { return signedIn() && d.patientId == request.auth.uid; }
     function isDoctorOf(d) { return signedIn() && d.doctorUid == request.auth.uid; }
     match /consults/{consultId} {
-      allow read: if isPatientOf(resource.data) || isDoctorOf(resource.data);
+      allow read: if isPatientOf(resource.data) || isDoctorOf(resource.data) || isAdmin();
       allow create: if isPatientOf(request.resource.data) && request.resource.data.status == 'OPEN';
       allow update: if (isPatientOf(resource.data) || isDoctorOf(resource.data)) &&
         resource.data.status == 'OPEN' &&
         request.resource.data.patientId == resource.data.patientId &&
         request.resource.data.doctorUid == resource.data.doctorUid;
-      allow delete: if false;
+      allow delete: if isAdmin();
 
       match /messages/{messageId} {
         function parent() { return get(/databases/$(database)/documents/consults/$(consultId)).data; }
-        allow read: if isPatientOf(parent()) || isDoctorOf(parent());
+        allow read: if isPatientOf(parent()) || isDoctorOf(parent()) || isAdmin();
         allow create: if (isPatientOf(parent()) || isDoctorOf(parent())) && parent().status == 'OPEN' &&
           request.resource.data.fromUid == request.auth.uid;
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if isAdmin();
       }
     }
 
@@ -317,13 +319,14 @@ service cloud.firestore {
       // The author may edit or mark answered; anyone on the staff may bump the comment count.
       allow update: if isStaff() && request.resource.data.authorUid == resource.data.authorUid && (isAuthor() ||
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['commentCount', 'lastActivityAt']));
-      allow delete: if isStaff() && isAuthor();
+      // The author, or an Admin removing a test post.
+      allow delete: if isStaff() && (isAuthor() || isAdmin());
 
       match /comments/{commentId} {
         allow read: if isStaff();
         allow create: if isStaff() && isAuthorNew() && request.resource.data.text is string && request.resource.data.text.size() <= 4000;
         allow update: if false;
-        allow delete: if isStaff() && isAuthor();
+        allow delete: if isStaff() && (isAuthor() || isAdmin());
       }
     }
 
@@ -334,7 +337,7 @@ service cloud.firestore {
       allow read: if isAdmin();
       allow create: if isStaff() && request.resource.data.byUid == request.auth.uid &&
         request.resource.data.at == request.time &&
-        request.resource.data.action in ['VIEW_FILE', 'EXPORT_WORKLIST', 'PRINT_SCHEDULE', 'EXPORT_LIST', 'STAFF_CHANGE', 'NOTIFY_SLOT', 'LINK_PATIENT', 'UNLINK_PATIENT', 'EDIT_PATIENT', 'FDG_SETTINGS', 'DELETE_PATIENT', 'DELETE_STAFF',
+        request.resource.data.action in ['VIEW_FILE', 'EXPORT_WORKLIST', 'PRINT_SCHEDULE', 'EXPORT_LIST', 'STAFF_CHANGE', 'NOTIFY_SLOT', 'LINK_PATIENT', 'UNLINK_PATIENT', 'EDIT_PATIENT', 'FDG_SETTINGS', 'DELETE_PATIENT', 'DELETE_STAFF', 'DELETE_ITEM',
           'ADD_PATIENT', 'BOOK', 'WAITLIST', 'CHANGE_DATE', 'CHANGE_TIME', 'UNPLAN', 'CANCEL', 'STATUS', 'ANSWER_REQUEST'] &&
         request.resource.data.keys().hasOnly(['action', 'byUid', 'byName', 'at', 'fileRef', 'fileName', 'patientId', 'detail']);
       allow update, delete: if false;

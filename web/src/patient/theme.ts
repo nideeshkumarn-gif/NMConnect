@@ -1,5 +1,5 @@
 // Appearance, chosen only in More → Appearance (never asked at start-up). Same choices as the Android app:
-// Phone default / Light / Dark, and five colour themes. Saved on this phone.
+// Phone default / Light / Dark, and five colour themes. Saved on this phone. Light until the user picks otherwise.
 
 export type Mode = "SYSTEM" | "LIGHT" | "DARK";
 export const MODE_LABEL: Record<Mode, string> = { SYSTEM: "Phone default", LIGHT: "Light", DARK: "Dark" };
@@ -20,7 +20,7 @@ const media = window.matchMedia("(prefers-color-scheme: dark)");
 export function loadTheme(): { mode: Mode; palette: PaletteKey } {
   const m = localStorage.getItem("nmp.mode") as Mode | null;
   const p = localStorage.getItem("nmp.palette") as PaletteKey | null;
-  return { mode: m && m in MODE_LABEL ? m : "SYSTEM", palette: p && p in PALETTES ? p : "TERRACOTTA" };
+  return { mode: m && m in MODE_LABEL ? m : "LIGHT", palette: p && p in PALETTES ? p : "TERRACOTTA" };
 }
 
 const hex = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -53,9 +53,11 @@ export function applyTheme(t = loadTheme()) {
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", bg);
 }
 
+/** Saves only what changed, so picking a colour never fixes the light / dark mode. */
 export function saveTheme(t: { mode: Mode; palette: PaletteKey }) {
-  localStorage.setItem("nmp.mode", t.mode);
-  localStorage.setItem("nmp.palette", t.palette);
+  const was = loadTheme();
+  if (t.mode !== was.mode) localStorage.setItem("nmp.mode", t.mode);
+  if (t.palette !== was.palette) localStorage.setItem("nmp.palette", t.palette);
   applyTheme(t);
 }
 

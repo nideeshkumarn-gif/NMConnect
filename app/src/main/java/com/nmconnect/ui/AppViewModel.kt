@@ -325,6 +325,11 @@ class AppViewModel : ViewModel() {
     fun deletePerson(plan: com.nmconnect.data.DeletePlan, onDone: () -> Unit = {}) =
         act("${plan.name} deleted.", onDone) { repo.deletePerson(plan) }
 
+    /** Admin: items of one kind that can be removed as test items. */
+    fun testItems(kind: com.nmconnect.data.TestKind) = repo.testItems(kind)
+    fun deleteTestItem(item: com.nmconnect.data.TestItem, onDone: () -> Unit = {}) =
+        act("Deleted. It is in the access log.", onDone) { repo.deleteTestItem(item) }
+
     // ----- Follow-up requests -----
     fun followUpReplies(id: String) = repo.followUpReplies(id)
     fun replyFollowUp(context: Context, r: com.nmconnect.data.FollowUpRequest, text: String, uri: Uri?, onDone: () -> Unit = {}) =

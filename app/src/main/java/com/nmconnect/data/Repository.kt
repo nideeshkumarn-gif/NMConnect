@@ -163,6 +163,13 @@ interface Repository {
     suspend fun planDeletePerson(person: Person): Result<DeletePlan>
     /** Admin only: deletes what [planDeletePerson] gathered, then writes DELETE_PATIENT in the audit log. */
     suspend fun deletePerson(plan: DeletePlan): Result<Unit>
+    /** Admin only: the items of one kind that can be removed as test items, newest first (round 23). */
+    fun testItems(kind: TestKind): Flow<List<TestItem>> = kotlinx.coroutines.flow.flowOf(emptyList())
+    /**
+     * Admin only: deletes one test item with its messages, replies or comments, its files and its notifications,
+     * then writes DELETE_ITEM in the access log.
+     */
+    suspend fun deleteTestItem(item: TestItem): Result<Unit> = Result.failure(UnsupportedOperationException("Not available here."))
 
     // Follow-up requests (patient sees their own; staff see all)
     fun followUpRequests(user: UserProfile): Flow<List<FollowUpRequest>>
