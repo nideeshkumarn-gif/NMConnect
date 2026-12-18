@@ -57,6 +57,8 @@ export class DemoDriver implements Driver {
         source: "OPD", priorityReason: "", requisitionUrl: "fs://demo-form", requisitionName: "Requisition.pdf", referrerRank: "Col", referrerName: "A. Verma", referrerSpeciality: "Oncology", previousScanId: "", ...extra });
     const year = new Date().getFullYear();
     this.data = {
+      closedAccounts: [],
+      files: [],
       users: [
         { id: "p1", uid: "p1", name: p1, email: "patient@demo", phone: "9000000001", role: "PATIENT", hospitalId: "NM-2026-0142", appUsed: "IPHONE" },
         { id: "p3", uid: "p3", name: "Lakshmi Nair", email: "lakshmi@demo", phone: "9000000003", role: "PATIENT", hospitalId: "NM-2026-0203" },

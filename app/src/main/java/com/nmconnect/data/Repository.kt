@@ -41,6 +41,31 @@ interface Repository {
     suspend fun completeGoogleProfile(person: Person): Result<UserProfile> =
         Result.failure(UnsupportedOperationException("Google sign-in isn't available in this version."))
 
+    // Closing and restoring the app account (round 24; same steps as web/src/accountClose.ts).
+    /**
+     * Patient: closes their own app account. Nothing they or staff added is deleted: their profiles are marked
+     * closed (staff see it), closedAccounts/{email} remembers the login when it has an email, then the login itself
+     * is removed and the phone signs out. If removing the login fails, the marks are taken back.
+     */
+    suspend fun closeMyAccount(): Result<Unit> = Result.failure(UnsupportedOperationException("Not available in this version."))
+    /** The signed-in login's email and whether it is verified (Google: always); null with no email (mobile number). */
+    fun loginEmail(): Pair<String, Boolean>? = null
+    /** Sends Firebase's "confirm your email" message. */
+    suspend fun sendEmailCheck(): Result<Unit> = Result.success(Unit)
+    /** Looks again whether the email is confirmed (and refreshes the sign-in so the rules see it). */
+    suspend fun emailConfirmed(): Boolean = true
+    /** A closed account this login may bring back (same email, a different login, not yet brought back), or null. */
+    suspend fun findClosedAccount(): ClosedAccount? = null
+    /** Brings a closed account's records over to the signed-in patient. Returns how many records moved. */
+    suspend fun restoreAccount(closed: ClosedAccount): Result<Int> = Result.failure(UnsupportedOperationException("Not available"))
+    /** First Google sign-in that chose "Bring back my earlier details": makes the profile from the old account. */
+    suspend fun restoreGoogle(closed: ClosedAccount): Result<UserProfile> = Result.failure(UnsupportedOperationException("Not available"))
+    /**
+     * Staff: the patient asked to use the app again. Marks the account reactivated (closedAccounts and every profile
+     * of the account) and writes REACTIVATE_ACCOUNT in the access log. Sends nothing: staff email the links themselves.
+     */
+    suspend fun reactivateAccount(person: Person): Result<Unit> = Result.failure(UnsupportedOperationException("Not available"))
+
     fun appointments(user: UserProfile): Flow<List<Appointment>>
     /** One fresh read of the user's appointments, for background reminders. */
     suspend fun appointmentsOnce(user: UserProfile): List<Appointment> = appointments(user).first()

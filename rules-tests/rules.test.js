@@ -556,3 +556,90 @@ describe("questions from patients (round 21)", () => {
     await assertSucceeds(deleteDoc(doc(as(ADMIN), "enquiries", "q1")));
   });
 });
+
+describe("closing and restoring an app account (round 24)", () => {
+  const OLD = "old1", NEW = "new1", EMAIL = "asha@gmail.com";
+  const withEmail = (uid, email, verified = true) => env.authenticatedContext(uid, { email, email_verified: verified }).firestore();
+  const closed = { uid: OLD, email: EMAIL, name: "Asha", closedAt: 1000, restoredTo: "", restoredAt: 0 };
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, "users", OLD), { name: "Asha", role: "PATIENT", email: EMAIL });
+      await setDoc(doc(db, "people", "po"), { accountId: OLD, name: "Asha", createdAt: 500 });
+      await setDoc(doc(db, "appointments", "ao"), { patientId: OLD, type: "BONE_SCAN", dateTime: 0, status: "REQUESTED" });
+      await setDoc(doc(db, "reports", "ro"), { patientId: OLD, title: "Bone scan" });
+      await setDoc(doc(db, "files", "fo"), { patientId: OLD, size: 10, chunkCount: 1 });
+      await setDoc(doc(db, "notifications", "no"), { userId: OLD, title: "t", read: false });
+    });
+  });
+  const seedClosed = () => env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), "closedAccounts", EMAIL), closed);
+    await setDoc(doc(ctx.firestore(), "users", NEW), { name: "Asha", role: "PATIENT" });
+    await setDoc(doc(ctx.firestore(), "people", "pn"), { accountId: NEW, name: "Asha", createdAt: 2000 });
+  });
+
+  test("a patient closes their own account; nobody can close one for another login or email", async () => {
+    await assertSucceeds(setDoc(doc(withEmail(OLD, EMAIL, false), "closedAccounts", EMAIL), closed));
+    await assertFails(setDoc(doc(withEmail(P1, "x@y.in"), "closedAccounts", EMAIL), { ...closed, uid: P1 }));
+    await assertFails(setDoc(doc(withEmail(P1, EMAIL), "closedAccounts", "other@y.in"), { ...closed, uid: P1, email: "other@y.in" }));
+    await assertFails(setDoc(doc(withEmail(OLD, EMAIL), "closedAccounts", "b@y.in"), { ...closed, email: "b@y.in" }));
+  });
+
+  test("a new login with the same verified email claims it and moves the old records", async () => {
+    await seedClosed();
+    const db = withEmail(NEW, EMAIL);
+    await assertSucceeds(getDoc(doc(db, "closedAccounts", EMAIL)));
+    await assertFails(updateDoc(doc(db, "users", NEW), { restoredFrom: OLD })); // must claim first
+    await assertSucceeds(updateDoc(doc(db, "closedAccounts", EMAIL), { restoredTo: NEW, restoredAt: 3000 }));
+    await assertSucceeds(updateDoc(doc(db, "users", NEW), { restoredFrom: OLD }));
+    for (const [col, field] of [["appointments", "patientId"], ["reports", "patientId"], ["files", "patientId"], ["people", "accountId"], ["notifications", "userId"]]) {
+      const found = await assertSucceeds(getDocs(query(collection(db, col), where(field, "==", OLD))));
+      if (!found.size) throw new Error(`nothing found in ${col}`);
+    }
+    await assertFails(updateDoc(doc(db, "appointments", "ao"), { patientId: NEW, status: "CONFIRMED" })); // only the owner field
+    await assertSucceeds(updateDoc(doc(db, "appointments", "ao"), { patientId: NEW }));
+    await assertSucceeds(updateDoc(doc(db, "reports", "ro"), { patientId: NEW }));
+    await assertSucceeds(updateDoc(doc(db, "files", "fo"), { patientId: NEW }));
+    await assertSucceeds(updateDoc(doc(db, "notifications", "no"), { userId: NEW }));
+    await assertSucceeds(updateDoc(doc(db, "people", "po"), { accountId: NEW, accountClosedAt: 0, restoredAt: 3000 }));
+    // The fresh sign-up's own profile folds into the restored one.
+    await assertSucceeds(updateDoc(doc(db, "people", "pn"), { mergedInto: "po", mergedAt: 3000 }));
+  });
+
+  test("an unverified email, another email or a second claim can't restore", async () => {
+    await seedClosed();
+    await assertFails(updateDoc(doc(withEmail(NEW, EMAIL, false), "closedAccounts", EMAIL), { restoredTo: NEW, restoredAt: 1 }));
+    await assertFails(getDoc(doc(withEmail(P2, "p2@y.in"), "closedAccounts", EMAIL)));
+    await assertFails(updateDoc(doc(withEmail(P2, "p2@y.in"), "users", P2), { restoredFrom: OLD }));
+    await assertFails(getDoc(doc(withEmail(P2, "p2@y.in"), "appointments", "ao")));
+    await assertSucceeds(updateDoc(doc(withEmail(NEW, EMAIL), "closedAccounts", EMAIL), { restoredTo: NEW, restoredAt: 1 }));
+    await assertFails(updateDoc(doc(withEmail("third", EMAIL), "closedAccounts", EMAIL), { restoredTo: "third", restoredAt: 2 }));
+    // Without restoredFrom, a patient can't touch another login's records.
+    await assertFails(updateDoc(doc(withEmail(P2, "p2@y.in"), "appointments", "ao"), { patientId: P2 }));
+  });
+
+  test("a profile made before the account closed can't be folded away", async () => {
+    await seedClosed();
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "people", "pnOld"), { accountId: NEW, name: "Mother", createdAt: 10 });
+    });
+    const db = withEmail(NEW, EMAIL);
+    await updateDoc(doc(db, "closedAccounts", EMAIL), { restoredTo: NEW, restoredAt: 3000 });
+    await assertFails(updateDoc(doc(db, "people", "pnOld"), { mergedInto: "pn", mergedAt: 3000 }));
+  });
+
+  test("staff read it and mark it reactivated; a patient can't", async () => {
+    await seedClosed();
+    await assertSucceeds(getDoc(doc(as(STAFF), "closedAccounts", EMAIL)));
+    await assertSucceeds(updateDoc(doc(as(STAFF), "closedAccounts", EMAIL), { reactivatedAt: 5, reactivatedBy: STAFF, reactivatedByName: "Dr Staff" }));
+    await assertFails(updateDoc(doc(as(STAFF), "closedAccounts", EMAIL), { restoredTo: STAFF }));
+    await assertFails(updateDoc(doc(withEmail(NEW, EMAIL), "closedAccounts", EMAIL), { reactivatedAt: 6, reactivatedBy: NEW, reactivatedByName: "x" }));
+    await assertSucceeds(addDoc(collection(as(STAFF), "auditLog"), { action: "REACTIVATE_ACCOUNT", byUid: STAFF, byName: "Dr Staff", at: serverTimestamp() }));
+  });
+
+  test("the patient takes the record back if removing the login failed", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), "closedAccounts", EMAIL), closed); });
+    await assertFails(deleteDoc(doc(withEmail(P2, "p2@y.in"), "closedAccounts", EMAIL)));
+    await assertSucceeds(deleteDoc(doc(withEmail(OLD, EMAIL, false), "closedAccounts", EMAIL)));
+  });
+});

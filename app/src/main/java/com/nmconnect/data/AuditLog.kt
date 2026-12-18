@@ -35,6 +35,7 @@ object AuditLog {
         "EDIT_PATIENT" to "Corrected a patient's details",
         "DELETE_PATIENT" to "Deleted a test patient",
         "DELETE_STAFF" to "Deleted a wrong staff entry",
+        "REACTIVATE_ACCOUNT" to "Reactivated a closed app account",
         "FDG_SETTINGS" to "Changed FDG planning settings",
         "ADD_PATIENT" to "Added a patient",
         "BOOK" to "Gave an appointment",

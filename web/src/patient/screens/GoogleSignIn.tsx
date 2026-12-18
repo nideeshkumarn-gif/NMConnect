@@ -7,6 +7,8 @@ import { friendly } from "../store";
 import { Field, Muted, Sheet } from "../ui";
 import { acceptPrivacy } from "../privacy";
 import { PrivacyConsent } from "./Privacy";
+import { findClosed, saidNoThanks, WelcomeBack } from "./Account";
+import type { ClosedAccount } from "../../accountClose";
 
 /** Plain words for a failed Google sign-in; "" when the patient just closed Google's window. */
 export function googleProblem(e: unknown): string {
@@ -35,7 +37,14 @@ function GoogleG() {
 export function GoogleSignIn({ driver, onSignedIn }: { driver: PatientDriver; onSignedIn: (u: UserProfile) => void }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [newcomer, setNewcomer] = useState<GoogleNewcomer | null>(null);
+  const [newcomer, setNewcomerOnly] = useState<GoogleNewcomer | null>(null);
+  // An older account with this Google email was closed: offer "Welcome back" first (round 24).
+  const [closed, setClosed] = useState<ClosedAccount | null>(null);
+  const setNewcomer = (w: GoogleNewcomer | null) => {
+    setNewcomerOnly(w);
+    setClosed(null);
+    if (w?.uid) findClosed(driver, w.uid).then((c) => setClosed(c && !saidNoThanks(c) ? c : null), () => undefined);
+  };
 
   // Back from Google's page (home-screen app), or a Google sign-up that was left half done.
   useEffect(() => {
@@ -55,7 +64,7 @@ export function GoogleSignIn({ driver, onSignedIn }: { driver: PatientDriver; on
     try {
       const u = await driver.signInWithGoogle!();
       if (u) { window.scrollTo(0, 0); onSignedIn(u); }
-      else setNewcomer((await driver.googleWaiting?.()) ?? { name: "", email: "" });
+      else setNewcomer((await driver.googleWaiting?.()) ?? { uid: "", name: "", email: "" });
     } catch (e) {
       setMessage(googleProblem(e));
     } finally {
@@ -72,7 +81,11 @@ export function GoogleSignIn({ driver, onSignedIn }: { driver: PatientDriver; on
       </button>
       <Muted>Use your Google account. No password to remember.</Muted>
       {message && <p className="auth-msg" role="status">{message}</p>}
-      {newcomer && (
+      {newcomer && closed && (
+        <WelcomeBack driver={driver} closed={closed} newcomer={newcomer} onSignedIn={onSignedIn} onFresh={() => setClosed(null)}
+          onCancel={() => { setNewcomer(null); void driver.cancelGoogle?.(); }} />
+      )}
+      {newcomer && !closed && (
         <AboutYou driver={driver} newcomer={newcomer} onSignedIn={onSignedIn}
           onCancel={() => { setNewcomer(null); void driver.cancelGoogle?.(); }} />
       )}

@@ -17,12 +17,12 @@ const APPOINTMENT_RECORDS = ["reports", "followUpRequests", "followUps"] as cons
 const fsRefs = (r: Row) => [r.requisitionUrl, r.fileUrl].filter((u): u is string => typeof u === "string" && u.startsWith("fs://"));
 
 export type Collection =
-  | "users" | "appointments" | "changeRequests" | "reports" | "documents" | "doctors" | "holidays" | "notifications" | "openSlots" | "people" | "scanDays" | "followUps" | "consults" | "therapyPlans" | "followUpRequests" | "staffNotes" | "teamPosts" | "appMeta" | "settings" | "patientNotices" | "enquiries";
+  | "users" | "appointments" | "changeRequests" | "reports" | "documents" | "doctors" | "holidays" | "notifications" | "openSlots" | "people" | "scanDays" | "followUps" | "consults" | "therapyPlans" | "followUpRequests" | "staffNotes" | "teamPosts" | "appMeta" | "settings" | "patientNotices" | "enquiries" | "closedAccounts" | "files";
 
 export type Row = Record<string, unknown> & { id: string };
 
 /** What the audit log records: a staff member opening a patient's file, taking a patient list out of the app, or booking and changing visits. */
-export type AuditAction = "VIEW_FILE" | "EXPORT_WORKLIST" | "PRINT_SCHEDULE" | "EXPORT_LIST" | "STAFF_CHANGE" | "NOTIFY_SLOT" | "LINK_PATIENT" | "UNLINK_PATIENT" | "EDIT_PATIENT" | "FDG_SETTINGS" | "DELETE_PATIENT" | "DELETE_STAFF"
+export type AuditAction = "VIEW_FILE" | "EXPORT_WORKLIST" | "PRINT_SCHEDULE" | "EXPORT_LIST" | "STAFF_CHANGE" | "NOTIFY_SLOT" | "LINK_PATIENT" | "UNLINK_PATIENT" | "EDIT_PATIENT" | "FDG_SETTINGS" | "DELETE_PATIENT" | "DELETE_STAFF" | "REACTIVATE_ACCOUNT"
   // Who added a patient, gave, moved, took off or cancelled an appointment, changed a visit's status or answered a request.
   | "ADD_PATIENT" | "BOOK" | "WAITLIST" | "CHANGE_DATE" | "CHANGE_TIME" | "UNPLAN" | "CANCEL" | "STATUS" | "ANSWER_REQUEST";
 export type AuditInfo = { fileRef?: string; fileName?: string; patientId?: string; detail?: string };
@@ -346,6 +346,28 @@ export class Staff {
     this.d.audit("UNPLAN", { detail: AuditText.unplanned(a, reason) });
     if (isScan(a.type) && a.dateTime > Date.now()) await this.openSlot(a);
     await this.notify(a.patientId, Messages.appointmentUnplanned(a, reason));
+  }
+
+  /**
+   * The patient asked to use the app again after closing their app account (round 24). Marks every profile of that
+   * account, and closedAccounts/{email}, as reactivated by this staff member and writes REACTIVATE_ACCOUNT in the
+   * access log. Nothing is sent from here: staff email the patient the app links themselves (reactivationMail).
+   */
+  async reactivateAccount(p: Person): Promise<void> {
+    const me = this.d.currentUser();
+    if (!me) throw new Error("Please sign in again.");
+    if (!p.accountId || !p.accountClosedAt) throw new Error("This patient's app account isn't closed.");
+    const now = Date.now();
+    const email = (p.accountEmail ?? "").trim().toLowerCase();
+    if (email && await this.d.get("closedAccounts", email)) {
+      await this.d.update("closedAccounts", email, { reactivatedAt: now, reactivatedBy: me.uid, reactivatedByName: me.name });
+    }
+    for (const r of await this.d.query("people", "accountId", p.accountId)) {
+      await this.d.update("people", r.id, { accountReactivatedAt: now, accountReactivatedByName: me.name });
+    }
+    this.d.audit("REACTIVATE_ACCOUNT", {
+      patientId: p.accountId, detail: `${p.name}: app account reactivated${email ? `, app links to be emailed to ${email}` : ", no email on the account"}`,
+    });
   }
 
   /**

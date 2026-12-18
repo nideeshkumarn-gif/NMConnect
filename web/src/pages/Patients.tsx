@@ -9,6 +9,8 @@ import { ageSex } from "./PlanList";
 import { EditPersonDialog, ReceptionAddDialog } from "./ScanDetails";
 import { LinkBanner, LinkDialog, LinkedNote } from "./Linking";
 import { describePlan, nameMatches, type DeletePlan } from "../personDelete";
+import { reactivationMail } from "../accountClose";
+import { stamp } from "../auditLog";
 
 /**
  * Patient profiles, plus older accounts that have no profile yet. Reception records merged into an app profile
@@ -74,6 +76,7 @@ export function Patients() {
   const [linkFor, setLinkFor] = useState<Person | null>(null);
   const [editFor, setEditFor] = useState<Person | null>(null);
   const [deleteFor, setDeleteFor] = useState<Person | null>(null);
+  const [reactivateFor, setReactivateFor] = useState<Person | null>(null);
   const { user } = useApp();
   const { rows: allPeople } = useCollection("people");
   const mergedOf = (p: Person) => (p.id ? allPeople.filter((x) => x.mergedInto === p.id) : []);
@@ -105,6 +108,7 @@ export function Patients() {
         <span><Badge sym="wheelchair" tone="warn" label="Wheelchair" />Wheelchair</span>
         <span><Badge sym="bed" tone="bad" label="Bed-ridden" />Bed-ridden</span>
         <span><Badge sym="reception" tone="info" label="Added at reception, no app yet" />Added at reception, no app yet</span>
+        <span><Badge sym="closed" tone="bad" label="App account closed by the patient" />App account closed</span>
         <span><i className="legend-sym"><Sym name="edit" /></i>Edit details</span>
         <span><i className="legend-sym"><Sym name="link" /></i>Link to app</span>
         {user.admin && <span><i className="legend-sym"><Sym name="trash" /></i>Delete test patient (Admin)</span>}
@@ -120,12 +124,15 @@ export function Patients() {
                 const scans = scansOf(p);
                 const tone = scans.some((a) => planState(a) === "unplanned") ? "pl-row-unplanned" : scans.length ? "pl-row-planned" : "";
                 const reception = p.addedByStaff && !p.accountId;
+                const closed = !!p.accountId && !!p.accountClosedAt;
                 const service = p.category !== "CIVIL" ? [p.servingRank, p.relation === "SELF" ? "" : p.servingName].filter(Boolean).join(" ") : "";
                 const unit = [p.serviceNumber && `No. ${p.serviceNumber}`, p.unit].filter(Boolean).join(" · ");
                 return [
                   <tr key={k} className={tone}>
                     <td className="pt-name">
-                      <span className="name-line"><b>{p.name}</b><MobilityChip m={p.mobility} icon />{reception && <Badge sym="reception" tone="info" label="Added at reception, no app yet" />}</span>
+                      <span className="name-line"><b>{p.name}</b><MobilityChip m={p.mobility} icon />{reception && <Badge sym="reception" tone="info" label="Added at reception, no app yet" />}{closed && <Badge sym="closed" tone="bad" label={`App account closed by the patient on ${stamp(p.accountClosedAt ?? 0)}`} />}</span>
+                      {closed && <AccountClosedNote p={p} />}
+                      {!closed && !!p.restoredAt && <span className="muted clip">Earlier details brought back to a new login on {stamp(p.restoredAt)}</span>}
                       {p.relation !== "SELF" && <span className="muted clip">{RELATION_LABEL[p.relation]} of {p.servingName || "account holder"}</span>}
                       {p.linkedAccountId && <LinkedNote rec={p} />}
                       {mergedOf(p).map((r) => <LinkedNote key={r.id} rec={r} label={`Reception record "${r.name}" joined`} />)}</td>
@@ -144,6 +151,7 @@ export function Patients() {
                     </td>
                     <td className="actions">
                       <IconButton sym="edit" label={`Edit ${p.name}'s details`} onClick={() => setEditFor(p)} />
+                      {closed && <IconButton sym="reactivate" label={`Reactivate ${p.name}'s app account`} onClick={() => setReactivateFor(p)} />}
                       {reception && <IconButton sym="link" label="Link to app: the patient has the app now, add these records to it" onClick={() => setLinkFor(p)} />}
                       <button className="btn-sm" onClick={() => setScheduleFor(p)}>Schedule</button>
                       {user.admin && <IconButton sym="trash" label={`Delete ${p.name} (test patient)`} onClick={() => setDeleteFor(p)} />}
@@ -173,7 +181,53 @@ export function Patients() {
       {linkFor && <LinkDialog rec={linkFor} onClose={() => setLinkFor(null)} />}
       {editFor && <EditPersonDialog person={editFor} onClose={() => setEditFor(null)} />}
       {deleteFor && <DeletePersonDialog person={deleteFor} onClose={() => setDeleteFor(null)} />}
+      {reactivateFor && <ReactivateDialog person={reactivateFor} onClose={() => setReactivateFor(null)} />}
     </>
+  );
+}
+
+/** Under a closed account's name: closed when, and whether someone reactivated it. */
+function AccountClosedNote({ p }: { p: Person }) {
+  return (
+    <span className="muted clip">
+      App account closed {stamp(p.accountClosedAt ?? 0)}
+      {p.accountReactivatedAt ? ` · reactivated by ${p.accountReactivatedByName || "staff"} ${stamp(p.accountReactivatedAt)}` : ""}
+    </span>
+  );
+}
+
+/**
+ * The patient closed their app account and now asks to use it again. Marks it reactivated (access log), then opens
+ * an email to the patient with the app links in the staff member's own mail app. Nothing is sent by NMConnect.
+ */
+function ReactivateDialog({ person, onClose }: { person: Person; onClose: () => void }) {
+  const { staff, run, busy } = useApp();
+  const email = (person.accountEmail ?? "").trim();
+  const mail = reactivationMail(person.name, email);
+  const [copied, setCopied] = useState(false);
+  const [done, setDone] = useState(false);
+  const go = async () => {
+    if (await run(() => staff.reactivateAccount(person), `${person.name}'s app account is marked reactivated.`)) {
+      setDone(true);
+      if (email) window.location.href = mail.href;
+    }
+  };
+  return (
+    <Modal title={`Reactivate ${person.name}'s app account`} onClose={onClose}>
+      <Muted>
+        {person.name} closed their app account on {stamp(person.accountClosedAt ?? 0)}. Their details and records are all still here.
+        Reactivating notes who agreed to it, then opens an email to {email || "the patient"} in your own mail app, with the app links. Check it and press Send there: NMConnect doesn't send anything itself.
+      </Muted>
+      {!email && <div className="error">This account signed in with a mobile number, so there is no email address. Please share the app with them by phone or WhatsApp (Share app in the menu).</div>}
+      <pre className="share-text">{mail.body}</pre>
+      <div className="modal-actions">
+        <button className="btn-outline" onClick={onClose}>{done ? "Close" : "Cancel"}</button>
+        <button className="btn-outline" onClick={async () => { await navigator.clipboard.writeText(mail.body); setCopied(true); }}>{copied ? "Copied ✓" : "Copy message"}</button>
+        {done && email
+          ? <a className="btn-like" href={mail.href}>Open the email again</a>
+          : <button disabled={busy || done} onClick={go}>{email ? "Reactivate and write email" : "Reactivate"}</button>}
+      </div>
+    </Modal>
   );
 }
 

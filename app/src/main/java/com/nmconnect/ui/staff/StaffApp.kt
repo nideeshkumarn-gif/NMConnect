@@ -561,6 +561,8 @@ private fun PatientsScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
     var filter by rememberSaveable { mutableStateOf<PlanState?>(null) }
     var openKey by rememberSaveable { mutableStateOf<String?>(null) }
     var showReviewed by rememberSaveable { mutableStateOf(false) }
+    var reactivateFor by remember { mutableStateOf<Person?>(null) }
+    reactivateFor?.let { com.nmconnect.ui.common.ReactivateDialog(vm, it) { reactivateFor = null } }
     val unreviewed = docs.filter { !it.reviewed }
     val scansOf = { personId: String, accountId: String ->
         appts.filter { a -> planState(a) != null && (if (a.personId.isNotBlank()) a.personId == personId else accountId.isNotBlank() && a.patientId == accountId) }
@@ -622,7 +624,7 @@ private fun PatientsScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
             SymbolKey(listOf(
                 KeyItem("Unplanned scan", custom = { PlanDot(PlanColors.unplanned) }),
                 KeyItem("Planned scan", custom = { PlanDot(PlanColors.planned) }),
-                KeyItem("Added at reception", Syms.reception), KeyItem("Wheelchair", Syms.wheelchair, SymTone.WARN), KeyItem("Bed-ridden", Syms.bed, SymTone.BAD),
+                KeyItem("Added at reception", Syms.reception), KeyItem("App account closed", Syms.closed, SymTone.BAD), KeyItem("Wheelchair", Syms.wheelchair, SymTone.WARN), KeyItem("Bed-ridden", Syms.bed, SymTone.BAD),
                 KeyItem("Edit details", Icons.Filled.Edit), KeyItem("Schedule scan / therapy", Icons.Filled.EditCalendar),
             ), help = "Tap a name for the patient's details and scans.")
         }
@@ -640,6 +642,7 @@ private fun PatientsScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
                 trailing = {
                     p?.let { SymButton(Icons.Filled.Edit, "Edit ${it.name}'s details") { nav.navigate("editperson/${it.id}") } }
                     if (r.accountId.isNotBlank()) SymButton(Icons.Filled.EditCalendar, "Schedule scan / therapy for ${r.name}") { nav.navigate("schedule/${r.accountId}") }
+                    if (p?.accountClosed == true) SymButton(Syms.reactivate, "Reactivate ${r.name}'s app account") { reactivateFor = p }
                 },
                 details = {
                     p?.let { Muted(it.summary) }
@@ -647,6 +650,11 @@ private fun PatientsScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
                     servingLine(p)?.let { Muted(it) }
                     listOf(r.hospitalId, r.phone).filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.let { Muted(it.joinToString(" · ")) }
                     if (p?.addedByStaff == true && r.accountId.isBlank()) Muted("Added at reception, no app login yet")
+                    if (p?.accountClosed == true) Muted(
+                        "App account closed by the patient on ${com.nmconnect.ui.common.dayText(p.accountClosedAt)}" +
+                            if (p.accountReactivatedAt > 0) ". Reactivated by ${p.accountReactivatedByName.ifBlank { "staff" }} on ${com.nmconnect.ui.common.dayText(p.accountReactivatedAt)}" else ""
+                    )
+                    if (p != null && !p.accountClosed && p.restoredAt > 0) Muted("Earlier details brought back to a new login on ${com.nmconnect.ui.common.dayText(p.restoredAt)}")
                     scans.forEach { a -> Row(verticalAlignment = Alignment.CenterVertically) { ScanKindTag(a.type); PlanBadge(a) } }
                     if (scans.isEmpty()) Muted("No scan waiting or planned.")
                 },
@@ -660,6 +668,7 @@ private fun PatientsScreen(vm: AppViewModel, nav: NavHostController, padding: Pa
                 }
                 MobilitySymbol(p)
                 if (p?.addedByStaff == true && r.accountId.isBlank()) SymBadge(Syms.reception, SymTone.INFO, "Added at reception, no app login yet")
+                if (p?.accountClosed == true) SymBadge(Syms.closed, SymTone.BAD, "App account closed by the patient")
                 scans.take(2).forEach { a -> Box(Modifier.padding(start = 4.dp)) { PlanBadge(a, withScan = false, short = true) } }
                 if (scans.size > 2) Text(" +${scans.size - 2}", style = MaterialTheme.typography.labelSmall)
             }

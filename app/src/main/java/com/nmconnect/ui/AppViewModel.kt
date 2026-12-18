@@ -234,7 +234,13 @@ class AppViewModel : ViewModel() {
             { Result.failure(it) },
         )
         _busy.value = false
-        r.onSuccess { (profile, name) -> if (profile == null) _googleNewName.value = name.orEmpty() }
+        r.onSuccess { (profile, name) ->
+            if (profile == null) {
+                // An older account with this Google email was closed: offer "Welcome back" first (round 24).
+                _googleClosed.value = repo.findClosedAccount()?.takeIf { !com.nmconnect.ui.common.RestoreChoice.saidNo(activity, it) }
+                _googleNewName.value = name.orEmpty()
+            }
+        }
             .onFailure { e -> com.nmconnect.ui.common.GoogleSignIn.problem(e)?.let { _message.value = it } }
     }
 
@@ -246,7 +252,67 @@ class AppViewModel : ViewModel() {
     }
 
     /** "Not now" on the "about you" step: signs the Google account out again. */
-    fun cancelGoogleSignUp() { _googleNewName.value = null; signOut() }
+    fun cancelGoogleSignUp() { _googleNewName.value = null; _googleClosed.value = null; signOut() }
+
+    // ----- Closing and restoring the app account (round 24) -----
+    /** First Google sign-in whose email closed an older account: shown as "Welcome back" before "Almost there". */
+    private val _googleClosed = MutableStateFlow<com.nmconnect.data.ClosedAccount?>(null)
+    val googleClosed = _googleClosed.asStateFlow()
+
+    fun restoreGoogle(closed: com.nmconnect.data.ClosedAccount) {
+        agreedAtSignUp = true
+        act("Welcome back. Your earlier details are here again.", { _googleNewName.value = null; _googleClosed.value = null; acceptPrivacyNote() }) {
+            repo.restoreGoogle(closed)
+        }
+    }
+
+    fun googleStartFresh(context: Context, closed: com.nmconnect.data.ClosedAccount) {
+        com.nmconnect.ui.common.RestoreChoice.sayNo(context, closed)
+        _googleClosed.value = null
+    }
+
+    /** Home: a closed account this login may bring back (null when none, or the patient said No thanks). */
+    private val _closedAccount = MutableStateFlow<com.nmconnect.data.ClosedAccount?>(null)
+    val closedAccount = _closedAccount.asStateFlow()
+    /** The login's email isn't confirmed yet: the Home card asks to confirm it first. */
+    private val _restoreNeedsEmail = MutableStateFlow(false)
+    val restoreNeedsEmail = _restoreNeedsEmail.asStateFlow()
+
+    fun checkClosedAccount(context: Context) = viewModelScope.launch {
+        _closedAccount.value = repo.findClosedAccount()?.takeIf { !com.nmconnect.ui.common.RestoreChoice.saidNo(context, it) }
+    }
+
+    fun restoreNoThanks(context: Context, closed: com.nmconnect.data.ClosedAccount) {
+        com.nmconnect.ui.common.RestoreChoice.sayNo(context, closed)
+        _closedAccount.value = null
+    }
+
+    fun restoreAccount(closed: com.nmconnect.data.ClosedAccount) = viewModelScope.launch {
+        _busy.value = true
+        if (repo.loginEmail()?.second == false && !repo.emailConfirmed()) {
+            _busy.value = false
+            _restoreNeedsEmail.value = true
+            return@launch
+        }
+        val r = repo.restoreAccount(closed)
+        _busy.value = false
+        r.onSuccess { n ->
+            _closedAccount.value = null
+            _restoreNeedsEmail.value = false
+            _message.value = if (n > 0) "Your earlier details are back ($n record${if (n == 1) "" else "s"})." else "Your earlier details are back."
+        }.onFailure { _message.value = friendly(it) }
+    }
+
+    fun sendEmailCheck() = act("We've emailed you a link. Open it, then come back and tap Bring them back.") { repo.sendEmailCheck() }
+
+    /** More → Delete my app account. On success the app is signed out. */
+    fun closeMyAccount() = act(null, { agreedAtSignUp = false; _fingerprintOffer.value = null; _phoneStep.value = PhoneStep.PHONE }) {
+        repo.closeMyAccount()
+    }
+
+    /** Staff: marks a closed account reactivated; [onDone] then opens the email draft in the staff member's mail app. */
+    fun reactivateAccount(person: Person, onDone: () -> Unit) =
+        act("${person.name}'s app account is marked reactivated.", onDone) { repo.reactivateAccount(person) }
 
     fun requestOpd(person: Person, dateTime: Long, doctor: Doctor, notes: String, onDone: () -> Unit) =
         act("Request sent. We'll confirm the visit shortly.", onDone) {

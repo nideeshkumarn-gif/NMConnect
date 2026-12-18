@@ -184,6 +184,7 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   EDIT_PATIENT: "Corrected a patient's details",
   DELETE_PATIENT: "Deleted a test patient",
   DELETE_STAFF: "Deleted a wrong staff entry",
+  REACTIVATE_ACCOUNT: "Reactivated a closed app account",
   FDG_SETTINGS: "Changed FDG planning settings",
   ADD_PATIENT: "Added a patient",
   BOOK: "Gave an appointment",

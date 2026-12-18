@@ -199,6 +199,141 @@ class FirebaseRepository : Repository {
         profile
     }
 
+    // ---------- Closing and restoring the app account (round 24) ----------
+    /** Records that belong to the patient's login through patientId (same list as RESTORE_BY_PATIENT on the web). */
+    private val restoreByPatient = listOf(
+        "appointments", "reports", "followUpRequests", "changeRequests", "documents", "therapyPlans", "consults", "enquiries", "files",
+    )
+
+    override fun loginEmail(): Pair<String, Boolean>? {
+        val u = auth.currentUser ?: return null
+        val email = u.email?.takeIf { it.isNotBlank() } ?: return null
+        return email to (u.isEmailVerified || u.providerData.any { it.providerId == "google.com" })
+    }
+
+    override suspend fun sendEmailCheck(): Result<Unit> = runCatching {
+        (auth.currentUser ?: error("Please sign in again.")).sendEmailVerification().await()
+        Unit
+    }
+
+    override suspend fun emailConfirmed(): Boolean = runCatching {
+        val u = auth.currentUser ?: return false
+        u.reload().await()
+        val fresh = auth.currentUser ?: return false
+        if (fresh.isEmailVerified) fresh.getIdToken(true).await()
+        fresh.isEmailVerified
+    }.getOrDefault(false)
+
+    override suspend fun closeMyAccount(): Result<Unit> = runCatching {
+        val u = auth.currentUser ?: error("Please sign in again.")
+        val profile = _currentUser.value ?: loadProfile(u.uid)
+        val email = u.email.orEmpty().trim().lowercase()
+        val now = now()
+        val people = col("people").whereEqualTo("accountId", u.uid).get().await().documents
+            .filter { it.getString("mergedInto").isNullOrBlank() }
+        if (email.isNotBlank()) {
+            col("closedAccounts").document(email).set(mapOf(
+                "uid" to u.uid, "email" to email, "name" to profile.name, "closedAt" to now, "restoredTo" to "", "restoredAt" to 0L,
+                "reactivatedAt" to 0L, "reactivatedBy" to "", "reactivatedByName" to "",
+            )).await()
+        }
+        for (p in people) p.reference.update(mapOf("accountClosedAt" to now, "accountEmail" to email)).await()
+        col("users").document(u.uid).update("closedAt", now).await()
+        try {
+            u.delete().await()
+        } catch (e: Exception) {
+            // Take the marks back, so the account isn't shown as closed while the login still works.
+            if (email.isNotBlank()) runCatching { col("closedAccounts").document(email).delete().await() }
+            for (p in people) runCatching { p.reference.update("accountClosedAt", 0L).await() }
+            runCatching { col("users").document(u.uid).update("closedAt", 0L).await() }
+            if (e is com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException)
+                error("For your safety, please sign out, sign in again, and then delete your account straight away.")
+            throw e
+        }
+        signOut()
+    }
+
+    private suspend fun closedFor(email: String): ClosedAccount? {
+        val d = col("closedAccounts").document(email.trim().lowercase()).get().await()
+        if (!d.exists()) return null
+        return ClosedAccount(d.str("email").ifBlank { d.id }, d.str("uid"), d.str("name"), d.long("closedAt"), d.str("restoredTo"),
+            d.long("restoredAt"), d.long("reactivatedAt"), d.str("reactivatedByName"))
+    }
+
+    override suspend fun findClosedAccount(): ClosedAccount? = runCatching {
+        val u = auth.currentUser ?: return null
+        val (email, _) = loginEmail() ?: return null
+        val c = closedFor(email) ?: return null
+        val me = col("users").document(u.uid).get().await()
+        c.takeIf { it.canRestore(u.uid, if (me.exists()) me.long("restoreDoneAt") else 0L) }
+    }.getOrNull()
+
+    /** The steps of a restore, in the order firestore.rules needs. [newUser]: create users/{uid} (first Google sign-in). */
+    private suspend fun moveClosedAccount(uid: String, c: ClosedAccount, newUser: Map<String, Any>?): Int {
+        if (!c.canRestore(uid)) error("These details were already brought back to another login.")
+        val now = now()
+        if (c.restoredTo != uid) col("closedAccounts").document(c.email.trim().lowercase()).update(mapOf("restoredTo" to uid, "restoredAt" to now)).await()
+        if (newUser != null) col("users").document(uid).set(newUser + ("restoredFrom" to c.uid)).await()
+        else col("users").document(uid).update("restoredFrom", c.uid).await()
+        var moved = 0
+        for (name in restoreByPatient) {
+            for (d in col(name).whereEqualTo("patientId", c.uid).get().await().documents) { d.reference.update("patientId", uid).await(); moved++ }
+        }
+        for (d in col("notifications").whereEqualTo("userId", c.uid).get().await().documents) { d.reference.update("userId", uid).await(); moved++ }
+        val old = col("people").whereEqualTo("accountId", c.uid).get().await().documents
+        for (d in old) d.reference.update(mapOf("accountId" to uid, "accountClosedAt" to 0L, "restoredAt" to now)).await()
+        // Fold the fresh sign-up's own "self" profile into the old one, unless something was booked under it.
+        val oldIds = old.map { it.id }.toSet()
+        val target = old.firstOrNull { it.getString("relation") == Relation.SELF.name && it.getString("mergedInto").isNullOrBlank() }
+        if (target != null) {
+            val visits = col("appointments").whereEqualTo("patientId", uid).get().await().documents
+            for (d in col("people").whereEqualTo("accountId", uid).get().await().documents) {
+                val fresh = d.id !in oldIds && d.getString("mergedInto").isNullOrBlank() && d.getString("relation") == Relation.SELF.name &&
+                    d.long("createdAt") >= c.closedAt
+                if (fresh && visits.none { it.getString("personId") == d.id }) d.reference.update(mapOf("mergedInto" to target.id, "mergedAt" to now)).await()
+            }
+        }
+        col("users").document(uid).update("restoreDoneAt", now).await()
+        return moved
+    }
+
+    override suspend fun restoreAccount(closed: ClosedAccount): Result<Int> = runCatching {
+        val u = auth.currentUser ?: error("Please sign in again.")
+        moveClosedAccount(u.uid, closed, null)
+    }
+
+    override suspend fun restoreGoogle(closed: ClosedAccount): Result<UserProfile> = runCatching {
+        val u = auth.currentUser ?: error("Please sign in with Google again.")
+        val base = UserProfile(u.uid, closed.name.ifBlank { u.displayName.orEmpty() }, u.email.orEmpty(), "", Role.PATIENT, "")
+        moveClosedAccount(u.uid, closed, base.toMap())
+        // The name, mobile and hospital ID come from the brought-back "self" profile.
+        val mine = col("people").whereEqualTo("accountId", u.uid).get().await().documents.filter { it.getString("mergedInto").isNullOrBlank() }
+        val self = mine.firstOrNull { it.getString("relation") == Relation.SELF.name } ?: mine.firstOrNull()
+        val profile = if (self == null) base else base.copy(
+            name = self.str("name").ifBlank { base.name }, phone = Mobile.ten(self.str("mobile")), hospitalId = self.str("hospitalId"),
+        )
+        if (self != null) runCatching {
+            col("users").document(u.uid).update(mapOf("name" to profile.name, "phone" to profile.phone, "hospitalId" to profile.hospitalId)).await()
+        }
+        _currentUser.value = profile
+        profile
+    }
+
+    override suspend fun reactivateAccount(person: Person): Result<Unit> = runCatching {
+        val me = _currentUser.value ?: error("Please sign in again.")
+        if (!person.accountClosed) error("This patient's app account isn't closed.")
+        val now = now()
+        val email = person.accountEmail.trim().lowercase()
+        if (email.isNotBlank() && col("closedAccounts").document(email).get().await().exists()) {
+            col("closedAccounts").document(email).update(mapOf("reactivatedAt" to now, "reactivatedBy" to me.uid, "reactivatedByName" to me.name)).await()
+        }
+        for (d in col("people").whereEqualTo("accountId", person.accountId).get().await().documents) {
+            d.reference.update(mapOf("accountReactivatedAt" to now, "accountReactivatedByName" to me.name)).await()
+        }
+        audit("REACTIVATE_ACCOUNT", patientId = person.accountId,
+            detail = "${person.name}: app account reactivated" + if (email.isNotBlank()) ", app links to be emailed to $email" else ", no email on the account")
+    }
+
     // ---------- Reads ----------
     private fun <T : Any> listen(query: Query, mapper: (DocumentSnapshot) -> T): Flow<List<T>> = callbackFlow {
         val reg = query.addSnapshotListener { snap, err ->
@@ -1096,6 +1231,7 @@ private fun DocumentSnapshot.toPerson() = Person(
     enumOr(getString("category"), PersonCategory.SERVICE), str("servingName"), str("servingRank"), enumOr(getString("relation"), Relation.SELF),
     Mobile.ten(str("mobile")), str("hospitalId"), long("createdAt"), str("serviceNumber"), str("unit"), getBoolean("addedByStaff") ?: false,
     str("residence"), str("travelTime"), str("mergedInto"),
+    long("accountClosedAt"), str("accountEmail"), long("accountReactivatedAt"), str("accountReactivatedByName"), long("restoredAt"),
 )
 
 private fun ScanDays.toMap() = mapOf(
