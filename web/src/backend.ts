@@ -9,6 +9,7 @@ import { describeChanges, personChanges } from "./personEdit";
 import { DELETE_BY_ACCOUNT, DELETE_BY_APPOINTMENT, DELETE_BY_PERSON, addRecord, auditDetail, fileRefs, samePatient, type DeletePlan } from "./personDelete";
 import { describeRuleChanges, FDG_SETTINGS_ID, type FdgRules } from "./fdgSuggest";
 import { AuditText } from "./auditLog";
+import { STORE, notificationLink, testAuditDetail, type TestItem } from "./testItems";
 
 /** Records that belong to one patient profile (personId) and move with it when staff link it to an app account. */
 const PERSON_RECORDS = ["appointments", "reports", "followUpRequests", "followUps", "therapyPlans"] as const;
@@ -22,7 +23,7 @@ export type Collection =
 export type Row = Record<string, unknown> & { id: string };
 
 /** What the audit log records: a staff member opening a patient's file, taking a patient list out of the app, or booking and changing visits. */
-export type AuditAction = "VIEW_FILE" | "EXPORT_WORKLIST" | "PRINT_SCHEDULE" | "EXPORT_LIST" | "STAFF_CHANGE" | "NOTIFY_SLOT" | "LINK_PATIENT" | "UNLINK_PATIENT" | "EDIT_PATIENT" | "FDG_SETTINGS" | "DELETE_PATIENT" | "DELETE_STAFF" | "REACTIVATE_ACCOUNT"
+export type AuditAction = "VIEW_FILE" | "EXPORT_WORKLIST" | "PRINT_SCHEDULE" | "EXPORT_LIST" | "STAFF_CHANGE" | "NOTIFY_SLOT" | "LINK_PATIENT" | "UNLINK_PATIENT" | "EDIT_PATIENT" | "FDG_SETTINGS" | "DELETE_PATIENT" | "DELETE_STAFF" | "REACTIVATE_ACCOUNT" | "DELETE_ITEM"
   // Who added a patient, gave, moved, took off or cancelled an appointment, changed a visit's status or answered a request.
   | "ADD_PATIENT" | "BOOK" | "WAITLIST" | "CHANGE_DATE" | "CHANGE_TIME" | "UNPLAN" | "CANCEL" | "STATUS" | "ANSWER_REQUEST";
 export type AuditInfo = { fileRef?: string; fileName?: string; patientId?: string; detail?: string };
@@ -561,19 +562,7 @@ export class Staff {
    */
   async deletePerson(plan: DeletePlan) {
     if (!this.d.currentUser()?.admin) throw new Error("Only an Admin can delete a patient.");
-    const tally = await this.d.get("appMeta", "storage");
-    const countedUntil = Number(tally?.countedUntil ?? 0);
-    let bytes = 0, chunks = 0, count = 0;
-    for (const ref of plan.files) {
-      const f = await this.d.deleteFile(ref);
-      if (f && f.createdAt <= countedUntil) { bytes += f.size; chunks += f.chunkCount; count++; }
-    }
-    if (tally && count) {
-      // Keep the storage meter right: these files were already in its tally.
-      await this.d.increment("appMeta", "storage", "fileBytes", -bytes, { updatedAt: Date.now() });
-      await this.d.increment("appMeta", "storage", "fileCount", -count);
-      await this.d.increment("appMeta", "storage", "chunkCount", -chunks);
-    }
+    await this.removeFiles(plan.files);
     for (const r of plan.replies) await this.d.removeSub("followUpRequests", r.requestId, "replies", r.id);
     // Appointments last among the records, so nothing is left pointing at a scan that is gone.
     const ordered = [...plan.records.filter((r) => r.col !== "appointments"), ...plan.records.filter((r) => r.col === "appointments")];
@@ -589,6 +578,45 @@ export class Staff {
     for (const id of plan.profileIds) await this.d.remove("people", id);
     if (plan.accountUid) await this.d.remove("users", plan.accountUid);
     this.d.audit("DELETE_PATIENT", { patientId: plan.accountUid, detail: auditDetail(plan) });
+  }
+
+  /** Deletes stored files and keeps the storage meter right (these files may already be in its tally). */
+  private async removeFiles(refs: string[]) {
+    if (!refs.length) return;
+    const tally = await this.d.get("appMeta", "storage");
+    const countedUntil = Number(tally?.countedUntil ?? 0);
+    let bytes = 0, chunks = 0, count = 0;
+    for (const ref of refs) {
+      const f = await this.d.deleteFile(ref);
+      if (f && f.createdAt <= countedUntil) { bytes += f.size; chunks += f.chunkCount; count++; }
+    }
+    if (tally && count) {
+      await this.d.increment("appMeta", "storage", "fileBytes", -bytes, { updatedAt: Date.now() });
+      await this.d.increment("appMeta", "storage", "fileCount", -count);
+      await this.d.increment("appMeta", "storage", "chunkCount", -chunks);
+    }
+  }
+
+  /**
+   * Admin only: deletes an item made while testing (testItems.ts) with its messages, files and notifications, then
+   * writes a DELETE_ITEM line in the access log. If it stops half way, pressing Delete again finishes the rest.
+   */
+  async deleteTestItem(item: TestItem) {
+    if (!this.d.currentUser()?.admin) throw new Error("Only an Admin can delete test items.");
+    const { col, sub } = STORE[item.kind];
+    const messages = sub ? await this.d.readSub(col, item.id, sub) : [];
+    const files = item.kind === "consult" ? messages.map((m) => m.fileUrl).filter((u): u is string => typeof u === "string" && u.startsWith("fs://")) : [];
+    const link = notificationLink(item.kind, item.id);
+    const notes = link ? (await this.d.query("notifications", "link", link)).map((r) => r.id) : [];
+    if (item.kind === "notice") {
+      const own = String((await this.d.get("patientNotices", item.id))?.notificationId ?? "");
+      if (own && !notes.includes(own)) notes.push(own);
+    }
+    await this.removeFiles(files);
+    for (const m of messages) await this.d.removeSub(col, item.id, sub, m.id);
+    for (const id of notes) await this.d.remove("notifications", id).catch(() => undefined);
+    await this.d.remove(col, item.id);
+    this.d.audit("DELETE_ITEM", { detail: testAuditDetail(item, { messages: messages.length, files: files.length, notifications: notes.length }) });
   }
 
   /** Staff fill in missing patient and scan details for the worklist. */

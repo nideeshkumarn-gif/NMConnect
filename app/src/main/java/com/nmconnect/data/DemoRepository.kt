@@ -529,6 +529,25 @@ class DemoRepository : Repository {
         return Result.success(Unit)
     }
 
+    // The demo keeps teleconsultations, follow-up questions and messages to all patients; the rest are empty here.
+    override fun testItems(kind: TestKind): Flow<List<TestItem>> = when (kind) {
+        TestKind.CONSULT -> consults.map { l -> l.map { TestItem(kind, it.id, "${it.patientName} with ${it.doctorName.ifBlank { "a doctor" }}", if (it.isOpen) "Open" else "Closed", it.createdAt) } }
+        TestKind.FOLLOW_UP -> followUpRequests.map { l -> l.map { TestItem(kind, it.id, TestItems.short(it.message), it.patientName, it.createdAt) } }
+        TestKind.BROADCAST -> notifications.map { l -> l.filter { it.userId.isEmpty() && !it.link.startsWith("notice/") }.map { TestItem(kind, it.id, TestItems.short(it.title.ifBlank { it.body }), "", it.createdAt) } }
+        else -> kotlinx.coroutines.flow.flowOf(emptyList<TestItem>())
+    }.map { TestItems.newestFirst(it) }
+
+    override suspend fun deleteTestItem(item: TestItem): Result<Unit> {
+        if (_currentUser.value?.admin != true) return Result.failure(IllegalStateException("Only an Admin can delete test items."))
+        when (item.kind) {
+            TestKind.CONSULT -> { consults.update { l -> l.filter { it.id != item.id } }; messages.remove(item.id) }
+            TestKind.FOLLOW_UP -> { followUpRequests.update { l -> l.filter { it.id != item.id } }; followUpReplies.remove(item.id) }
+            TestKind.BROADCAST -> notifications.update { l -> l.filter { it.id != item.id } }
+            else -> Unit
+        }
+        return Result.success(Unit)
+    }
+
     override suspend fun saveScanDetails(appointment: Appointment, person: Person): Result<Unit> {
         val p = if (person.id.isBlank()) person.copy(id = id(), accountId = appointment.patientId, createdAt = now()) else person
         people.update { l -> if (l.any { it.id == p.id }) l.map { if (it.id == p.id) p else it } else l + p }

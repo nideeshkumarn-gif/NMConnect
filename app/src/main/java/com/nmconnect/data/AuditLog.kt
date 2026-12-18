@@ -34,6 +34,7 @@ object AuditLog {
         "UNLINK_PATIENT" to "Undid a patient's app link",
         "EDIT_PATIENT" to "Corrected a patient's details",
         "DELETE_PATIENT" to "Deleted a test patient",
+        "DELETE_ITEM" to "Deleted a test item",
         "DELETE_STAFF" to "Deleted a wrong staff entry",
         "REACTIVATE_ACCOUNT" to "Reactivated a closed app account",
         "FDG_SETTINGS" to "Changed FDG planning settings",

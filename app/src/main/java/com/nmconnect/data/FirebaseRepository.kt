@@ -869,10 +869,30 @@ class FirebaseRepository : Repository {
 
     override suspend fun deletePerson(plan: DeletePlan): Result<Unit> = runCatching {
         if (currentUser.value?.admin != true) error("Only an Admin can delete a patient.")
+        removeFiles(plan.files)
+        for ((q, r) in plan.replies) col("followUpRequests").document(q).collection("replies").document(r).delete().await()
+        // Appointments last among the records, so nothing is left pointing at a scan that is gone.
+        for ((c, id) in plan.records.sortedBy { it.first == "appointments" }) col(c).document(id).delete().await()
+        for (id in plan.notifications) col("notifications").document(id).delete().await()
+        for (id in plan.claims) {
+            val slot = col("openSlots").document(id).get().await()
+            if (!slot.exists()) continue
+            val patch = mutableMapOf<String, Any>("claimedBy" to "", "claimedByName" to "", "claimedAppointmentId" to "")
+            if (slot.getString("status") == "CLAIMED") patch["status"] = "OPEN"
+            slot.reference.update(patch).await()
+        }
+        for (id in plan.profileIds) col("people").document(id).delete().await()
+        if (plan.accountUid.isNotBlank()) col("users").document(plan.accountUid).delete().await()
+        audit("DELETE_PATIENT", patientId = plan.accountUid, detail = PersonDelete.auditDetail(plan))
+    }
+
+    /** Deletes stored files (fs:// refs) and their chunks, and takes them off the storage meter's tally. */
+    private suspend fun removeFiles(refs: List<String>) {
+        if (refs.isEmpty()) return
         val tally = tallyDoc.get().await()
         val countedUntil = tally.getLong("countedUntil") ?: 0L
         var bytes = 0L; var chunks = 0L; var count = 0L
-        for (ref in plan.files) {
+        for (ref in refs) {
             val meta = col("files").document(ref.removePrefix("fs://"))
             val info = meta.get().await()
             val n = info.getLong("chunkCount") ?: 0L
@@ -890,20 +910,29 @@ class FirebaseRepository : Repository {
                 SetOptions.merge(),
             ).await()
         }
-        for ((q, r) in plan.replies) col("followUpRequests").document(q).collection("replies").document(r).delete().await()
-        // Appointments last among the records, so nothing is left pointing at a scan that is gone.
-        for ((c, id) in plan.records.sortedBy { it.first == "appointments" }) col(c).document(id).delete().await()
-        for (id in plan.notifications) col("notifications").document(id).delete().await()
-        for (id in plan.claims) {
-            val slot = col("openSlots").document(id).get().await()
-            if (!slot.exists()) continue
-            val patch = mutableMapOf<String, Any>("claimedBy" to "", "claimedByName" to "", "claimedAppointmentId" to "")
-            if (slot.getString("status") == "CLAIMED") patch["status"] = "OPEN"
-            slot.reference.update(patch).await()
+    }
+
+    override fun testItems(kind: TestKind): Flow<List<TestItem>> {
+        val q = if (kind == TestKind.BROADCAST) col("notifications").whereEqualTo("userId", "") else col(kind.col)
+        return listen(q) { it }.map { docs -> TestItems.newestFirst(docs.mapNotNull { TestItems.item(kind, it.id, it.data.orEmpty()) }) }
+    }
+
+    override suspend fun deleteTestItem(item: TestItem): Result<Unit> = runCatching {
+        if (currentUser.value?.admin != true) error("Only an Admin can delete test items.")
+        val ref = col(item.kind.col).document(item.id)
+        val messages = if (item.kind.sub.isBlank()) emptyList() else ref.collection(item.kind.sub).get().await().documents
+        val files = if (item.kind == TestKind.CONSULT) PersonDelete.fileRefs(messages.map { it.getString("fileUrl") }) else emptyList()
+        val link = TestItems.notificationLink(item.kind, item.id)
+        val notes = (if (link.isBlank()) emptyList() else col("notifications").whereEqualTo("link", link).get().await().documents.map { it.id }).toMutableList()
+        if (item.kind == TestKind.NOTICE) {
+            val own = ref.get().await().getString("notificationId").orEmpty()
+            if (own.isNotBlank() && own !in notes) notes += own
         }
-        for (id in plan.profileIds) col("people").document(id).delete().await()
-        if (plan.accountUid.isNotBlank()) col("users").document(plan.accountUid).delete().await()
-        audit("DELETE_PATIENT", patientId = plan.accountUid, detail = PersonDelete.auditDetail(plan))
+        removeFiles(files)
+        for (m in messages) m.reference.delete().await()
+        for (id in notes) runCatching { col("notifications").document(id).delete().await() }
+        ref.delete().await()
+        audit("DELETE_ITEM", detail = TestItems.auditDetail(item, messages = messages.size, files = files.size, notifications = notes.size))
     }
 
     /** A corrected name also shows on the patient's records that still carry the old spelling. */

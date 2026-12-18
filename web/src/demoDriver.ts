@@ -335,14 +335,19 @@ export class DemoDriver implements Driver {
     return this.addMessage(`${col}/${id}/${sub}`, data);
   }
 
+  /** Where a sub-collection's rows are kept here: replies and consult messages use their own older keys. */
+  private subKey(col: Collection, id: string, sub: string) {
+    return col === "followUpRequests" && sub === "replies" ? "fur:" + id : col === "consults" && sub === "messages" ? id : `${col}/${id}/${sub}`;
+  }
+
   async removeSub(col: Collection, id: string, sub: string, subId: string) {
-    const key = col === "followUpRequests" && sub === "replies" ? "fur:" + id : `${col}/${id}/${sub}`;
+    const key = this.subKey(col, id, sub);
     this.messages.set(key, (this.messages.get(key) ?? []).filter((r) => r.id !== subId));
     this.msgListeners.get(key)?.forEach((cb) => cb([...(this.messages.get(key) ?? [])]));
   }
 
   async readSub(col: Collection, id: string, sub: string) {
-    const key = col === "followUpRequests" && sub === "replies" ? "fur:" + id : `${col}/${id}/${sub}`;
+    const key = this.subKey(col, id, sub);
     return (this.messages.get(key) ?? []).map((r) => ({ ...r }));
   }
 
