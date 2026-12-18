@@ -57,10 +57,10 @@ enum class Palette(
     ),
 }
 
-/** Appearance choices, saved on the phone. */
+/** Appearance choices, saved on the phone. Light until the user picks otherwise (not the phone's dark mode). */
 object ThemeSettings {
     private const val PREFS = "appearance"
-    private val _mode = MutableStateFlow(ThemeMode.SYSTEM)
+    private val _mode = MutableStateFlow(ThemeMode.LIGHT)
     private val _palette = MutableStateFlow(Palette.TERRACOTTA)
     val mode: StateFlow<ThemeMode> = _mode.asStateFlow()
     val palette: StateFlow<Palette> = _palette.asStateFlow()
@@ -69,16 +69,16 @@ object ThemeSettings {
     fun init(context: Context) {
         appContext = context.applicationContext
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        _mode.value = ThemeMode.entries.firstOrNull { it.name == p.getString("mode", null) } ?: ThemeMode.SYSTEM
+        _mode.value = ThemeMode.entries.firstOrNull { it.name == p.getString("mode", null) } ?: ThemeMode.LIGHT
         _palette.value = Palette.entries.firstOrNull { it.name == p.getString("palette", null) } ?: Palette.TERRACOTTA
     }
 
-    fun setMode(m: ThemeMode) { _mode.value = m; save() }
-    fun setPalette(p: Palette) { _palette.value = p; save() }
+    // Each choice is saved on its own, so picking a colour never fixes the light / dark mode.
+    fun setMode(m: ThemeMode) { _mode.value = m; save("mode", m.name) }
+    fun setPalette(p: Palette) { _palette.value = p; save("palette", p.name) }
 
-    private fun save() {
-        appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()
-            ?.putString("mode", _mode.value.name)?.putString("palette", _palette.value.name)?.apply()
+    private fun save(key: String, value: String) {
+        appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()?.putString(key, value)?.apply()
     }
 }
 
